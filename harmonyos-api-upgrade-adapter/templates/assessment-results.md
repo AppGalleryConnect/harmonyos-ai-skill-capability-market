@@ -176,12 +176,26 @@ record-decision兼容record-approval的批准输入，并增加declinedItems和d
 
 ## 工程级验证引用
 
-真实工具事实只登记一次。构建引用直接使用 build 返回的 `result.receiptPath`。使用csv record-verification --task <taskFile> --project <工程> --mode upgrade --input <引用JSON>。引用只包含kind（build/runtime）、record（真实receipt.json或audit.json路径）、完整rowIds、可选name/details；runtime另有sourceId，不填写通过/失败状态。工具读取回执与日志、保存证据摘要和当前覆盖输入；progress.verificationSources是唯一登记处。
+真实工具事实只登记一次。构建引用直接使用 build 返回的 `result.receiptPath`。使用csv record-verification --task <taskFile> --project <工程> --mode upgrade --input <引用JSON>。引用只包含kind（build/runtime）、record（真实receipt.json或audit.json路径）、完整rowIds、可选name/details；build 的 phase 取 baseline 或 final，runtime另有sourceId，不填写通过/失败状态。工具读取回执与日志、保存证据摘要和当前覆盖输入；progress.verificationSources是唯一登记处。build 引用允许 rowIds 为空数组，表示任务级验证（如适配前基线构建，见[基线构建](../references/common/verification.md#基线构建适配前)）：基线按回执与两阶段日志哈希核对。仅配置或扫描外修改也可用空 rowIds 登记 phase=final，修改后回执会核对工程 build-profile.json5。两阶段独立登记。默认跳过基线只显示原工程编译状态未验证；已选择 RUN 或实际实施修改时，缺少对应阶段的回执才计入缺口。`verification` 字段由模型维护，工具不改写。
 
 ```json
 {"kind":"build","record":"<真实receipt.json绝对路径>","rowIds":["<完整rowId>"],"name":"编译构建","details":"本轮构建覆盖说明"}
+{"kind":"build","phase":"baseline","record":"<真实receipt.json绝对路径>","rowIds":[],"name":"基线构建（适配前）","details":"适配前基线"}
 ```
 
 CSV与HTML读取同一回执状态，按覆盖行投影验证说明和未完成事项。证据变化、缺失或相关源码/处理状态变化时显示UNVERIFIED/STALE，不继承PASS。不实施行拒绝登记修复验收。旧verificationOnly保留兼容；新流程不要再逐行重复填写工程级通过事实。真实业务待办仍由主agent通过update-resolution维护，成功构建不自动证明所有业务待办已完成。
 
 交付摘要读取 `csv verify` 的 `categoryOutcomeCounts`，按展示分类与实际 outcome 逐项呈现。`acceptedNewBehaviorCount` 只统计有当前有效接受批准引用的 NO_CHANGE 行。`categoryCounts` 和 `outcomeCounts` 分别用于全局总数。
+
+## 构建错误分析登记
+
+构建失败后，原因与解决方案由模型分析，不由工具生成。登记回执时返回 `errors`：带文件位置的报错（工程相对路径 `file`、`line`、可选 `column`、首行原文 `text`）。逐条阅读源码与准确 SDK 声明后，使用csv record-build-analysis --task <taskFile> --project <工程> --mode upgrade --input <分析JSON>。
+
+```json
+{"record":"<与验证引用一致的receipt.json路径>","errors":[
+  {"file":"entry/src/main/ets/pages/Utils.ets","line":7,"column":14,"cause":"<原因>","solution":"<解决方案>"},
+  {"text":"<没有文件位置的日志行原文>","cause":"<原因>","solution":"<解决方案>"}
+]}
+```
+
+每条必须有非空的 `cause` 和 `solution`。`file`+`line`（可选 `column`）对应带位置的报错，`text` 对应没有位置的日志行（如依赖下载类），两者不能同时出现。位置或日志行必须与回执日志里提取到的一致，不一致时命令拒绝并列出全部有效位置；不要凭空登记日志里没有的报错。分析保存在该验证引用的 `analysis` 里，同一次回执重复登记时整体替换，回执重新登记后旧分析丢弃。带位置却没有登记的编译错误由报告列为缺口，进入标题、遗留事项和交付状态。登记后重新生成报告再交付；绕过工具直接改进度里的分析会被 verify 判为报告来源已变化。仅支持行为变更流程。

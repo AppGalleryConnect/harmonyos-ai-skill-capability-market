@@ -58,6 +58,8 @@ outputLayout 提供 taskFile、taskDirectory、projectKey、deliveryDirectory、
 
 .internal/task.json 仅由路径工具更新，保存参与工程、扫描来源、尝试和原表位置；模型在各工程 progress.json 保存批准与业务进度，不把路由索引当作自动适配或验收凭据。成功初始扫描以原始字节发布一次；源码或配置变化后的业务判断、构建和验证仍由主流程负责。
 
+工具链覆盖失败按功能和工程物理根记入任务索引。主流程收到阻断后结束本轮并等待选择。扫描和导入共用扫描批次入口，报告共用任务报告入口。新增流程复用这两个入口即可继承 TASK_TOOLCHAIN_BLOCKED 检查。用户选择重新检查时，同一工程以原目标复检通过后解除对应阻断。流程见[工具链不满足目标时的提问](verification.md#工具链不满足目标时的提问)。
+
 ## 导入、失败重试与复扫
 
 历史 CSV 编码按[编码契约](../../templates/results.md#历史-csv-编码)处理：import-csv 默认自动探测，也可显式指定 --encoding；回执返回确定编码。导入原件不转码，后续任务读取复用该解释。

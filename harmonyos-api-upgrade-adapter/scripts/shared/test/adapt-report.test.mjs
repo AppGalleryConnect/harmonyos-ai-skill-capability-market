@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, realpath, rm, cp } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { initTask, importTaskCsv, registerTaskProject, beginTaskScan, completeTaskScan } from '../platform/task-context.mjs';
 import { parseCsv, stringifyCsv, UPGRADE_HEADERS, DEPRECATED_HEADERS, hyperlink } from '../format/csv.mjs';
 import { formatUpgradeResults } from '../format/upgrade-results.mjs';
@@ -12,6 +12,7 @@ import { sha256 } from '../io/fs-utils.mjs';
 import { renderReport, validateReportHtml } from '../../report/render.mjs';
 import { prepareReport } from '../../report/prepare.mjs';
 import { main as csvTool } from '../../csv/cli.mjs';
+import { compileNotRunGap } from '../platform/task-view.mjs';
 import { compareRulePackEntries } from '../../scanner/behavior/upgrade-coverage.mjs';
 import { createOfficialBehaviorReader } from '../../report/official-behavior.mjs';
 
@@ -40,7 +41,11 @@ for (const kind of ['historical timeout', 'partial scan', 'partial scan with can
     ...(legacy ? {} : { scanCoverage: { cpp: status, nativePasses, textCandidates }, projectApplicability: applicability,
       codeSize: { total: { physicalLines: 31, codeLines: 21 }, byLanguage: {}, byModule: [] } }) }));
   if (legacy) {
-    await writeFile(layout.coverageJson, JSON.stringify({ scanCoverage: { cpp: status }, projectApplicability: applicability }));
+    const historicalScope = { mode: 'RECOMMENDED', submittedRuleCount: 0,
+      excluded: [{ ruleId: 'CH2', reason: 'OPTIONAL' }, { ruleId: 'CH3', reason: 'NOT_LISTED' }] };
+    await writeFile(layout.coverageJson, JSON.stringify({
+      scanCoverage: { cpp: status }, projectApplicability: applicability, devecoRuleScope: historicalScope,
+    }));
     await writeFile(layout.diagnosticsJson, JSON.stringify({ nativePasses }));
   }
   await completeTaskScan(task.taskFile, layout.batchId);
@@ -50,6 +55,7 @@ for (const kind of ['historical timeout', 'partial scan', 'partial scan with can
   const html = await readFile(report.output, 'utf8');
   assert.match(html, legacy ? /ar_measure 的 C\/C\+\+ 语义扫描超时/ : /ar_measure 的 C\/C\+\+ 语义扫描部分完成，跳过 1 个文件/);
   assert.match(html, /按工程适用性排除[\s\S]*CH2026010615012[\s\S]*已确认采用 Stage 模型。适用范围 ar_measure/);
+  if (legacy) assert.match(html, /DevEco 推荐规则 · 适用性过滤后保留 0 条。可选组未执行 1 条、未列入清单 1 条、工程适用性排除 1 条/);
   assert.doesNotMatch(html, /配置依据|AppScope\/app.json5/);
   assert.doesNotMatch(html, /代码量|physicalLines|codeLines/);
   const followUpStart = html.indexOf('<section class="panel" aria-labelledby="follow-up-title">');
@@ -61,15 +67,19 @@ for (const kind of ['historical timeout', 'partial scan', 'partial scan with can
   if (candidates) {
     assert.match(projectBody, /DevEco 规则包覆盖条目[\s\S]*<details><summary>C\/C\+\+ 文本候选 · 1 条（待人工核对）<\/summary>[\s\S]*CH-CANDIDATE[\s\S]*fstat&lt;T&gt;\(\)[\s\S]*slow&lt;&amp;&gt;\.cpp:17[\s\S]*独立验证/);
   } else assert.doesNotMatch(projectBody, /C\/C\+\+ 文本候选/);
-  assert.match(followUp, /<summary id="follow-up-issues-0">遗留事项 · 1 条<\/summary>/);
+  assert.match(followUp, /<summary id="follow-up-issues-0">遗留事项 · 2 条<\/summary>/);
   assert.match(followUp, /<li>ar_measure 的 C\/C\+\+ 语义扫描[^<]*覆盖不完整 <span class="caption">· 扫描证据 <a href="[^"]+\.scan\.json">[^<]+<\/a>/);
+  // 扫描完成但没有登记任何构建回执：工程从未编译过，登记为缺口，而不是只留一个 NOT_RUN 标签。
+  assert.match(followUp, /<li>未执行编译构建：没有登记构建回执，不表示编译通过<\/li>/);
   assert.doesNotMatch(followUp, /<summary>扫描覆盖|DevEco 规则包覆盖：|<summary>跳过文件|耗时 3.0 秒|C\/C\+\+ 文本候选|CH-CANDIDATE/);
   assert.equal((followUp.match(/覆盖不完整/g) ?? []).length, 1);
-  assert.equal(report.gapCount, 1);
+  assert.equal(report.gapCount, 2);
   assert.equal(report.rowCount, 0);
   assert.equal(await readFile(layout.rawCsv, 'utf8'), raw);
   const verify = ['verify', '--task', task.taskFile, '--project', root, '--mode', mode];
-  assert.equal((await csvTool(verify)).reportSourceStatus, 'MATCH');
+  const verified = await csvTool(verify);
+  assert.equal(verified.reportSourceStatus, 'MATCH');
+  assert.ok(verified.gaps.includes(compileNotRunGap));
   if (legacy) {
     assert.match(html, /diagnostics\.json/);
     await writeFile(layout.diagnosticsJson, JSON.stringify({ nativePasses: [] }));
@@ -523,9 +533,10 @@ test('范围外评估归并到首页和逐行的无需适配，保留历史 CSV 
   await assert.rejects(renderReport({ taskFile: task.taskFile, mode: 'upgrade', data }), /评估结论与分组分类冲突/);
 });
 
-test('遗留卡片合并旧nextSteps与逐行待办，去除完全重复内容且保留完整行身份', async t => {
+test('遗留事项去重，并链接原始扫描 CSV 和各自的明细行', async t => {
   const { task, layout, data, decisions, raw } = await setup(t, 'upgrade');
   decisions[0]['后续事项'] = '确认搜索态 <阴影> & 菜单';
+  decisions[1]['后续事项'] = decisions[0]['后续事项'];
   await writeFile(layout.adaptedCsv, formatUpgradeResults(raw, decisions));
   const item = `逐行后续事项：${decisions[0].rowId}：${decisions[0]['后续事项']}`;
   data.projects[0].nextSteps = [item, '存量告警：后续治理', '存量告警：后续治理'];
@@ -535,11 +546,22 @@ test('遗留卡片合并旧nextSteps与逐行待办，去除完全重复内容�
   const result = await renderReport({ taskFile: task.taskFile, mode: 'upgrade', data });
   const html = await readFile(result.output, 'utf8');
   const card = html.slice(html.indexOf('<section class="panel" aria-labelledby="follow-up-title">'));
+  const displayHtml = html.replace(/ data-row-id="[^"]+"/g, '');
+  const csvLink = [...card.matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)].find(([, , label]) => label === path.basename(layout.rawCsv));
+  assert.ok(csvLink);
+  assert.deepEqual(await readFile(new URL(csvLink[1], pathToFileURL(result.output))), raw);
   assert.equal(card.split('存量告警：后续治理').length - 1, 1);
-  assert.equal(card.split(`逐行后续事项：${decisions[0].rowId}`).length - 1, 1);
-  assert.ok(card.includes('确认搜索态 &lt;阴影&gt; &amp; 菜单'));
+  for (const [index, { rowId }] of decisions.entries()) {
+    const anchor = `scan-row-0-${index + 1}`;
+    const link = `<a href="#${anchor}">第 ${index + 1} 条</a>`;
+    const note = `逐行后续事项：${csvLink[0]}（${link}）：确认搜索态 &lt;阴影&gt; &amp; 菜单`;
+    assert.equal(card.split(note).length - 1, 1);
+    assert.ok(!displayHtml.includes(rowId));
+    assert.ok(html.includes(`<tr data-source="app" data-row-id="${rowId}" id="${anchor}" tabindex="-1"><td><code class="path">entry/src/A.ets:1</code></td>`));
+  }
+  assert.doesNotMatch(displayHtml, /<th>完整 rowId<\/th>/);
   assert.ok(card.includes('搜索页：切换 &lt;搜索态&gt; &amp; 返回'));
-  assert.doesNotMatch(card, /<a\b|原始扫描<\/a>|分组 actual/);
+  assert.doesNotMatch(card, /原始扫描<\/a>|分组 actual/);
   assert.equal((card.match(/<details open>/g) ?? []).length, 0);
   assert.match(card, /<details><summary id="follow-up-issues-0">遗留事项/);
   assert.match(card, /<summary>测试建议 · 1 条<\/summary>/);

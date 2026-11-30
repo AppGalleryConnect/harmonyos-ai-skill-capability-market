@@ -8,6 +8,35 @@ import { compileRules } from '../core/rules.mjs';
 import { selectScanRules, createRunOutputDirectory } from '../core/cli.mjs';
 import { assertUpgradeRange } from '../../shared/platform/version.mjs';
 import { normalizeFinding } from '../core/scan-runner.mjs';
+import { compareRulePackEntries } from '../behavior/upgrade-coverage.mjs';
+
+test('DevEco rule-list coverage requires a unique official identity and matching SDK stage', () => {
+  const sourceUrl = 'https://developer.huawei.com/consumer/cn/doc/doccenter-release-notes/behavior';
+  const listPage = 'https://developer.huawei.com/consumer/cn/doc/harmonyos-releases/behavior';
+  const version = '26.0.0(26) Beta1';
+  const official = (title, startLine, anchor, stage = 'Beta1') => ({
+    title, startLine, document: 'behavior.md', sourceUrl, version: `26.0.0(26) ${stage}`, channel: stage,
+    ...(anchor && { officialEntryUrl: `${sourceUrl}#${anchor}`, changeIds: [anchor.toLowerCase()] }),
+  });
+  const rule = (ruleId, title, url) => ({ ruleId, title, url, changedInSdk: version, group: 'ruleOptional' });
+  const entries = [
+    official('同名规则', 1, 'first'),
+    official('同名规则', 2, 'second'),
+    official('仅其他阶段', 3, 'third', 'Beta2'),
+    official('唯一标题', 4),
+  ];
+  const query = { entries, unplacedEntries: [], total: entries.length, warnings: [] };
+  const ambiguous = rule('no-official-id', '同名规则', listPage);
+  const reusedId = rule('SECOND', '同 ID 的另一条变更', listPage);
+  const exact = rule('second', '同名规则', `${listPage}#SECOND`);
+  const wrongStage = rule('third', '', `${listPage}#third`);
+  const wrongPage = rule('no-official-id', '唯一标题', `${listPage}-other`);
+  const result = compareRulePackEntries(query, [], [ambiguous, reusedId, exact, exact, wrongStage, wrongPage]);
+  assert.deepEqual(result.entries.map(entry => entry.status), [
+    'MISSING_RULE', 'RULE_LISTED_NO_EXECUTABLE_MATCH', 'MISSING_RULE', 'MISSING_RULE',
+  ]);
+  assert.deepEqual(result.entries[1].ruleListEvidence, [exact]);
+});
 
 test('upgrade only uses plugin rules, keeps no-adaptation hits and never parses additional API diff or deprecated guidance', async () => {
   const root=await mkdtemp(path.join(os.tmpdir(),'scanner-upgrade-')),resource=path.join(root,'resources'),refs=path.join(root,'references');

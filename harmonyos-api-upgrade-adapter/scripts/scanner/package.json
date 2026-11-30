@@ -1,6 +1,6 @@
 {
   "name": "@local/harmonyos-api-scanner",
-  "version": "8.2.0",
+  "version": "9.3.0",
   "private": true,
   "type": "module",
   "bin": {

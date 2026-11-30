@@ -1,0 +1,424 @@
+﻿SDK名称,是否扫描,是否受升级影响,评估意见,分析版本,最新版本,最新版本查询包名
+@ohos/crypto-js,是,否,"@ohos/crypto-js 库源码（library 模块）：纯 TS 加密算法库，扫描区间内无任何 API 行为变更命中，无需适配。
+仅需要修改demo应用
+1、需显式指定 ButtonType.Capsule 以维持原有胶囊按钮外观
+2、Dialog、Toast、AlphabetIndexer和文本选择菜单默认开启沉浸式系统材质，如需维持原视觉可在 module.json5 中禁用沉浸式系统材质",2.0.6,2.0.6,
+pako,是,否,无任何 @ohos/@kit 依赖，仅标准 JS/TS API,,2.1.0,
+@ohos/axios,是,否,@ohos/axios（library）：未命中任何行为变更。其为纯网络请求逻辑（JS 实现），不涉及 ArkUI 组件；依赖的 @ohos.net.http、@ohos.file.fs、@ohos.url、@ohos.buffer、@ohos.util、@ohos.deviceInfo、@ohos.hilog 在 12→26 官方 changelog 中均无行为变更章节，无需源码修改。,2.2.15,2.2.15,
+@ohos/lottie,是,否,"@ohos/lottie 库源码（scanner 仅覆盖 index.d.ts，JS 源码已按官方 changelog 全区间手动补充核对）：
+1、zlib.decompressFile（DataUtil.js:132，20 Beta2 变更）：库内已有 .catch→reject 完整错误传播链，满足官方适配指导，无需修改
+2、file.fs copy、animator、image、net.http 等：无调用或无变更条目；无 ArkTS 注解（符合 JS HAR 约束）
+结论：库源码零修改，随工程重编译即可",2.0.38,2.0.38,
+@ohos/hamock,是,否,工程使用的 MockKit、mockFunc、when、afterReturn、@MockSetup API 在扫描区间内无行为变更命中，CHANGELOG 无适配要求。,1.0.0,1.0.0,
+reflect-metadata,是,否,"识别结论：reflect-metadata 源码中需要变更适配的 HarmonyOS API —— 0 项（无需适配）
+依据
+1. 库源码形态：reflect-metadata 0.2.2 是纯 JS/TS 的 Metadata Reflection polyfill（非 HAR 结构），源码（Reflect.ts/ReflectLite.ts/ReflectNoConflict.ts）零 @ohos.*/@kit.* API 调用，仅依赖标准 ECMAScript（Object.defineProperty、Map/Set/WeakMap/WeakSet 等）。
+2. 官方行为变更逐条比对：区间 (5.0.0(12), 26.0.0] 共 196 条变更，绝大多数为 ArkUI/各 Kit 接口变更，与纯 JS 库无关。语言运行时类候选逐条核对触发条件，全部未触发。",0.2.2,0.2.1,
+class-transformer,是,否,"class-transformer 源码升级 targetSdkVersion 至 26.0.0 无需变更适配任何 API。
+识别依据（扫描区间 5.0.0(12) → 26.0.0，DevEco 26.0.0.851 规则包，覆盖 src 下全部 35 个 TS 文件）：
+1、DevEco API 行为变更扫描 0 命中——库为纯 TypeScript 装饰器序列化库，无任何 @ohos/@kit API 调用（扫描与 grep 双重证实）。
+2、官方声明变更与规则包比对出的 28 条未覆盖条目已逐条阅读官方正文并核对源码，全部“无需适配（未触发）”——均为 ArkUI 组件/RichEditor、Tabs、bindSheet、沉浸光感等）、Web、窗口、卡片、Extension、i18n、HMS AI、native 头文件类变更，与库无 API 交集。
+3、与装饰器库最相关的两条重点排除：
+ - 禁止 JS HAR 中使用注解（6.0.0(20) Beta5）：针对 @interface 声明的 ArkTS 注解；库使用标准 TS 装饰器（编译为 __decorate 调用），无 @interface，未触发。
+ - 状态管理 V1 校验（6.1.0(23)）：针对 struct 内 @State 等装饰器；库无 struct 组件、无 V1 状态装饰器，未触发。",0.5.1,0.5.1,
+@ohos/gpu_transform,是,否,gpu_transform（@ohos/gpu_transform 1.0.4）库源码在 targetSdkVersion 26.0.0 下无需任何 API 变更适配，应用行为不受影响,1.0.4,1.0.4,
+dayjs,是,否,"评估结论：dayjs 源码中需要变更适配的 API 为 0 项（零命中）
+评估方式：行为扫描器仅支持 .ets/.ts/C++ 源文件，dayjs 全部为纯 .js，无法进入扫描范围，故改用官方变更知识库全量查询（5.0.0(12)→26.0.0 区间共 196 条变更）+ 逐条源码比对。
+核心依据：
+1. dayjs 源码无任何 @ohos.* 鸿蒙 API 调用（grep 全 src/ 证实），纯 JS 日期算法库不依赖系统接口
+2. 与 JS 运行时相关的候选条目全部排除：lastIndexOf（未使用）、幂运算 **（未使用）、async（未使用）、Intl 月份名""十一月→冬月""/zh-Hant-HK formatRange/默认历法（timezone 插件仅用 Intl.DateTimeFormat 的 en-US 数字 parts 计算时区偏移，不消费本地化文本）、v8 132→144 升级（仅触发于 ArkWeb/JSVM 场景，dayjs 运行于 ArkTS 运行时）",,1.11.13,
+@ohos/imageknife,是,否,@ohos/imageknife（library）与 sharedlibrary 在全部规则下 0 命中；补充评估的 5 条规则包未覆盖条目（含“禁止在 JS HAR 中使用注解”）均无需适配，库中无 @interface 注解。,3.2.10,3.2.10,
+@ohos/protobufjs,是,否,"1、纯 CommonJS JavaScript（v8.8.1），零 @ohos 系统 API 引用，扫描区间 (12, 26]。
+",3.0.2,3.0.2,
+@ohos/pulltorefresh,是,否,"扫描评估结论（区间 15→26.0.0 Release，166 行命中）：
+无需适配 128 行 + 范围外 30 行：逐行核对触发条件后均未触发（Canvas 实参恒为有限值、按钮默认高度超新最小热区、未启用适老化字体、Text 未启用复制等）
+可选适配 18 行：18 处 showToast 在 API26+ 设备将默认启用沉浸式材质（纯视觉变化），按您批准的方案 b 以应用级 metadata 保留旧观感
+规则包未覆盖 12 条：按您要求逐条补充评估，均为无需适配（本工程无悬浮窗/卡片/Web/AI/动态照片等业务）",3.0.3,3.0.3,
+base64-js,是,否,"纯 JS 算法库,无需适配
+评估结论：零命中，无需适配
+base64-js 是纯 JS 算法库：index.js 仅使用 ECMAScript 内置对象（Uint8Array/String/Array），全库 grep @ohos|@kit 零命中，无 UI 组件、无 native 调用、无权限声明
+官方 26.0.0 全部 4 份变更文档（Release/Beta1/Beta2/UX，共 34 条）逐条核对：全部以 Kit API、ArkUI 组件、musl C API 或权限声明为触发条件，与本库调用面零交集（最接近的“JSVM v8 内核升级”条目仅覆盖 JSVM C API 使用方）
+本库无 build-profile.json5，不存在 targetSdkVersion 字段可升级——target 26.0.0 的配置动作在引用本库的宿主应用工程内完成（范围外）",1.5.1,1.5.1,
+@pura/harmony-utils,是,否,"扫描与评估（区间 6.0.0(20) Beta2 → 26.0.0(26) Release，10 条官方变更、1585 行）：
+
+1581 行无需适配（870 行未触发官方条件 + 711 行范围外）：表单热区（Button 默认 40vp 高于新 32vp 门槛）、内置文本样式优化、Dialog 材质（封装层已显式设置背景）、全球化/历法/Progress(Ring)/Cookie/async 等均不触发
+4 行可选适配，已按您批准的推荐方案处理：
+阴影模糊半径规格变更：DialogPage.ets:1054 shadow.radius 0→-1（新旧版本均无阴影）
+Toast 沉浸式材质：Tools.ets:482,484 两处 showToast 显式加 backgroundBlurStyle: BlurStyle.COMPONENT_ULTRA_THICK（@since 12，兼容 compatible 12）
+READ_IMAGEVIDEO 云图权限：接受新行为（getAssets 云图查询失败由现有 catch 兜底，本地资产不变，无替代 API）
+6 条规则包未覆盖条目（您选择补充评估）均独立核实为无需适配（未使用 rag/HAR 混淆关闭无注解/V1 装饰器无函数字段/Chromium 144 无 API 签名变化/本地图最大 434 万像素低于 5000 万门槛/未用沉浸光感 API）",1.4.2,1.4.2,
+bignumber.js,是,否,纯 Node.js 数学库,,9.3.0,
+@ohos/pinyin4js,是,否,升级至 API26 后所有已识别行为变更在本工程真实调用上均不触发，无需修改源码即可保持升级前体验。,2.0.4,2.0.4,
+@ohos/zxing,是,否,"API 识别与评估结果（扫描区间 (5.0.3(15) Beta1, 26.0.0(26) Release]，75 行 / 7 变更条目 + 12 条规则包未覆盖条目）
+
+分类 行数 明细
+无需适配 62 按钮 174（默认值变化未触发）、表单热区（高度≥32vp）、页面退出 337、Resource 类型 383、READ_IMAGEVIDEO 权限、15 行 Button 误命中（范围外）等
+已适配 7 Toast 沉浸式材质：6 处 showToast + 扫码结果 Text 增加 systemMaterial: uiMaterial.Material.empty 保留旧视觉（Index.ets / ScanPreviewCheckPage.ets / library/CameraView.ets）
+接受新行为 6 Toast 内置文本样式优化（无按调用关闭参数，官方确认无截断风险）",2.1.6,2.1.6,
+@zxing/text-encoding,是,否,"适配结论：升级 targetSdkVersion 到 26.0.0，无需任何源码修改
+扫描结果（区间 5.0.3(15) Beta1 → 26.0.0(26) Release，参考 zxing-master API15 基线）
+
+DevEco 规则包 96 条行为变更规则扫描 src 全部 TS 源文件：零命中（coverage COMPLETE，0 错误）
+官方声明 115 条变更，其中 12 条规则包未覆盖条目经逐条官方正文独立核验：全部未触发——本库是纯 TS 编解码 polyfill（TextEncoder/TextDecoder），无 @ohos API、无 ArkUI 组件/注解/装饰器（Encoder.ts:3/Decoder.ts:3 的 /** @interface */ 为 JSDoc 注释非注解语法）、无 NDK/卡片/Web 调用
+结论：无必须适配、无可选适配项，升级后可维持行为不变",0.9.0,0.9.0,
+buffer,是,否,结论：无需变更适配的 API,6.0.3,6.0.3,
+ieee754,是,否,纯 Node.js 库,1.2.1,1.2.1,
+@ohos/node-polyfill,是,否,@ohos/node-polyfill 三方库源码命中 2 处调用（上述 383 与 CH2026032761266），均无需适配。,1.0.1,1.0.1,
+@ohos/aki,是,否,"识别结论：ohos/aki 库源码无需变更适配任何 API
+扫描结果（区间 5.0.3(15) Beta1 → 26.0.0(26) Release，DevEco 26.0.0.851 规则包，97 条行为变更规则）：0 处命中。
+1、aki 的全部 C++ 源码（include/ + src/ 共 20 个编译单元，经 compileNative 真实编译上下文扫描）与 ArkTS 入口（index.ets 仅 export declare class JSBind 静态声明）零命中
+2、DevEco 规则包未覆盖的 11 条官方变更已逐条阅读正文核对：4 条官方明确声明不涉及适配；4 条触发条件为 ArkUI 组件/装饰器/注解（aki 无组件代码）；hiai 头文件废弃经全量 grep 无引用（aki 仅依赖 NAPI）；rag.streamRun、ArkWeb Chromium 内核升级均不涉及",1.3.3,1.3.3,
+@ohos/dataorm,是,否,@ohos/dataorm 库源码（library 模块）：命中 2 行 —— DaoTraceUtil.ts:82/121 的 hiTraceMeter.startTrace/finishTrace（规则403 用户态trace打点格式变更）。官方明确“此变更不涉及应用适配”（仅系统侧 trace 输出文本分隔符变化，JS API 签名不变）→ 库源码无需任何适配。,2.3.10,2.3.10,
+@ohos/videocompressor,是,否,"@ohos/videocompressor 库源码：ArkTS 与 C++ 层均无 API 行为变更命中（扫描区间 (5.0.3(15) Beta1, 26.0.0(26) Release] 全量 43 行命中全部位于 entry 的 Index.ets），无需适配。",1.0.8,1.0.8,
+aki,是,否,,,1.3.3,@ohos/aki
+@hadss/hmrouter,是,否,"@hadss/hmrouter（HMRouterLibrary）源码：全部 24 条命中行均无需适配，库源码零修改——
+1. TreeSet 比较器修复（1 行）：业务依赖正确排序，官方修复与业务方向一致
+2. queryNavDestinationInfo 行为变更（3 行）：工程未使用 HomePathInfo 主页 NavDestination，不触发
+3. HMNavigation 内置文本样式（3 行）：Navigation 不在官方变更组件清单
+4. Stage 模型约束（17 行）：17 个模块均为 Stage 类型",1.2.4,1.2.4,
+@ohos/disklrucache,是,否,@ohos/disklrucache 三方库源码（library 模块）：规则包扫描与补充评估均零命中、零修改——纯逻辑库（文件 IO/加密），经 file:../library 源码依赖随宿主构建验证通过。,2.0.4,2.0.4,
+@types/pako,是,否,,,2.0.0,
+json-bigint,是,否,"json-bigint 库源码无需任何 API 变更适配。
+扫描事实（区间 5.0.0(12) → 26.0.0(26) Release，DevEco 26.0.0.851）：
+1、加载 148 条 API 行为变更规则，扫描 3 个源文件（src/main/ets/index.ts、parse.ts、stringify.ts）：命中 0 行
+2、DevEco 851 规则包未覆盖的官方 28 条变更（RichEditor/Tabs/bindSheet/Web/i18n/卡片/Extension/C++ 头文件/JS HAR 注解/状态管理 V1 校验/沉浸光感等）已逐条阅读官方正文并与源码核对：全部不满足触发条件，均无需适配
+依据：该库为纯 ECMAScript 逻辑库（JSON.parse/stringify + BigInt），无任何 @ohos/@kit 导入、无装饰器/注解、无 struct 组件、无 C/C++、无卡片/Extension 声明。targetSdkVersion 升至 26.0.0 后库行为不受影响。",1.0.0,1.0.0,
+@ohos/sax,是,否,"核心结论：@ohos/sax 库源码无需任何 API 变更适配，升级 targetSdkVersion 至 26.0.0 不需要修改库源码。
+依据（三层证据）
+1. 正式扫描：DevEco 26.0.0.851 规则包，区间 (12, 26.0.0(26) Release]，148 条行为变更规则，命中 0 条
+2. 源码构成：
+ - index.ts（18 行）：仅 import + export default，无任何 API 调用
+ - src/main/ets/sax.js（1491 行）：纯 JavaScript XML 解析器（ sax@1.2.4 移植），无 @ohos.*/@kit.* 系统 API、无 Node 特有 API、无注解语法
+ - module.json5/build-profile.json5：仅 name/type(har)/deviceTypes，无版本、Ability、窗口等任何配置；无 C/C++ 代码
+3. 规则包未覆盖的 28 条官方条目（你选择补充评估）：逐条读官方正文并核对源码，全部判定无需适配（触发条件均为 ArkUI 组件/ArkWeb/卡片/HMS/AI 等系统能力，本库不涉及）。其中与 HAR 最相关的「禁止 JS HAR 编译产物使用注解」(20 Beta5)：库源码无任何注解，未触发
+唯一边界：sax.js 为 .js 文件，不在 DevEco 规则扫描范围（工具固有限制），已通过静态核对确认其无系统 API 调用点，结论不受影响。",,1.0.3,
+@ohos/xml_js,是,否,"@ohos/xml_js 库源码无需任何 API 变更适配
+扫描事实
+1. 扫描区间：5.0.1(13) Release → 26.0.0(26) Release（覆盖 API 14～26 全部官方行为变更），编译 SDK 为 API 26 Release
+2. DevEco 26.0.0.851 规则包加载 129 条规则，库源码命中 0 行
+3. 原因：该库为纯 JS 的 XML/JSON 转换库（src/main/ets 下 7 个源文件，唯一依赖 @ohos/sax），不调用任何 @ohos/@kit 系统 API，无 UI、卡片、Web、状态管理、注解等 target 隔离敏感点
+4. 即：应用 targetSdkVersion 升至 26.0.0 后，本库无需修改源码即可维持行为不变",1.0.3,1.0.3,
+rxjs,是,否,"评估结论：rxjs 源码无需任何 API 变更适配
+针对您“应用 targetSdkVersion 5.0.0(12) → 26.0.0、维持行为不变”的目标，对 rxjs 库源码（D:\SDK\rxjs-master，234 个 TS 文件：packages/rxjs/src 231 + packages/observable-polyfill/src 3）完成了全量识别，未发现任何需要变更适配的 API。
+rxjs 为纯 JS/TS 响应式编程库，仅使用标准 ECMAScript 内置对象：无任何 @ohos.*/@kit.* 导入、无 ArkUI 组件与装饰器（RichEditor/Tabs/bindSheet/状态管理等条目均不涉及）、无 C/C++ 原生代码（CANN 头文件等条目不涉及）。",7.8.2,7.8.2,
+@ohos/ijkplayer,是,否,@ohos/ijkplayer 三方库源码（HAR 模块），零命中，无需适配,2.0.13,2.0.13,
+@ohos/liveeventbus,是,否,library（@ohos/liveeventbus）无任何行为变更命中，未做修改,2.1.5,2.1.5,
+@ohos/mpchart,是,否,"API 识别结果：扫描区间 (5.0.3(15) Release, 26.0.0(26) Release]，11 个变更组共 676 行逐行评估完成 —— 无需适配 644 行、范围外 32 行（扫描误报），零必须适配、零可选适配、零证据缺口，应用与 @ohos/mpchart 库源码均无需任何 API 修改：
+1. 按 target 隔离不生效（target=15 未达门槛）：Canvas NaN/Infinity 绘制（364 行，其中 331 行在 @ohos/mpchart 库内）、Dialog/Toast 沉浸材质（149 行）、内置文本样式（19 行）、表单热区（33 行）、按钮默认圆角（25 行）、GridRow/GridCol 默认值（4 行）、阴影模糊半径（2 行）
+2. 触发条件不满足：fontWeight Resource 类型扩展（20 行）、Canvas 自定义字体（17 行，库内 font 封装均无自定义字体注册）、双指长按（9 行，均为单指业务）、trace 打点格式（2 行）",3.0.31,3.0.31,
+@ohasasugar/hp-richtext,是,是,三方库 @ohasasugar/hp-richtext（library），命中21行，全部无需适配/范围外：Video 拖入播放（无拖拽链路）、zIndex 3D 透视（无 3D 变换）、组件 Resource 类型扩展（原 string 实参仍满足声明）、按钮圆角/热区/文本样式（默认值或清单不含）,3.1.0,3.1.0,
+@ohos/httpclient,是,否,@ohos/httpclient 三方库源码（library 模块）：扫描命中 1 行（TreeSet 构造，CH2025062036364），new TreeSet<string>() 未用自定义比较器、仅默认排序，无需任何修改；axiosForHttpclient 库源码也零修改。,2.0.6,2.0.6,
+@ohos/video-cache,是,否,"@ohos/video-cache 库源码（library 模块）
+命中行全部为 383-组件接口支持 Resource 类型（能力扩展）：库内 17 处实参均为枚举值，满足新签名，无需任何源码改动（已确认库内无 TextAttribute 等派生类）。",1.0.10,1.0.10,
+@pura/spinkit,是,否,@pura/spinkit（Text/Progress/shadow 命中均不触发）,1.0.6,1.0.6,
+@types/lodash,是,否,"@types/lodash 源码中无需变更适配的 API
+核心依据（targetSdkVersion 5.0.0(12) → 26.0.0）：
+
+纯类型声明库，无运行时代码：@types/lodash v4.17.9999 全部为 .d.ts 文件（307 个顶层文件 + common/fp/v3 子目录），仅在 ArkTS 编译期提供类型检查信息，不参与打包与运行。
+HarmonyOS API 引用零命中：全库检索 @ohos. / @kit. / requireNapi / libohos 均为 0；全部 import 来源仅为库内相对路径、lodash 自身及 Node 标准模块（fs/http/path，类型层面引用）。
+官方行为变更全部不适用：26.0.0 Release 面向所有应用的 6 条行为变更（Ability Kit 默认浏览器权限、Agent Framework Kit OnDataCallback、ArkUI Image autoResize 与沉浸光感约束、Core File Kit 沙箱路径 stat/access、Localization Kit I18n 错误码类型、MDM Kit 错误码类型）均以运行时 API 调用或系统能力依赖为触发条件——类型库无任何调用点，零命中。",4.17.9999,4.14.182,
+lodash,是,否,"识别结论：lodash 源码中无需变更适配任何 API（零命中）
+依据（三层证据）：
+真实扫描零命中：DevEco Studio 26.0.0.821 行为变更规则包对 lodash 工程在区间 (5.0.0(12), 26.0.0(26)] 的扫描结果为 0 行命中（0 文件 / 0 单元）。
+源码零鸿蒙 API 引用：lodash v4.18.1 为纯 JS 工具库，全部源码（lodash.js、lib/、dist/、fp/ 共 49 个业务 JS 文件）不含任何 .ets/.ts/C/C++ 文件，全量静态检索 55 个 JS 文件零 @ohos.* / @kit.* 引用。
+规则包未覆盖条目（29 条）：多为 RichEditor/Tabs/悬浮窗/ArkWeb 等 ArkUI 与系统行为变更，与纯 JS 工具库无关，已按您的选择跳过补充评估（ruleGapSkippedCount: 29，ruleGapPendingCount: 0）。
+统计：待处理 0、未决 0、后续事项 0、待复核 0、接受新行为 0。",4.18.1,4.17.21,
+@ohmos/json-bigint,是,否,"@ohmos/json-bigint 无需变更适配的 API（0 处）。
+依据：
+源码仅有 src/main/ets/index.ts、parse.ts、stringify.ts，是纯 JS 的 JSON 解析/序列化实现，无任何 @ohos/@kit/@arkui 系统 API 调用（仅测试文件引用 @ohos/hypium，不属行为变更对象）。
+按 5.0.0(12) Release → 26.0.0(26) Release 扫描：147 条规则覆盖完整、0 行命中；DevEco 规则包未覆盖的 29 条（RichEditor/Tabs/Image/ArkWeb 等 UI/系统能力）按你的选择跳过补充评估。",1.0.0,1.0.0,
+@ohos/gif-drawable,是,否,识别到的 API 行为变更（扫描区间 12 → 26.0.0(26) Release，283 行 / 7 条目 / 8 文件）全部未触发,2.1.3,2.1.3,
+@ohos/lottie-turbo,是,否,@ohos/lottie-turbo 库源码识别结论：库源码（library/，含 C++ 原生）命中 4 条变更——HiTrace 打点格式变更（14 行）、沙箱路径 stat/access（2 行）、Text 组件材质（14 行）、fontWeight Resource 扩展（部分行），全部无需修改，库源码保持原样。,1.0.21,1.0.21,
+@ohos/mp4parser,是,否,mp4parser 三方库源码（library 模块，ArkTS + C++）：全区间零命中，无需任何 API 适配。,2.0.9,2.0.9,
+@pura/harmony-dialog,是,是,"@pura/harmony-dialog（21 行命中，除已修复的 openCustomDialog 出口与宿主传入的 radius:0 外均不触发/已配置样式）。
+API26起openCustomDialog默认开启沉浸式系统材质，显式配置背景样式保持升级前默认透明效果",1.1.8,1.1.8,
+mime,是,否,"零命中 —— mime 库源码中不存在需要变更适配的 API
+targetSdkVersion 从 5.0.0(API 12) 升级至 26.0.0(API 26)，扫描区间 (5.0.0, 26.0.0] 内共 169 条官方行为变更规则（DevEco 26.0.0.821 规则包全量解析），与该库源码比对均无交集",,4.0.7,
+common,是,否,common 三方库源码：命中 2 行（head.ets 的 zIndex 与 Text），均无需修改。,,1.0.0,
+@ohos/apng,是,否,逐行评估结论：72 行无需适配 + 25 行范围外（普通 Button 误命中内置文本清单），源码零修改——各变更触发条件均未成立：按钮未跟随字体放大（174）、fontWeight 字面量仍满足扩展声明（383）、默认按钮高约40vp高于32vp热区门槛（CH2026031846233）、全部 Text 未启用复制且无 Dialog/Toast/AlphabetIndexer（CH2026032761266，含库侧2行）、Slider 未启用 showTips（CH2026032801249）,1.1.7,1.1.7,
+@ohos/mmkv,是,否,@ohos/mmkv 三方库源码：唯一命中的 C++ 变更（fstat）经核实不触发，库源码无需任何修改。,2.0.4,2.0.4,
+eventemitter3,是,否,"eventemitter3（v5.0.4）源码无需为 targetSdkVersion 升级至 26.0.0 做任何 API 适配。
+
+该库为纯 JavaScript 实现（发布产物 index.js / index.mjs），全目录无 @ohos.* 系统调用点，仅使用标准 ECMAScript 特性（Object.create、Object.getOwnPropertySymbols 等）。
+targetSdkVersion 26.0.0 引入的行为变更仅作用于系统 API 调用点，该库零命中，无受影响范围。
+库目录非独立 HAR 工程，无自身 target/compatible 配置；应用升级 target 后正常重新构建引用即可，行为不受影响。",5.0.4,5.0.1,
+@pura/picker_utils,是,是,"@pura/picker_utils（仅云图 uri 1 处，已按接受新行为处理）;
+默认方案：不改代码、接受云图 uri 查询失败的新行为（本地 uri 不受影响；官方指导云图访问走 PhotoViewPicker，本流程选图已走）",1.0.2,1.0.2,
+@types/mime,是,否,"@types/mime-types 中需要变更适配的 API 为 0 个（无需适配）
+范围澄清：本地 DefinitelyTyped 中不存在 types/mime 目录，经你确认按 D:\AISpace\Har3\DefinitelyTyped-master\types\mime-types（@types/mime-types）处理。",,3.0.3,
+@wolfx/lodash,是,否,与lodash源码地址一致,4.17.21-rc.3,4.17.21-rc.3,
+@yunkss/ef_core,是,否,@yunkss/ef_core：0 命中，无需适配；,1.0.3,1.0.3,
+@yunkss/eftool,是,是,"@yunkss/eftool 库源码仅上述 autoResize 一处需改
+DevEco 规则包未覆盖的 29 条官方变更全部独立评估：28 条无需适配（组件/接口零使用未触发）、1 条即 autoResize（已按你的选择实施）
+在 eftool/src/main/ets/core/media/ImgPreviewUtil.ets:105 的 Image(this.url) 上显式增加 .autoResize(false)，保留 >5000 万像素大图的原尺寸解码（该弹窗支持捏合缩放查看细节的交互）",2.0.3,2.0.3,
+fflate,是,否,fflate 0.8.3 库源码中没有任何需要变更适配的 HarmonyOS API——将应用 targetSdkVersion 升级为 26.0.0 时，该库无需做 API 变更适配即可维持现有行为。,0.8.3,0.8.2,
+@candies/image_cropper,是,否,"三方库 @candies/image_cropper（40 行）
+规则 159：Canvas 方法传 NaN/Infinity 后其他绘制方法变更为正常绘制
+结论：无需适配——逐调用追踪实参数据流，全部为有限值算术（applyBoxFit 对非正尺寸返回 0 尺寸、onAreaChange 提前返回、±Infinity 哨兵值使用前均有判断），触发条件不成立",1.1.1,1.1.1,
+@luvi/html2md,是,否,结论：**@luvi/html2md 1.0.3 无需任何 API 适配**。库源码只有 src/main/ets/utils/html2md.ets（122 行），全部基于 ArkTS/JS 内建的字符串、正则和数组能力，未导入 @kit/@ohos 等模块，也没有 ArkUI、Ability、网络、存储或窗口接口调用，因此在 targetSdkVersion 从 12 升到 26.0.0 后不存在行为变更触发点；扫描结果为 0 行，0 处调用点。,1.0.3,1.0.3,
+@ohos/base64,是,否,@ohos/base64 三方库源码（library 模块）：无任何 API 命中，无需变更,2.0.4,2.0.4,
+@ohos/imageknifepro,是,否,结论：无需适配 1333 行、范围外 335 行，必须/可选适配 0 行——升级 target 至 26.0.0 无需任何源码修改（@ohos/imageknifepro 库源码命中行均确认无需变更）。另按你的选择补充评估了 DevEco 规则包未覆盖的 11 条官方变更（悬浮窗层级、动态照片、Tabs 动效、组件重名、hiai 废弃、卡片校验、rag.streamRun、JS HAR 注解、状态管理 V1、ArkWeb 132→144、沉浸光感约束），全部确认与本工程无关、无需适配。,1.0.19,1.0.19,
+@ohos/minizip,是,否,"library（@ohos/minizip HAR）源码：C++ access 沙箱路径行为变更（CH2026072798462，2 处）
+结论：无需适配——全部校验应用自身沙箱路径，触发条件不成立",1.0.6,1.0.6,
+@ppd/ffrt,是,否,"@ppd/ffrt（v1.1.11）库源码无需变更适配任何 API，targetSdkVersion 升级 26.0.0 后库源码可保持原样。
+
+扫描依据
+区间：6.0.0(20) → 26.0.0（Release），DevEco Studio 26.0.0.851 规则包 50 条规则
+范围：ffrt HAR 模块全部 14 个文件——ArkTS 3 个（Index.ets、MainPage.ets）、C++ 2 个（submit.cpp、ffrt_cpp.cpp，含 c-apiscan 增强扫描）、头文件 10 个
+结果：0 行命中",1.1.11,1.1.11,
+@yunkss/ef_crypto,是,否,@yunkss/ef_crypto 三方库源码：0 行命中，无需任何适配,1.0.2,1.0.2,
+@candies/image_editor,是,否,@candies/image_editor 三方库源码（image_editor/ 模块）：区间内零命中，无需任何源码适配,1.0.0,1.0.0,
+@cangjie-tpc/formula_hybrid,是,否,"@cangjie-tpc/formula_hybrid 库源码：79 条官方变更逐类核对，无需修改
+
+ArkTS 层（Index.ets/MainPage.ets）：仅 requireCJLib 转发，无系统 API/ArkUI 组件/注解
+C++ 层：仅 OH_Drawing/hilog/POSIX，无 wordBreak、UI Input NDK、mincore 等受影响接口，字体来自应用自带 resfile
+仓颉层：仅仓颉标准库与 napi scope FFI，区间内无对应变更条目",1.4.0,1.4.0,
+@lynx/lynx,是,否,"识别结果：@lynx/lynx 库源码在升级 targetSdkVersion 5.0.0(12) → 26.0.0 后无需变更适配任何 API
+扫描范围：platform/harmony/lynx_harmony（@lynx/lynx，HAR）全部 ArkTS 源码与配置；宿主工程 explorer/harmony（以源码依赖集成该库）；区间 (5.0.0(12), 26.0.0(26) Release]。
+
+扫描命中 4 个变更条目，共 26 行，全部评估为「无需适配」",4.2.0,4.2.0,
+@lynx/servalsvg,是,否,"识别完成（评估任务：D:\testCase\CaseDemo\.api-change-output\20261116151738，扫描区间 (5.0.0(12), 26.0.0(26)]，编译 SDK 26.0.0.851）：
+
+源码命中仅 1 处：oh_modules/@lynx/servalsvg/src/main/ets/components/SvgView.ets:17 的 NodeContainer(...).size(...)，对应「ArkUI接口新增仅支持Stage模型的约束」(CH2026010615012)。结论 无需适配：该库是 Stage 模型 HAR（module.json type=har、build-profile.json5 apiType=stageMode），变更只影响 FA 模型编译。
+规则包未覆盖的 28 条官方变更已按要求逐条只读评估，全部 无需适配（RichEditor/Tabs/Web/Extension/Form/i18n/AI 等均未被库使用；@Prop 未装饰 Function 类型、无 @interface 注解、无 systemMaterial）。
+因此该库在 target 26.0.0 下不需要任何源码改动；按你的选择，根 build-profile.json5 的 targetSdkVersion 仍为 5.0.0(12)，未构建、未运行设备测试。",0.1.1,0.1.1,
+@xinyansoft/oh-crop,是,否,配置变更（唯一修改）：build-profile.json5 — targetSdkVersion: 5.0.0(12) → 26.0.0（compatibleSdkVersion 保持 5.0.0(12)）；应用与三方库源码零修改。,1.0.4,1.0.4,
+@yunkss/ef_json,是,否,"@yunkss/ef_json 三方库结论
+该库源码位于 ef_json/（v1.0.3），已纳入全模块扫描（arkts/cpp 均 COMPLETE）：DevEco 规则覆盖的 147 条变更中零命中；28 条官方未覆盖条目的补充评估也已覆盖该库，结论均为无需适配。库自身无本次需变更的 API，兼容性保持 5.0.0(12)。",1.0.3,1.0.3,
+js-sha256,是,否,"js-sha256 是纯 JavaScript 库。
+1. targetSdkVersion 行为变更的作用范围：HarmonyOS 的 API 行为变更机制仅影响应用调用的系统 API（@ohos.*/@kit.*）。js-sha256 是纯算法实现，不依赖任何系统 API，因此 API 26 的行为变更不会波及该库。
+2. Node 入口不会被走到：src/node.mjs 中的 crypto/Buffer 是 Node.js 平台 API（本身也不受 targetSdkVersion 影响），且仅在 Node.js 模块解析条件下生效。HarmonyOS 应用通过 ohpm 引用并 import 时，按 package.json 的 exports 解析走 src/index.mjs → core.mjs 纯 JS 实现，该 Node 入口不会被加载。",,0.11.0,
+@luvi/lv-markdown-in,是,是,"评估（270 行 / 13 条变更）：无需适配 245（含范围外 18）、可选适配 25、必须适配 0；25 行可选适配已按批准实施为 MODIFIED，acceptedNewBehaviorCount=0，pendingCount/nextCount/unresolvedCount 均为 0。
+
+代码适配（25 处，保留升级前视觉）：为 23 处 showToast 与 2 处 copyOption(LocalDevice) 的 Text 补 systemMaterial: uiMaterial.Material.empty，并补 uiMaterial 导入：
+1. entry 19 处：ChatSelectionDemo、Index、Input、MultiTextSelection、PluginDemo、TableActionCustom、TextSelection、LatexPreviewDialog
+2. @luvi/lv-markdown-in 库源码 6 处：MarkdonwController（3 处 Toast）、lvTableComponent（2 处 Toast）、CodeSourceRender（1 处 Text）",3.4.7,3.4.7,
+@lynx/lynx_base,是,否,"识别结论：@lynx/lynx_base 源码中没有需要变更适配的 API
+扫描事实（SDK 26.0.0 Release，区间 (5.0.1(13), 26.0.0(26) Release]，DevEco 26.0.0.851 规则包）：
+
+ArkTS：全部 10 个文件（LynxBaseEnv/LynxLog/LynxBaseTrace/LynxBaseServiceCenter 等）加载 446 条变更规则，命中 0 处
+C++：59 条 C++ 变更规则，命中 0 处；唯一 C++ 文件 entry.cc 为 NAPI 注册入口（仅 include napi/native_api.h 与 lynx 内部头文件），无系统 Kit 调用
+补充评估：区间内官方 175 条行为变更中 21 条未被规则包覆盖，经逐条官方正文+源码核验全部无需适配（触发条件均不成立——该库为纯逻辑库：hilog 日志、Trace、服务注册、native 数据目录，无 Web/表单/图片/AI/扫码/窗口/UI 组件）。最接近的一条「禁止 JS HAR 使用注解」：lynx_base 确为 JS HAR（byteCodeHar=false），但源码无任何注解，未触发",4.2.0,4.2.0,
+@lynx/lynx_devtool_service,是,否,"识别结论：@lynx/lynx_devtool_service 库源码无需任何 API 变更适配
+扫描事实（区间 (5.0.0(12), 26.0.0(26) Release]，DevEco 26.0.0.851 规则包 148 条规则）：
+
+库源码零命中——库仅 156 行 ArkTS（src/main/ets/LynxDevToolService.ets），唯一系统 API 引用是第 8 行 import { UIContext } from '@kit.ArkUI'，且仅作 registerLogBox 参数类型（无方法调用）；其余全部为动态 import(""@lynx/lynx_devtool"") 加载与 ESObject 转发，module.json5 仅含 har 模块声明
+28 条规则包未覆盖的官方变更（RichEditor/Tabs/bindSheet/ArkWeb/沉浸光感/窗口等），经云侧官方正文逐条核对，全部无需适配（均未触发：库不涉及 UI 组件、窗口、卡片、Web、Extension、i18n、AI/rag；JS HAR 禁止注解条目背景吻合但源码无任何 ArkTS 装饰器注解）",4.2.0,4.2.0,
+@lynx/lynx_http_service,是,否,"结论：@lynx/lynx_http_service 库源码在升级 targetSdkVersion 26.0.0 时无需变更适配任何 API
+库源码（LynxHttpService.ets、Index.ets）使用的系统 API：@ohos.net.http（createHttp/request/requestInStream/on('dataReceive')/once('headersReceive')/off/destroy/RequestMethod/HttpDataType/HttpResponse）、@kit.BasicServicesKit（BusinessError），在 (12, 26] 区间内无官方行为变更命中；对外契约 request/requestStreaming 的回调与 delegate 语义不受影响，宿主升级 target 后库行为可保持不变。",4.2.0,4.2.0,
+@lynx/lynx_log_service,是,否,"识别结论：@lynx/lynx_log_service 源码无需任何 API 变更适配
+评估范围：库全部源码与配置（Index.ets、src/main/ets/LynxLogService.ets、module.json5、build-profile.json5、oh-package.json5），扫描区间 (5.0.0(12), 26.0.0(26) Release]，以 explorer/harmony 根工程登记 lynx_log_service 模块扫描。
+
+两层证据：
+
+1. DevEco 规则包扫描：26.0.0.851 规则包加载 148 条规则，命中 0 行——库仅使用 @ohos.hilog 的 debug/info/warn/error(DOMAIN, tag, format, message) 基础日志接口，该接口族在区间内无行为变更。
+2. 28 条规则包未覆盖的官方变更逐条独立评估（已完整阅读官方正文并核对触发条件）：全部无需适配。关键核对项：
+ - RichEditor/Tabs/bindSheet/沉浸光感/ArkWeb 等 UI 变更 → 库无任何 ArkUI 组件
+ - 「禁止 JS HAR 中使用注解」→ 库为源码 HAR（byteCodeHar:false），但源码不含任何注解，不会触发编译报错
+ - 「状态管理 V1 校验报错」「自定义组件重名」→ 库无 struct/装饰器
+ - supportWindowMode 全屏启动 → 库 module.json5 无该配置
+ - StoreKit→AppGalleryKit、hiai→CANNKit、rag、卡片、扫码等 → 库均未涉及",4.2.0,4.2.0,
+@ohos/polka,是,否,@ohos/polka 三方库源码（library 模块）：215 行全部位于 entry 应用页面，library 源码零命中，无需 API 适配；,1.0.5,1.0.5,
+@pie/log4a,是,是,"适配结果（扫描区间 5.0.1(13) Beta3 → 26.0.0(26) Release，40 条原始行）
+
+评估分类：无需适配 39、可选适配 1；处理结果：NO_CHANGE 32、OUT_OF_SCOPE 8，接受新行为 1，未决/待办/缺口均为 0。
+@pie/log4a 库源码命中：
+1. library/src/main/ets/RdbStoreManager.ts:26 getRdbStore 新增 14800020：未加密默认不触发，已有 DatabaseAppender catch 兜底，按您批准接受新行为，未改代码。
+2. library/src/main/ets/components/LogView.ets、library/example/Index.ets：Text 未启用 copyOption、Button 未用 SMALL 且不在内置文本组件清单，均无需适配。",1.6.1,1.6.1,
+libavif,是,否,"结论：libavif 三方库源码无需任何 API 变更适配
+扫描事实（DevEco Studio 26.0.0.851 规则包，区间 (6.0.1(21), 26.0.0(26) Release]，范围=maoabc_libavif HAR 模块全部源码，含 ArkTS + C++ NAPI 增强扫描）：命中 0 行，无任何需适配的 API 调用点。",,,
+snappyjs,是,否,"识别结论：snappyjs 库源码无需任何 API 变更适配
+扫描事实（区间 12 → 26.0.0(26) Release）
+
+snappyjs 0.7.0 发布范围仅 3 个文件（.npmignore 排除 dist/test 等）：index.js、snappy_compressor.js、snappy_decompressor.js，为纯 JS 压缩算法实现，无任何 @ohos/@kit API 调用
+DevEco 26.0.0.851 规则包 148 条规则扫描：0 命中
+规则包未覆盖的 28 条官方变更（RichEditor、Tabs、悬浮窗、ArkWeb 等）：逐条阅读官方正文核对触发条件，全部不成立，均评估为“无需适配”（如「禁止在JS产物HAR包中使用注解」——库源码无任何注解；「supportWindowMode」——属应用宿主配置，不在库范围）",0.7.0,0.7.0,
+@hadss/dialoghub,是,是,"三方库 @hadss/dialoghub（源码 hadss_dialog，24 行命中）— 2 处需适配，均已修复：
+
+Dialog 沉浸式系统材质（CH2026032761266）：CustomDialogExecutor.ets 的 CUSTOM_DIALOG 模式默认弹窗 → 已在 openCustomDialog options 新增 systemMaterial: uiMaterial.Material.empty 保留旧视觉
+阴影模糊半径规格（CH2026022422576）：dark 模式 preset 阴影 radius=0 在 target≥26 变为“存在无模糊阴影” → 已将 dark float.json 的 shadowRadius 0→-1 保留无阴影旧视觉",1.1.6,1.1.6,
+@hzw/ohos-dsbridge,是,否,@hzw/ohos-dsbridge 库源码（library 模块）：扫描区间内零命中，无需变更适配,1.8.1,1.8.1,
+@ohos/htmlparser2,是,否,@ohos/htmlparser2 HAR 源码（library 模块）：零命中，无需任何 API 适配,1.0.5,1.0.5,
+@ohos/jszip,是,否,"@ohos/jszip 库源码（library 模块）：全量扫描（含 library/src/main/ets/Index.ets、type/Index.d.ts）在 (15, 26] 区间无任何行为变更规则命中，无需 API 适配。",1.0.2,1.0.2,
+@ohos/vap,是,否,"@ohos/vap 三方库源码
+vap_module 仅命中 8 行（src/main/ets/Index.ets，Stage 模型约束 CH2026010615012），随 Stage 宿主编译全部无需适配；C++ 原生代码（已建立 API26 编译上下文扫描）无行为变更命中VC ",1.1.12,1.1.12,
+@sj/ffmpeg,是,否,@sj/ffmpeg 与 @sj/filemgr 三方库源码零命中：无任何行为变更调用行，且为字节码 HAR（byteCodeHar）无注解，无需修改,2.0.2,2.0.2,
+@tb-open/svga,是,否,"@tb-open/svga 三方库源码结论
+零修改。库源码（lib/svga）涉及的 4 个变更条目——159 Canvas NaN/Infinity 绘制容错（33 行）、CH2025040590071 AVPlayer 内存归属（21 行）、CH2025061279339 zlib 解压异常（1 行）、CH2025062517095 CanvasRenderer 字体（1 行）——均未触发官方生效条件或已满足指导，升级后仅重编译即可。",1.4.6,1.4.6,
+@yunkss/ef_axios,是,是,"@yunkss/ef_axios（HAR 库视角），原始行：41，评估结论：无需适配 33、可选适配 8（已实施保留旧体验）
+ef_axios/src/main/ets/ui/axiosLoading.ets 4 处 — 链式有限旋转改为 iterations:-1 无限循环（153 条退后台终止问题），角速度 300°/s 不变、视觉无差异",1.0.6,1.0.6,
+@yunkss/ef_rcp,是,否,"结论：@yunkss/ef_rcp 库源码无需任何 API 变更适配
+扫描区间 (5.0.0(12), 26.0.0(26) Release]，范围 ef_rcp + ef_core + ef_json（后两者零命中，27 行全部位于 ef_rcp 模块）。",1.0.12,1.0.12,
+@yunkss/ef_ui,是,是,"识别结果总结（@yunkss/ef_ui 升级 targetSdkVersion 26.0.0）
+扫描：区间 (12, 26]，命中 10 条变更共 205 行；另补充评估 DevEco 规则包未覆盖的 28 条官方条目（全部无需适配）。
+必须适配：1行 - setWindowLayoutFullScreen 在 PC/2in1 自由多窗被禁用（无 target 隔离）
+可选适配：7行 - 2 行沉浸式材质 + 5 行文本样式优化
+
+已实施修改（用户批准的 3 个方案项，4 处）：
+1. ef_ui/src/main/ets/ui/base/ImmersionUtil.ets:72-76 — 进入沉浸式分支追加 maximize(window.MaximizePresentation.ENTER_IMMERSIVE)（since 12，满足 compatible），恢复 PC/2in1 自由多窗下的沉浸式
+2. ef_ui/src/main/ets/ui/prompt/DialogUtil.ets:88,227 及 ToastUtil.ets:43 — showDialog/AlertDialog.show/showToast 新增 systemMaterial: uiMaterial.Material.empty，target≥26 设备保留旧视觉，12–25 设备忽略该字段行为不变（ExceptionDialogUtil.ets:31 的 CustomDialogControllerOptions 无该字段，保持原样）
+3. 文本样式优化 5 行：接受新默认布局（官方无逐调用关闭接口）
+4. 构建必要闭包（范围外既有错误）：ef_crypto/.../RSA.ets:52,70 补 encodeAsym 第 6 参 false",1.0.0,1.0.0,
+@yyz116/jsbn,是,否,评估完成：@yyz116/jsbn 源码中没有必须变更适配的 API，4 处命中全部无需适配，未修改任何源码。,1.0.2,1.0.2,
+domelementtype,是,否,"识别结论：domelementtype 源码中需要变更适配的 API 数量为 0
+依据
+源码事实（全量核对）
+1. 该库全部源码仅一个文件 src/index.ts（63 行）：一个 ElementType 枚举、一个 isTag 纯比较函数、若干向后兼容常量导出，无任何 I/O 或系统调用
+2. 全仓库检索 @ohos / @kit / @hms / systemapi：零命中
+3. 它是标准 npm 纯逻辑库（无 build-profile.json5、oh-package.json5、module.json5，非鸿蒙 HAR 工程）",3.0.0,3.0.0,
+domhandler,是,否,"识别结论：domhandler 源码无需变更适配任何 API
+扫描事实（DevEco 26.0.0.851 规则包，区间 API12 → 26.0.0(26) Release）
+
+原始扫描命中 0 行：domhandler 6.0.1 是纯 TypeScript DOM 解析库（src/index.ts、src/node.ts，仅依赖 domelementtype），全量检索无任何 @ohos/@kit 调用，不涉及任何受 target 隔离的 API 行为。
+28 条规则包未覆盖官方条目逐条补充评估（按您选择「是」）
+
+28 条官方变更（RichEditor 回调/光标、Tabs 高度、bindSheet 布局、ArkWeb Chromium 132→144、沉浸光感、JS HAR 禁注解、状态管理 V1 校验等）全部为“无需适配”——触发条件均未命中（库不含 ArkUI 组件/Web/窗体/卡片/AI/媒体/i18n/native 代码；JS HAR 形态构建已实证源码无任何注解）。",6.0.1,6.0.0,
+dom-serializer,是,否,"结论：dom-serializer 源码无需任何 API 变更适配（零适配项）
+依据（三层证据）：
+1. 工程结构：该库为纯 npm 生态 JS/TS 库（cheerio 依赖链），无 build-profile.json5/oh-package.json5，scanner 在 LOAD_PROJECT 阶段即证实其不构成鸿蒙原生 HAR/HAP 工程（诊断已存档）。
+2. 源码 API 面：发布代码仅 src/index.ts（372 行）+ src/foreign-names.ts（19 行），全量 grep @ohos|@kit|arkts|harmony|NAPI 零命中；仅使用标准 ECMAScript（Set/Map/字符串方法/Object.hasOwn），依赖 domelementtype/domhandler/entities 也均为纯 JS 库。index.spec.ts/index.bench.ts 为不发布的测试文件（含 async，但不随应用集成）。
+3. 官方变更逐项比对：(12, 26] 区间共 196 条行为变更——183 条系统 Kit 条目（ArkUI 70、UX 28、Media 等）均以 @ohos/@kit 接口调用为触发条件，本库零调用不命中；13 条 ArkTS 语言类条目逐一 grep 取证不适用（convertXml/sigaction 未调用、幂运算/lastIndexOf/数组删除/TreeSet/注解在发布代码零命中、JSVM v8 132→144 不改变标准 ECMAScript 行为）。",,3.0.0,
+domutils,是,否,"结论：domutils 源码无需变更，需要适配的 HarmonyOS API 为 0 处
+核对依据（D:\SDK\domutils-master）：
+这是纯 TS/JS 库，不调用任何 HarmonyOS 原生 API。 src/ 下只有 feeds/helpers/legacy/manipulation/querying/stringify/traversal 等 DOM 工具实现，外部依赖仅为 domhandler、domelementtype、dom-serializer；没有 @ohos.*、@kit.*、napi、C/C++、.ets 或 oh-package.json5/build-profile.json5，因此不属于 HAP/HAR 工程，原生 API 行为变更不会命中它。",4.0.2,4.0.2,
+entities,是,否,"识别结论：entities 库无需任何 API 变更适配
+核查依据（基于 D:\SDK\entities-main 源码全量扫描）：
+1. 库性质：该库是 fb55/entities v9.0.0，纯 TypeScript/JavaScript 逻辑库（HTML/XML 实体编解码），不是 HarmonyOS HAR/HAP 工程——全工程无 build-profile.json5、module.json5、oh-package.json5，无任何 .ets 文件。
+2. 零平台 API 调用：src/ 下全部源码（decode.ts、encode.ts、escape.ts、generated/、internal/）扫描结果：
+ - 无 @ohos.* / @kit.* / hilog / systemapi 调用
+ - 无 ArkTS 装饰器（@Entry / @Component 等）
+ - 仅使用纯 JS 语言能力（String、Map、正则、Trie 数据结构）和模块内相对导入，无外部运行时依赖
+3. 两处""疑似命中""均不涉及：
+node:fs / process.env 仅出现在 *.spec.ts 测试文件中，且 package.json 的发布清单已排除 **/*.spec.ts，不进入应用产物
+package-lock.json 中的 openharmony 字样仅为 esbuild/rolldown 的交叉编译平台二进制包名（devDependencies 构建工具，与库运行时无关）",9.0.0,8.0.0,
+lunar,是,否,"核心结论：lunar4oh 库在 API 12 → 26.0.0(26) Release 区间内无需任何 API 行为变更适配。
+扫描：加载 DevEco 26.0.0.851 规则包 148 条，覆盖 src/main/ets 全部 35 个 .ets，0 行命中
+规则包未覆盖条目：28 条官方变更，按您选择逐条补充评估，全部「无需适配」（该库为纯 ArkTS 日历算法库：无 ArkUI 组件、无 @kit/@ohos 系统模块导入、无 C/C++、无注解、无状态管理装饰器）
+核对：categoryOutcomeCounts={}、pending/unresolved/next/review 均为 0，reportSourceStatus=MATCH",,1.8.5,lunar4oh
+text-encoding,是,否,"text-encoding 库源码无需任何 API 变更适配，应用将 targetSdkVersion 升级为 26.0.0 时该库行为不受影响。
+DevEco 规则扫描（148 条规则，区间 5.0.0(12) → 26.0.0(26) Release）：0 行命中
+官方 196 条变更中规则包未覆盖的 28 条（RichEditor/Tabs/悬浮窗/Ability 启动框架/CANN 头文件/JS HAR 注解限制等）逐条核对：28 条均无需适配
+判断依据：该库为纯 JavaScript 编码库（W3C Encoding API polyfill，index.js + lib/encoding.js + lib/encoding-indexes.js），全源码无任何 @ohos/@kit 系统接口调用、无 UI 组件、无 Ability/窗口/卡片配置，故不触发区间内任何行为变更；其中“禁止 JS HAR 使用注解”条目经源码核对不触发（ES5 UMD 纯 JS 无装饰器语法，/** @interface */ 仅为 JSDoc 注释）。",0.7.0,0.7.0,
+@devzeng/xlog,是,否,"API 行为变更识别与适配结论（扫描区间 5.0.0(12) → 26.0.0(26) Release，覆盖 entry 应用 + @devzeng/xlog HAR 库含 C/C++ 源码）：
+1. 沙箱无权限目录 stat/access 变更（26.0.0 Release），位置：xlog 库 mapped_file.cpp:389 fstat，结论：无需适配（fstat 仅作用于自身沙箱已打开的日志文件句柄，官方标注不涉及应用适配）
+@devzeng/xlog 三方库源码：除上述 fstat 条目外，另按您的选择补充评估了 DevEco 规则包未覆盖的 28 条官方变更（含 JS HAR 禁注解、状态管理 V1 校验、CANNKit 头文件等），逐条对照官方正文与源码检索，全部无需适配，源码零修改。",0.2.0,0.2.0,
+@hadss/debug-db,是,否,"@hadss/debug-db 库源码涉及 2 处变更（均已评估）
+1. RdbStoreHelper.ets:134（空 Uint8Array）：现有 instanceof Uint8Array 分支对新旧行为均正确处理，无需适配
+2. RdbStoreFactory.ets:45（错误码 14800020）：现有 catch 通用失败分支返回 undefined，业务表现与升级前一致，保留旧体验",1.0.0-rc.11,1.0.0-rc.11,
+@mcui/mccharts,是,否,"@mcui/mccharts 三方库源码（components/mainpage 与 utils 内嵌源码）：命中的 fontWeight 与 Text 调用同样无需适配，库源码无需任何变更。
+
+规则缺口补充评估（您选择“是”）：DevEco 规则包未覆盖的 28 条官方条目已逐条依据官方正文+源码核对评估，全部无需适配（工程无 RichEditor/Web/卡片/AI/悬浮窗/Tabs 等触发载体；12 个自定义组件名与内置属性无重名；V1 装饰器无命中校验报错场景）。",3.0.0,3.0.0,
+@ohos/commons-compress,是,否,"@ohos/commons-compress 三方库源码识别结果
+
+ArkTS 层：扫描区间 (5.0.3(15), 26.0.0(26) Release] 零命中，无 API 行为变更需要适配
+C/C++（zstd NAPI）：在 API26 SDK 下编译通过（compileNative BUILD SUCCESSFUL）
+规则缺口补充评估：11 条官方未覆盖条目（悬浮窗层级、Tabs 动效、ArkWeb Chromium 144、沉浸光感约束等）逐条核对工程源码后均不触发",2.0.10,2.0.10,
+@ohos/danmakuflamemaster,是,否,"库源码（Canvas2DBackend/UiUtil/MainPage，9 行）与 Demo 源码均无需任何代码修改，升级前后行为不变
+另有 DevEco 规则包未覆盖的 11 条官方条目，按您的选择已逐条补充评估：全部无需适配（无悬浮窗/动态照片/Tabs/卡片/ArkWeb/rag/hiai 相关调用，自定义组件名与内置属性无重名，V1 装饰器无函数字段，源码 HAR 无注解，未使用沉浸光感接口）",2.1.3,2.1.3,
+@ohos/svg,是,是,"一处代码适配：
+library/.../SVGImageView.ets:167（规则159 NaN/Infinity 绘制变更）：context2D.scale 前新增 Number.isFinite 校验，viewBox 宽/高为 0 等退化输入时跳过渲染，保持旧体验（新行为会按 1:1 绘制溢出画布）",2.2.6,2.2.6,
+@ohos/xmldom,是,否,"@ohos/xmldom 三方库源码（library 模块）：纳入扫描范围，规则零命中，无需变更适配（纯 JS XML 解析库，不涉及任何命中 API；JS HAR 禁注解条目已核对，源码无注解）。
+DevEco 规则包未覆盖的 11 条官方条目（您选择补充评估）：全部逐条评估为无需适配（悬浮窗层级、动态照片、Tabs 动效、组件名重名、hiai→CANNKit、卡片校验、rag.streamRun、JS HAR 禁注解、V1 校验、ArkWeb、沉浸光感——工程均未使用相关能力）。",2.0.2,2.0.2,
+pinyin-pro,是,否,"识别结论：pinyin-pro 库无需任何 API 适配变更
+核心回答：在 targetSdkVersion 升级 5.0.0(12) → 26.0.0(26) Release 场景下，pinyin-pro 三方库源码中不存在需要变更适配的 API（零命中），应用升级后该库行为保持不变。",,3.26.0,
+@cangjie-tpc/markdown_hybrid,是,否,扫描结果：DevEco 规则扫描 0 行（entry 与 markdown 均为仓颉语言实现，扫描器不支持 .cj 源码；C++ 2 个文件已扫描无命中）。核心评估基于对仓颉 ArkUI 代码与 C++ 源码的人工逐条核对。,1.3.6,1.3.6,
+@js-joda/core,是,否,@js-joda/core 为纯 ECMAScript（ES5）实现，不调用任何 HarmonyOS 系统 API，targetSdkVersion 升级到 26.0.0 不影响其行为，源码零修改。,,5.6.5,
+@lyb/loading-dialog,是,否,"@lyb/loading-dialog 库源码：库本体 loadingDialog/src/** 命中 4 行（Progress Ring 渐变色规格 1 行、Dialog/Toast 沉浸式材质相关 3 行），逐一核实触发条件均不成立，全部无需适配，库源码零修改。
+规则缺口补充评估：28 条 DevEco 规则包未覆盖的官方条目（RichEditor/ArkWeb/Tabs/悬浮窗层级/沉浸光感/V1 校验等）已逐条独立评估，全部无需适配。",2.1.7,2.1.7,
+@lynx/xelement_svg,是,否,"@lynx/xelement_svg 源码在 targetSdkVersion 升级（5.0.x API 12 → 26.0.0）时无需任何 API 变更适配。
+该 HAR 为纯 ArkTS 库（入口 Index.ets → UISVG.ets），系统 API 使用面仅：BusinessError（类型）、util（Base64Helper/TextDecoder）、image（createImageSource/createPixelMap/release），其余依赖均为 Lynx 三方包。28 条未覆盖变更（RichEditor/Tabs/bindSheet/ArkWeb/卡片/扫码/悬浮窗/沉浸光感/CANN 头文件/状态管理 V1 装饰器/JS HAR 注解/supportWindowMode 等）逐一核对均无调用点或配置。",4.2.0,4.2.0,
+@mumu/crop,是,否,"**@mumu/crop 库源码 CropView.ets:707/716** 命中 Heif 格式变更，但 PackingOption.format 用默认 image/png 字符串，新结构体向后兼容，无需修改；Button 默认尺寸不触发热区/圆角变更；Navigation/Button 不在 26.0.0 内置文本样式优化清单；NavDestination 未用 Dialog 模式
+规则缺口 21 条全部评估为无需适配：工程无 Web/卡片/AI/native/扫码能力，supportWindowMode 未配置，全工程为状态管理 V2，HAR 混淆关闭非 JS 产物",1.0.3,1.0.3,
+@ohos/multinavigation,是,否,**@ohos/multinavigation 库源码（library 模块）无需任何修改**（命中行均为无需适配/范围外）。,1.0.4,1.0.4,
+@ohos-rs/ping,是,否,"结论：@ohos-rs/ping 库无需变更适配的 API
+扫描事实（区间 (5.0.0(12), 26.0.0(26) Release]，DevEco 26.0.0.851 规则包 148 条规则，SDK 26.0.0 Release）：
+1. 库 ArkTS 层命中 0 行——源码仅 index.ets（一行 export * from ""libping.so""）、libs/index.d.ts（PingOptions/PingResult/pingAsync 纯类型声明）、module.json5（har 声明，无权限/UI/extension 配置），不存在任何系统 API 调用
+2. 规则包未覆盖的 28 条官方条目已逐条补充评估（按您的选择），**全部""无需适配""**：RichEditor/Tabs/bindSheet/悬浮窗/ArkWeb/沉浸光感/FormLink/卡片/hiai 头文件/rag/状态管理 V1/JS HAR 注解等触发条件均未命中",0.0.2,0.0.2,
+@rv/image-preview,是,否,"三方库 @rv/image-preview（11 行命中，1 条规则）：CH2026010615012「ArkUI 接口仅支持 Stage 模型约束」——库与宿主均为 Stage 模型，全部无需适配，库源码零修改。
+
+规则包缺口（5 条官方变更补充评估）：rag.streamRun、HAR 包注解、V1 状态管理校验、ArkWeb Chromium 144、沉浸光感生效约束——逐条核对均未触发。",2.1.3,2.1.3,
+@zhongrui/pull_to_refresh,是,否,"三方库 @zhongrui/pull_to_refresh 源码命中 20 行，全部无需改动：
+1. 属性动画 onFinish 退后台变更 4 行：未使用 onFinish，仅视觉旋转
+2. 无限循环动画变更 4 行：均未设 iterations=-1
+3. Dialog/Toast 沉浸式材质 12 行：未启用 copyOption，无文本选择菜单
+规则包未覆盖的 28 条官方变更：全部补充评估完成（28/28），27 条无需适配；2in1 窗口全屏启动 1 条按用户决定接受新行为（未实施，已登记决定与独立方案）。",1.1.7,1.1.7,
+inversify,是,否,"识别结论：inversify 源码无需任何 API 变更适配
+将 targetSdkVersion 升级为 26.0.0 后，inversify 库可原样保留，无 API 行为变更影响。
+评估依据（两层证据）
+1. DevEco 规则包扫描：26.0.0.851 规则包 148 条规则，扫描区间 (API 12, 26.0.0(26) Release]，零命中——inversify 为纯 TypeScript IoC 容器库（运行时源码 src/index.ts 单文件入口），grep 与扫描均证实无任何 @ohos/@kit/@hms 调用、无 ArkUI/struct、无 Web 组件、无原生 C/C++、无 module.json5 配置。
+2. 官方比对补充评估：DevEco 规则包未覆盖官方 28 条变更条目（RichEditor/Tabs/bindSheet/悬浮窗/沉浸光感、ArkWeb、i18n、Image/Scan/Form/AI Kit、supportWindowMode、CANN 头文件、AppStartup、ArkTS 注解禁令等），逐条完整阅读官方正文并核对源码，触发条件全部不满足，28/28 条分类为无需适配。",,7.6.1,
+@abner/dialog,是,否,"@abner/dialog 库（v1.2.6，混淆 JS 产物）：48 行命中（动画回调/TextPicker Resource/材质 Text 行），全部无需适配，库代码零修改（材质保留由宿主 metadata 覆盖库内 5 处 openCustomDialog 调用点）
+规则缺口补充：DevEco 规则包未覆盖的 28 条官方变更已逐条独立评估（56/56），全部无需适配（本工程无 RichEditor/ArkWeb/Tabs/卡片/AI/扫码等能力；编译期校验类经构建通过证明）",1.2.6,1.2.8,
+@cangjie/cjhybridview,是,否,"结论：@cangjie/cjhybridview 1.0.10 无需任何 API 变更适配
+将 targetSdkVersion 从 5.0.0(12) 升级至 26.0.0（扫描区间 12→26.0.0(26) Release），对该库源码的完整识别结果：
+主扫描命中 8 行（7 处调用，全部位于 MainPage.ets，2 条规则）——全部无需适配
+DevEco 规则包未覆盖的 28 条官方变更逐条阅读正文核对，全部无需适配——库的 API 面（XComponent(node)/NodeContainer/CustomSpan/V1 装饰器/hilog/AppStorage）与 RichEditor、Tabs、Web、卡片、扫码、悬浮窗等条目无交集；重点核对 4 条近邻条目均不触发：自定义组件名与内置属性不重名、无 @interface 自定义注解、@Prop/@StorageLink 装饰变量均非 Function 类型、未使用 systemMaterial 沉浸光感接口。",1.0.10,1.0.10,
+@charles/amrnbconverter,是,否,"结论：@charles/amrnbconverter 无需变更适配的 API
+识别范围：oh_modules/@charles/amrnbconverter（@charles/ amrnbconverter@1.0.0，源码 HAR + 预编译 libamrconverter.so）
+判断依据：库的 ArkTS 层仅 11 行 NAPI 异步包装，唯一依赖是自有 libamrconverter.so；28 条未覆盖变更（RichEditor 回调、Tabs 默认高度、supportWindowMode 全屏启动、JS HAR 注解禁令、沉浸光感约束等）触发条件均与该库无关。",1.0.0,1.0.1,
+@hadss/hmrouter-transitions,是,否,"@hadss/hmrouter-transitions 库源码：25 行候选全部为 Stage 模型约束条目（CH2026010615012），工程全模块 stageMode 未触发，库源码无需任何适配
+DevEco 规则包未覆盖 5 条（按您选择已补充评估）：均无需适配（rag 无调用、两核心 HAR 已 byteCodeHar=true、V1 装饰无 Function 类型、ArkWeb M144 为系统级全部生效与 target 无关、沉浸光感生效约束无 systemMaterial 命中）",1.2.4,1.2.4,
+@hadss/nodepool,是,是,"@hadss/nodepool 库源码唯一适配点：nodepool/example/Index.ets:29 Button 已加 .type(ButtonType.Capsule) 保持胶囊形状（API7 起可用，满足 compatible 12）
+28 条 DevEco 规则包未覆盖官方条目（补充评估）：全部无需适配——RichEditor、Extension 启动框架、卡片、悬浮窗、ArkWeb、沉浸光感等均未在本工程触发（25 个自定义 struct 与内置属性零重名、无 C/C++ 原生代码、无卡片/扫码/HMS AI 使用）。",1.0.1,1.0.1,
+@liushengyi/smartdb,是,否,"@liushengyi/smartdb 三方库源码：共 28 行（library/src/main/ets/DbHelper.ts 1 行 + library/example/Index.ets 27 行），均无需适配。
+
+DevEco 规则包未覆盖 21 条官方条目（你选择补充评估）：全部逐条核对官方章节与源码事实，均无需适配（无 Tabs/Web/卡片/扫码/AI/悬浮窗等能力使用；library 注解为 TS 装饰器+reflect-metadata，非 JS HAR 的 ArkTS @interface 注解，不触发禁止注解约束；无 V1 状态管理；module.json5 无 supportWindowMode 配置）。",4.0.1,4.0.1,
+@lyb/media-preview,是,否,"MediaPreview/.../PromptActionTool.ets:36（**@lyb/media-preview 库核心弹窗**）：BaseDialogOptions 增加 systemMaterial: uiMaterial.Material.empty，一处覆盖所有 MediaPreview.open 弹窗，保持一镜到底动画旧视觉
+规则包缺口补充评估（28 条，您选择的补充评估）：全部无需适配（RichEditor/Web/卡片/StoreKit/悬浮窗等触发条件在本工程均不存在）。",1.3.6,1.3.6,
+@nutpi/mime-types,是,否,"@nutpi/mime-types 三方库：唯一业务源码 Mime.ets 仅使用 uniformTypeDescriptor 与 hilog，扫描覆盖 COMPLETE 且零命中，本升级区间无需任何 API 适配。
+
+DevEco 规则包未覆盖的 5 条官方变更（按您选择已补充评估）：rag.streamRun、JS HAR 注解、状态管理 V1 校验、ArkWeb Chromium 132→144、沉浸光感生效约束——经官方正文与源码核对均无需适配。",1.0.3,1.0.3,
+@nzy/logger,是,否,@nzy/logger 三方库源码：零命中，无需任何变更适配（28 条规则包未覆盖官方条目的补充评估中涉及 HAR 的“禁止 JS HAR 使用注解”等也已逐条核对，均不触发）,1.0.7,1.0.7,
+@ohos/fileio-extra,是,否,源码适配（仅 entry 应用；98 行扫描命中全部位于 entry，@ohos/fileio-extra 三方库源码无行为变更命中、无需修改）,2.0.5,2.0.5,
+@ohos/high_light_guide,是,否,三方库 @ohos/high_light_guide 源码（library）命中 14 行，全部无需适配：HighLightGuideComponent.ets 的 Canvas 蒙层绘制（13 行）无 NaN/Infinity 进入路径；onDisAppear（1 行）无节点移除操作,1.0.7,1.0.7,
+@ohos/jsonschema,是,否,"@ohos/jsonschema 库源码：零命中，无需任何 API 适配（纯 JS 逻辑，无注解、无系统 API 调用，符合 JS HAR 禁注解等约束）。
+
+11 条 DevEco 规则包未覆盖官方变更：按你的选择已逐条补充评估，全部无需适配（悬浮窗/动态照片/Tabs 动效/组件重名/hiai 头文件/卡片校验/rag.streamRun/ArkWeb/沉浸光感等触发条件均不成立）。",2.0.2,2.0.2,
+@ohos/juniversalchardet,是,否,"@ohos/juniversalchardet 三方库源码（library 模块）：无任何规则命中，无需适配。
+11 条规则包未覆盖官方条目（按您的选择已逐条补充评估）：全部“无需适配”（工程无悬浮窗/动图/Tabs/卡片/Web/RAG/CANN 原生/HAR 注解/V1 Function 装饰/沉浸光感用法，或受 target 隔离）。",2.0.3,2.0.3,
+@ohos/materialprogressbar,是,否,"三方库 @ohos/materialprogressbar 源码（重点核对）
+1. 扫描覆盖 library 4 个源码文件（ComWheel.ets、CircularComponent.ets、HorizontalComponent.ets、MaterialProgressBar.ets），命中 10 行（Resource 类型扩展 8 行 + 沉浸式材质 2 行）
+2. 结论：全部无需适配——Path().commands() 传 string 实参仍被 SDK 26 接受、无官方接口派生定义；库内 Text 未设 copyOption 不触发选择菜单材质
+3. 11 条规则包未覆盖条目补充评估（您选择补充）：全部核对官方章节+工程代码，均未触发（无悬浮窗/照片/Tabs/卡片/rag/hiai/Web/沉浸光感调用，无 V1 装饰器，JS-HAR 注解场景不适用，编译类变更以构建通过为证）",2.1.3,2.1.3,
+@ohos/photoview,是,否,"@ohos/photoview 三方库源码（library 模块，3 行）
+CH2025042447120 ArkUI双指长按行为变更（target≥18 生效，已触发隔离）：库内 PhotoView.ets:292 的 LongPressGesture() 无参（fingers 默认 1，单指长按转发）；核心双指业务是 PinchGesture({fingers:2}) 捏合缩放（PhotoView.ets:304），属不同手势类型不受影响 → 无需适配
+
+DevEco 规则包未覆盖的 11 条官方条目（用户选择补充评估）：全部无需适配（悬浮窗/动照片/Tabs 动效/组件重名/hiai 头文件/卡片校验/rag.streamRun/JS HAR 注解/V1 校验/ArkWeb/沉浸光感——均与工程无涉或触发条件不成立）",2.1.3,2.1.3,
+@ohos/textlayoutbuilder,是,否,"三方库源码 @ohos/textlayoutbuilder（library）识别结果：无需任何源码适配
+TextLayout.ets:46/:72（383 接口支持 Resource 类型）：能力扩展，原 string/number 实参仍满足 SDK26 新声明，公开契约不变
+TextLayout.ets:39 Text（材质变更）：未设 copyOption（默认 None），不出现文本选择菜单；无论宿主 target 高低行为一致
+
+规则缺口补充评估（你选择的“是”）：DevEco 规则包未覆盖的 11 条官方条目逐一独立评估，全部无需适配（无悬浮窗/动态照片/Tabs/组件重名/原生 hiai/卡片/rag.streamRun/JS HAR 注解/V1 非法用法/Web 组件/沉浸光感）",2.0.5,2.0.5,
+@ohos-port/xlog,是,否,"@ohos-port/xlog 库源码：已随全工程完整扫描（entry+lib 全部源码），(12,26] 区间无任何需适配 API
+28 条规则包未覆盖官方条目（您选择补充评估）：全部评估为无需适配（RichEditor/Tabs/悬浮窗/卡片等均与本工程无关）",1.2.0,1.2.0,
+@ohos-rs/crc32,是,否,"识别结论：@ohos-rs/crc32 源码中无需变更适配任何 API
+1. 扫描事实（DevEco Studio 26.0.0.851 + SDK 26.0.0 Release，区间 (API 12, 26.0.0(26) Release]，148 条规则包）：
+ - 规则扫描命中 0 行——库内不存在任何 @ohos/@kit 系统 API 调用候选
+ - 28 条 DevEco 规则包未覆盖的官方行为变更（你选择补充评估）已逐条阅读官方正文并与源码核对，全部触发条件不成立（均为 RichEditor/Tabs/ArkWeb/卡片/悬浮窗/i18n/CANN 头文件等场景，纯算法库不涉及）
+2. 不涉及的源码依据：
+ - ArkTS 层（index.ets）仅一行 export * from ""libcrc32.so""，无注解、无组件、无 kit 导入
+ - module.json5 仅声明 name/type=har/deviceTypes，无 abilities、extension、权限、窗口配置
+ - Rust 层（lib.rs）为纯算法（crc32/crc32c），仅依赖 napi-ohos 1.0.0-beta.6，无 hiai/CANN 头文件
+3. 应用行为结论：库的校验值计算与 targetSdkVersion 隔离无关，升级到 26.0.0 后 crc32/crc32c 返回值行为不变，无需修改库源码；建议升级后在 API 26 设备上抽样回归校验值即可。",0.0.4,0.0.4,
+@shijing/taoyao,是,否,"@shijing/taoyao 三方库源码（taoyao 模块）单独扫描：0 条命中，无需适配
+DevEco 规则包未覆盖的 28 条官方条目已逐条补充评估，全部无需适配（触发组件/能力在本工程零使用）。",1.1.1,1.1.1,
+@zyl/qqcommonlibhar,是,否,三方库 @zyl/qqcommonlibhar：66 行扫描行（Stage 模型约束 30、沉浸式材质 3、Resource 类型 2、Button 误命中 8、触摸热区 8、按钮圆角 8、CustomDialog 6、动画回调 1）经逐行评估全部无需适配，源码零修改——库内无字面量 CustomDialog 初始化、无小尺寸按钮、无 onFinish 依赖动画，行为按真实宿主 target 判断后均不受影响。,1.1.2,1.1.2,
+@zztsdk/sharesdk,是,否,"三方库 @zztsdk/sharesdk 2.0.9
+
+27 个 .d.ets 声明文件扫描零命中（声明层无适配项）；实现层为混淆字节码（modules.abc）无法静态识别，报告中建议关注库新版本并升级依赖
+28 条 DevEco 规则包未覆盖官方条目按你选择逐一补充评估，全部无需适配（无 RichEditor/Web/Tabs/卡片/AI/扫码等场景）",2.0.9,2.0.19,
+@zztsdk/zztcore,是,否,"识别结论：zztcore 源码中无需变更适配的 API（零命中）
+扫描事实（区间 (12,26]，编译 SDK 26.0.0(26) Release，DevEco 26.0.0.851 规则包）：
+1. 148 条已加载规则在 oh_modules/@zztsdk/zztcore 源码（82 个文件）中命中 0 行 —— 规则覆盖范围内不存在需要变更适配的 API 调用
+2. 官方比对发现 28 条规则包未覆盖条目，经您确认后逐条补充评估，28/28 全部为“无需适配”（zztcore 为网络/存储/工具底层库，系统 import 仅涉及 http/socket、relationalStore/distributedKVStore、geoLocation、wifi、cryptoFramework 等，无任何 UI/卡片/Web/图像/相机/rag 等触发调用）
+3. 28 条中有 5 条官方正文本身标注“不涉及应用适配/无需适配”（悬浮窗层级、动态照片、TabBar 动效、卡片校验、缅甸文显示名）
+保留说明：zztcore 是字节码混淆 HAR（逻辑在 ets/modules.abc），静态扫描覆盖其声明源码（.d.ets/.d.ts）；建议宿主升级 target 26 后完成编译与运行回归（详见报告测试建议）。",2026.9.22,2026.9.22,
+cjcalendar,是,否,"结论：cjcalendar 库无需任何源码变更
+扫描区间 5.0.0(12) → 26.0.0(26) Release，共 258 条原始行，全部无需修改（247 行无需适配 + 11 行范围外，0 处必须/可选适配）。升级 targetSdkVersion 到 26.0.0 后，本库保持源码原样、随宿主重新编译即可。",2.3.5,2.3.5,
+opus,是,否,"opusohos/oggohos 三方库源码（含 C/C++）无命中行，无需任何适配。
+规则缺口补充评估（用户选择“是”）：3 条官方未覆盖条目（状态管理V1校验、ArkWeb Chromium、沉浸光感）均已评估，全部无需适配（工程无 V1 Function 字段装饰、无 Web 组件、无沉浸光感调用）",,1.0.1,@lengain/opusohos、@lengain/oggohos
+@abner/banner,是,否,"@abner/banner 三方库（你指定的范围，扫描外单独核对）：无需变更适配的 API。该库为纯 Swiper 封装（无 @ohos 模块导入），废弃 API（SwiperDisplayMode 旧枚举/IndicatorStyle 等）未使用，行为变更（WithTheme、NODE_SWIPER_EVENT 等）均未触发；构建日志亦无该库废弃告警。
+
+28 条规则包未覆盖条目补充评估（用户选择“是”）：全部完成，均无需适配（RichEditor/Tabs/Web/Form/hiai/rag 等均未使用；组件名无重名；V1 装饰器无 Function 类型变量）。",1.0.7,1.0.7,
+@abner/log,是,否,"@abner/log 库源码（log/Index.ets、Log.ts、LogOptions.ts）：已完整扫描，未命中规则；使用 hilog/console/JSON，本区间无对应行为变更，无需适配
+规则缺口：DevEco 未覆盖的 28 条官方条目已按您选择逐条补充评估，全部「无需适配」",1.0.5,1.0.5,

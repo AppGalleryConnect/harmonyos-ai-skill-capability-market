@@ -6,21 +6,33 @@ import { checkUpgradeResultColumns, displayUpgradeAssessment, matchesUpgradeResu
 import { sha256 } from '../shared/io/fs-utils.mjs';
 import { samePath } from '../shared/platform/paths.mjs';
 import { readTaskView } from '../shared/platform/task-view.mjs';
+import { currentThirdPartyReviews } from '../shared/platform/third-party-reviews.mjs';
 import { activeDecision } from '../shared/platform/assessment-source.mjs';
 
 function configurationHash(progress) {
   const versions = progress?.versions ?? {};
   return sha256(JSON.stringify([versions.oldTarget ?? null, versions.target ?? null, versions.compatible ?? null,
-    progress?.configurationImplementation ?? null]));
+    progress?.configurationImplementation ?? null, ...(progress?.buildInputsChanged === undefined ? [] : [progress.buildInputsChanged])]));
 }
 
 const oldCompatibleHash = progress => sha256(JSON.stringify(progress?.versions?.oldCompatible ?? null));
 
+function thirdPartyReviewHash(state) {
+  const { reviews, upgradeHints, targetChecks, routes, matches, stale, routed } = currentThirdPartyReviews(state.scanMetadata, state.progress.value);
+  return sha256(JSON.stringify([[...reviews], routes, stale, routed, ...(upgradeHints.size ? [[...upgradeHints]] : []),
+    ...(Object.keys(matches).length ? [matches] : []), ...(targetChecks.size ? [[...targetChecks]] : [])]));
+}
+
+// 模型登记的构建报错分析是报告内容的一部分，发布时取其投影做哈希；回执与日志本身由 files 覆盖。
+const verificationAnalysisHash = progress => sha256(JSON.stringify((progress?.verificationSources ?? []).map(item => item.phase === undefined ? item.analysis ?? null : [item.phase, item.analysis ?? null])));
+
 export function deliveryInputs(state) {
   return { files:state.snapshots.filter(s=>s.file!==state.progress.file).map(({file,hash})=>({file,hash})),
     csvInterpretation:{encoding:state.raw.encoding,sha256:state.raw.interpretationSha256},
+    verificationAnalysisSha256:verificationAnalysisHash(state.progress.value),
     ...(state.mode==='upgrade' ? {testSuggestionsSha256:sha256(JSON.stringify(state.progress.value?.testSuggestions ?? [])),
-      configurationSha256:configurationHash(state.progress.value), oldCompatibleSha256:oldCompatibleHash(state.progress.value)} : {}),
+      configurationSha256:configurationHash(state.progress.value), oldCompatibleSha256:oldCompatibleHash(state.progress.value),
+      ...(state.scanEvidence?.thirdPartyLibs ? {thirdPartyReviewSha256:thirdPartyReviewHash(state)} : {})} : {}),
     ...(state.ruleGaps?.known ? {ruleGapReviewsSha256:sha256(JSON.stringify([state.progress.value?.ruleGapBasis ?? null,state.progress.value?.ruleGapReviews ?? []]))} : {}),
     ...(state.rnohReviews ? {rnohReviewSha256:sha256(JSON.stringify(state.progress.value?.rnohReview ?? null))} : {}),
     decisionsSha256:sha256(JSON.stringify(state.progress.value?.decisions ?? {})) };
@@ -28,6 +40,7 @@ export function deliveryInputs(state) {
 export async function verifyDelivery(options) {
   const {participant}=await taskProject(options), layout=participant.outputLayout;
   const state=await readTaskView(participant,options.mode,{strict:true});
+  if (state.buildReceiptGaps.length) throw new Error(state.buildReceiptGaps.join('\n'));
   const target=path.resolve(options.adapted ?? state.progress.value?.delivery?.adaptedCsv ?? layout.adaptedCsv), bytes=await readFile(target), adapted=readScanInput(bytes);
   const {raw}=state, expected=state.projectedRows;
   const fields=checkUpgradeResultColumns(raw, adapted);
@@ -37,6 +50,11 @@ export async function verifyDelivery(options) {
   }
   const published=state.progress.value?.delivery, report=path.resolve(options.report ?? published?.report ?? layout.taskReportPath);
   const reportBytes=await readFile(report);
+  if (published?.thirdPartyCsv) {
+    const thirdPartyBytes=await readFile(path.resolve(published.thirdPartyCsv));
+    if (published.thirdPartyCsvSha256 && sha256(thirdPartyBytes)!==published.thirdPartyCsvSha256)
+      throw new Error('三方库结果 CSV 已变化，请重新生成报告');
+  }
   if (published?.reportSha256 && sha256(reportBytes)!==published.reportSha256) throw new Error('报告文件已变化，不能沿用旧发布结果');
   let reportSourceStatus='LEGACY_UNVERIFIED';
   if (published?.reportInputs) {
@@ -53,10 +71,15 @@ export async function verifyDelivery(options) {
     if ((source.configurationSha256 && source.configurationSha256 !== configurationHash(state.progress.value))
       || (source.oldCompatibleSha256 && source.oldCompatibleSha256 !== oldCompatibleHash(state.progress.value)))
       throw new Error('报告来源配置记录已变化，请重新生成报告');
+    if (state.mode === 'upgrade' && (source.thirdPartyReviewSha256 || state.progress.value?.thirdPartyReview)
+      && source.thirdPartyReviewSha256 !== thirdPartyReviewHash(state))
+      throw new Error('报告来源三方库分析已变化，请重新生成报告');
     if (source.ruleGapReviewsSha256 && source.ruleGapReviewsSha256!==sha256(JSON.stringify([state.progress.value?.ruleGapBasis ?? null,state.progress.value?.ruleGapReviews ?? []])))
       throw new Error('报告来源补充评估已变化，请重新生成报告');
     if (source.rnohReviewSha256 && source.rnohReviewSha256!==sha256(JSON.stringify(state.progress.value?.rnohReview ?? null)))
       throw new Error('报告来源 RNOH 补充核对已变化，请重新生成报告');
+    if (source.verificationAnalysisSha256 && source.verificationAnalysisSha256!==verificationAnalysisHash(state.progress.value))
+      throw new Error('报告来源构建错误分析已变化，请重新生成报告');
     for (const file of source.files) try { await checkSnapshot(file); } catch { throw new Error(`报告来源已变化或过期：${file.file}`); }
     // A replaced/new group reference must not escape a previous report's manifest.
     for (const file of state.snapshots.filter(s=>s.file!==state.progress.file)) {

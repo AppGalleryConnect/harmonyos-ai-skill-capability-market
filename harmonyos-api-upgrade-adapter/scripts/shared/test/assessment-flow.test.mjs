@@ -1,7 +1,8 @@
+import { prepareRegression } from '../../runtime/regression.mjs';
 import { caseSnapshot } from './fixtures/runtime/plan.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readdir, readFile, writeFile, rm, symlink } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readdir, readFile, writeFile, rm, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { main as csv } from '../../csv/cli.mjs';
@@ -14,12 +15,23 @@ import { renderReport } from '../../report/render.mjs';
 import { importAssessment, recordApproval } from '../../csv/assessment.mjs';
 import { withReceiptOutput } from '../../csv/storage.mjs';
 import { main as reportCli } from '../../report/cli.mjs';
-import { readTaskView } from '../platform/task-view.mjs';
+import { readTaskView, extractBuildProblems, locateBuildProblems, buildProblemKey, compileNotRunGap } from '../platform/task-view.mjs';
 import { taskProject } from '../platform/group-results.mjs';
 import { renderSpec } from '../platform/spec-source.mjs';
 import { fixture as runtimePlan } from './fixtures/runtime/plan.mjs';
 import { createSource } from '../../runtime/contracts.mjs';
-import { freezeRun } from '../../runtime/runs.mjs';
+import { taskPageBinding, preparePageScope, verifyPageScope } from '../../runtime/page-scope.mjs';
+import { prepareSmokeScope, verifySmokeScope, taskSmokeBinding } from '../../runtime/smoke-scope.mjs';
+import { observeBefore } from '../../runtime/before-observation.mjs';
+import { archiveFromReceipt, checkBeforeTrials } from '../../runtime/phase-archive.mjs';
+import { renderTestReport } from '../../runtime/report-html.mjs';
+import { auditRun } from '../../runtime/report.mjs';
+import { executeRun } from '../../runtime/execute.mjs';
+import { sealTestSpec } from '../../runtime/semantic-baseline.mjs';
+import { runBuild } from '../../toolchain/build.mjs';
+import { hap } from './fixtures/runtime/hap.mjs';
+import { generateCaseTemplate } from '../../runtime/generate.mjs';
+import { archivePackage, verifyRun, freezeRun } from '../../runtime/runs.mjs';
 import { taskForOutput, writeTaskRuntimeCsv } from '../../runtime/task-csv.mjs';
 
 const json = async file => JSON.parse(await readFile(file, 'utf8'));
@@ -587,8 +599,8 @@ test('a generated spec shows full IDs, rejects approval expansion and keeps appr
   await assert.rejects(csv(['write',...f.args]),/方案|spec/);
 });
 
-test('configuration-only approvals publish confirmation and recover a failed confirmation write', async t => {
-  const f=await imported(t), plan=await proposal(f,[],[{id:'target',description:'target升级至26，compatible升级至20'}]);
+test('an empty scan supports target-only approval, confirmation recovery and build evidence', async t => {
+  const f=await fixture(t,{rowCount:0}), plan=await proposal(f,[],[{id:'target',description:'default target 13 → 26，compatible 保持 13'}]);
   const file=path.join(f.root,'config-approval.json');
   await writeFile(file,JSON.stringify({plan,answer:'批准target',source:'reply-config',approvedItems:[],approvedSharedItems:['target']}));
   const options={taskFile:f.task.taskFile,projectPath:f.project,mode:'upgrade',input:file};
@@ -598,6 +610,22 @@ test('configuration-only approvals publish confirmation and recover a failed con
   assert.match(await readFile(plan,'utf8'),/全部批准/);
   assert.equal((await json(f.layout.progressPath)).decisions.repair.approvedSharedItems.length,1);
   await csv(['write',...f.args]);
+  const profile = path.join(f.project,'build-profile.json5');
+  await writeFile(profile, JSON.stringify({app:{products:[{name:'default',targetSdkVersion:'26.0.0',compatibleSdkVersion:'5.0.1(13)'}]},
+    modules:[{name:'entry',srcPath:'entry'}]}));
+  const versions = path.join(f.root,'versions.json');
+  await writeFile(versions,JSON.stringify({oldTarget:'5.0.1(13)',target:'26.0.0',oldCompatible:'5.0.1(13)',
+    compatible:'5.0.1(13)',configurationImplementation:'已实施 target 升级'}));
+  await csv(['record-versions',...f.args,'--input',versions]);
+  const tool = {path:process.execPath};
+  const build = await runBuild({project:f.project,environment:{tools:{ohpm:tool,hvigorw:tool}},
+    evidenceDirectory:f.layout.evidenceDirectory,args:['assembleApp'],inputFiles:[profile]}, {run:async()=>({exitCode:0})});
+  const proof = path.join(f.root,'verification.json');
+  await writeFile(proof,JSON.stringify({kind:'build',record:build.receiptPath,rowIds:[]}));
+  const recorded = await csv(['record-verification',...f.args,'--input',proof]);
+  assert.deepEqual([recorded.status,recorded.rowCount],['PASS',0]);
+  const delivered = await reportCli(['render','--task',f.task.taskFile,'--mode','upgrade']);
+  assert.match(await readFile(delivered.output,'utf8'), /已实施 target 升级/);
 });
 
 test('spec approval accepts physical path aliases and reordered IDs without losing immutable evidence', async t => {
@@ -658,7 +686,7 @@ async function assertUnified(f) {
   const {participant}=await taskProject({taskFile:f.task.taskFile,projectPath:f.project,mode:'upgrade'});
   const view=await readTaskView(participant,'upgrade',{strict:true});
   for (const [index,row] of rows.entries()) {
-    const table=html.match(new RegExp(`<tr data-source="app" data-row-id="${f.ids[index]}">([\\s\\S]*?)</tr>`))?.[1];
+    const table=html.match(new RegExp(`<tr data-source="app" data-row-id="${f.ids[index]}"[^>]*>([\\s\\S]*?)</tr>`))?.[1];
     assert.ok(table,`missing row ${index}`);
     const description=view.projectedRows[index]['处理说明'];
     assert.equal(row['处理说明'],singleLineUpgradeDescription(description));
@@ -687,6 +715,33 @@ test('explicit no-implementation delivers spec, CSV and HTML from one source wit
   const verification=path.join(f.root,'unwanted-verification.json');
   await writeFile(verification,JSON.stringify({kind:'build',record:'missing-receipt.json',rowIds:[f.ids[0]]}));
   await assert.rejects(csv(['record-verification',...f.args,'--input',verification]),/不实施/);
+});
+
+test('record-versions registers version facts; validate lists versionPending until the records are complete',async t=>{
+  const f=await unifiedFixture(t);
+  const write=async value=>{const file=path.join(f.root,`versions-${Math.random().toString(36).slice(2)}.json`);await writeFile(file,JSON.stringify(value));return file;};
+  await assert.rejects(csv(['record-versions',...f.args,'--input',await write({unknown:'x'})]),/字段不允许/);
+  await assert.rejects(csv(['record-versions',...f.args,'--input',await write({target:'  '})]),/target 必须为非空字符串/);
+  await assert.rejects(csv(['record-versions',...f.args,'--input',await write({})]),/至少登记一个字段/);
+  // U03：评估阶段即可登记已核实字段；目标未确认时留待后续补记。
+  await csv(['record-versions',...f.args,'--input',await write({oldTarget:'未配置（由 compatible 兜底）',compatible:'5.0.4(16)',oldCompatible:'5.0.4(16)'})]);
+  assert.equal((await json(f.layout.progressPath)).versions.compatible,'5.0.4(16)');
+  const mid=await csv(['validate',...f.args]);
+  assert.deepEqual(mid.versionPending,['目标 target']);
+  const decision=path.join(f.root,'decline.json');
+  await writeFile(decision,JSON.stringify({plan:f.plan,answer:'本轮仅扫描评估，全部不实施',source:'conversation:round-4',declinedItems:f.items.map(item=>item.id)}));
+  await csv(['record-decision',...f.args,'--input',decision]);
+  await f.render();
+  const html=await readFile((await json(f.layout.progressPath)).delivery.report,'utf8');
+  assert.match(html,/target 未配置（由 compatible 兜底） → 未知/);
+  assert.match(html,/最低兼容 5\.0\.4\(16\)/);
+  assert.equal((html.match(/配置记录待补齐/g)??[]).length,2);
+  await csv(['record-versions',...f.args,'--input',await write({target:'26.0.0(26)',configurationImplementation:'仅扫描评估，配置保持原状'})]);
+  const {participant}=await taskProject({taskFile:f.task.taskFile,projectPath:f.project,mode:'upgrade'});
+  const view=await readTaskView(participant,'upgrade',{strict:true});
+  assert.deepEqual(view.versionPending,[]);
+  assert.equal(view.reportData.configuration.implementation,'仅扫描评估，配置保持原状');
+  assert.equal((await csv(['validate',...f.args])).versionPending,undefined);
 });
 
 test('partial implementation, declined items and pending answers retain independent row states',async t=>{
@@ -844,7 +899,9 @@ test('测试建议读取工程进度，不改变同源逐行结果与待办统�
     await writeFile(f.layout.progressPath,JSON.stringify(initial));
     await f.render();
     const first=await assertUnified(f), before=await csv(['validate',...f.args]);
-    assert.match(first.html,/未记录遗留事项；不代表验证通过/);
+    assert.match(first.html,/class="hero-status">API 影响评估已完成<\/span>/);
+    assert.match(first.html,/data-label="编译构建">原工程编译状态未验证<\/td>/);
+    assert.doesNotMatch(first.html,/未执行编译构建/);
     assert.match(first.html,/尚未提供针对性测试建议/);
     const progress=await json(f.layout.progressPath);
     progress.testSuggestions=['搜索页：在phone API 20以上切换搜索态与非搜索态，截图确认 <阴影> & 文本完整'];
@@ -857,10 +914,47 @@ test('测试建议读取工程进度，不改变同源逐行结果与待办统�
     assert.equal(after.pendingCount,0);
     assert.match(second.html,/搜索页：在phone API 20以上/);
     assert.match(second.html,/&lt;阴影&gt; &amp; 文本完整/);
-    assert.match(second.html,/NOT_RUN/);
+    assert.match(second.html,/原工程编译状态未验证/);
     assert.equal(second.progress.delivery.reportStatus,'DELIVERED');
     assert.deepEqual(second.progress.testSuggestions,progress.testSuggestions);
   }
+});
+
+test('拒绝环境下载在交付报告保留未运行原因，不影响已有构建或逐行处理结论', async t => {
+  const f=await unifiedFixture(t,{allNoChange:true}), directory=path.join(f.layout.evidenceDirectory,'fixture-build');
+  await mkdir(directory,{recursive:true});
+  const stage={status:'SUCCEEDED',exitCode:0,stdout:'stdout.log',stderr:'stderr.log'};
+  for (const name of ['stdout.log','stderr.log']) await writeFile(path.join(directory,name),'fixture complete log');
+  const receipt=path.join(directory,'receipt.json');
+  await writeFile(receipt,JSON.stringify({status:'BUILD_SUCCEEDED',install:stage,build:stage}));
+  const input=path.join(f.root,'verification.json');
+  await writeFile(input,JSON.stringify({kind:'build',record:receipt,rowIds:f.ids,name:'编译构建'}));
+  await csv(['record-verification',...f.args,'--input',input]); await f.render();
+  const before=await assertUnified(f), progress=await json(f.layout.progressPath);
+  const groupBefore=await readFile(f.groupFile);
+  progress.decisions.runtime={mode:'COMPARE',scope:f.ids,environment:{status:'SKIPPED',canVerify:false,
+    reason:'用户目录没有匹配的环境',warning:'无法进行前后对比验证，本次跳过设备验证，其他已授权流程继续',
+    downloadConsent:{approved:false,answer:'不下载，继续适配',source:'conversation:download-refused'}}};
+  progress.verification ??= {};
+  progress.verification.runtime='NOT_RUN';
+  await writeFile(f.layout.progressPath,JSON.stringify(progress));
+  await f.render();
+  const after=await assertUnified(f);
+  assert.match(after.html,/编译构建：PASS/);
+  assert.match(after.html,/设备验证（环境下载已拒绝）：NOT_RUN/);
+  assert.match(after.html,/无法进行前后对比验证/); assert.match(after.html,/conversation:download-refused/);
+  assert.deepEqual(after.rows,before.rows); assert.deepEqual(await readFile(f.groupFile),groupBefore);
+  assert.equal(after.progress.decisions.runtime.mode,'COMPARE');
+  assert.equal(after.progress.verification.runtime,'NOT_RUN');
+  assert.equal(after.progress.delivery.reportStatus,before.progress.delivery.reportStatus);
+  assert.equal((await csv(['validate',...f.args])).pendingCount,0);
+  const changed = await json(f.layout.progressPath);
+  changed.decisions.runtime.mode='AFTER_ONLY';
+  await writeFile(f.layout.progressPath,JSON.stringify(changed));
+  await f.render();
+  const single = await assertUnified(f);
+  assert.doesNotMatch(single.html,/设备验证（环境下载已拒绝）/);
+  assert.match(single.html,/编译构建：PASS/); assert.deepEqual(single.rows,before.rows);
 });
 
 test('a single verification reference feeds CSV and HTML and changed evidence cannot retain PASS',async t=>{
@@ -880,7 +974,10 @@ test('a single verification reference feeds CSV and HTML and changed evidence ca
   assert.ok(second.rows.every(row=>!row['处理说明'].includes('编译构建 PASS')));
   const remaining=second.html.slice(second.html.indexOf('<section class="panel" aria-labelledby="follow-up-title">'));
   assert.match(remaining,/验证证据缺失或变化，需补齐/);
-  for (const id of f.ids) assert.ok(remaining.includes(id));
+  for (const [index, id] of f.ids.entries()) {
+    assert.ok(remaining.includes(`href="#scan-row-0-${index + 1}"`));
+    assert.ok(!remaining.includes(id));
+  }
   // Keep the assessment immutable: configuration is also part of the recorded verification inputs.
   await writeFile(path.join(f.project,'build-profile.json5'),'{modules:[{name:"entry",srcPath:"entry"}],app:{products:[]}}');
   await csv(['record-verification',...f.args,'--input',input]);
@@ -891,6 +988,307 @@ test('a single verification reference feeds CSV and HTML and changed evidence ca
   await f.render(); const stale=await assertUnified(f);
   assert.match(stale.html,/编译构建：STALE/);
   assert.match(stale.html.slice(stale.html.indexOf('id="follow-up-title"')),/build 验证已过期，需重新执行/);
+});
+
+test('跳过依赖下载直接编译进报告，依赖相关编译错误单独归组',async t=>{
+  const f=await unifiedFixture(t,{allNoChange:true}), directory=path.join(f.layout.evidenceDirectory,'skip-install-build');
+  await mkdir(directory,{recursive:true});
+  await writeFile(path.join(directory,'build.stdout.log'),'hvigor complete');
+  await writeFile(path.join(directory,'build.stderr.log'),'');
+  const receipt=path.join(directory,'receipt.json');
+  await writeFile(receipt,JSON.stringify({status:'BUILD_SUCCEEDED',install:{status:'SKIPPED',reason:'用户选择跳过依赖下载，直接使用现有依赖编译'},
+    installSkipped:true,installFailed:false,build:{status:'SUCCEEDED',exitCode:0,stdout:'build.stdout.log',stderr:'build.stderr.log'}}));
+  const input=path.join(f.root,'skip-install.json');
+  await writeFile(input,JSON.stringify({kind:'build',record:receipt,rowIds:f.ids,name:'编译构建',details:'用户跳过依赖下载后直接编译'}));
+  await csv(['record-verification',...f.args,'--input',input]); await f.render();
+  const skipped=await assertUnified(f);
+  assert.match(skipped.html,/编译构建：PASS/);
+  assert.match(skipped.html,/<p>编译构建：PASS；用户跳过依赖下载后直接编译<\/p>/);
+  assert.match(skipped.html,/<details><summary>完整日志文件<\/summary>[\s\S]*skip-install-build\/receipt\.json/);
+  assert.match(skipped.html,/依赖下载已跳过（用户决定）：构建在现有依赖状态下执行/);
+  assert.doesNotMatch(skipped.html,/构建问题 ·/);
+  assert.match(skipped.html,/· PASS · 依赖下载已跳过<\/span>/);
+  assert.match(skipped.html,/data-label="编译构建">PASS；依赖下载已跳过<\/td>/);
+
+  const failedDirectory=path.join(f.layout.evidenceDirectory,'skip-install-failed');
+  await mkdir(failedDirectory,{recursive:true});
+  await writeFile(path.join(failedDirectory,'build.stdout.log'),'ERROR: Cannot find module "@ohos/lib" from oh_modules');
+  await writeFile(path.join(failedDirectory,'build.stderr.log'),'ERROR: Page imported symbol not found');
+  const failedReceipt=path.join(failedDirectory,'receipt.json');
+  await writeFile(failedReceipt,JSON.stringify({status:'BUILD_FAILED',install:{status:'SKIPPED',reason:'用户选择跳过依赖下载'},
+    installSkipped:true,installFailed:false,build:{status:'FAILED',exitCode:2,stdout:'build.stdout.log',stderr:'build.stderr.log'}}));
+  await writeFile(input,JSON.stringify({kind:'build',record:failedReceipt,rowIds:f.ids,name:'编译构建',details:'跳过下载后编译失败'}));
+  await csv(['record-verification',...f.args,'--input',input]); await f.render();
+  const failed=await assertUnified(f);
+  assert.match(failed.html,/编译构建：FAIL/);
+  // 没有带文件位置的报错：不出表格，标题点明未定位到文件，日志行默认展开，日志文件链接折叠。
+  assert.match(failed.html,/<p>编译构建：FAIL；跳过下载后编译失败<\/p>/);
+  assert.match(failed.html,/<p class="caption">构建问题 · 2 行日志（未定位到文件）<\/p>/);
+  assert.doesNotMatch(failed.html,/<table class="project-table" style="margin-top:8px">/);
+  assert.match(failed.html,/<details open><summary>其余日志行 · 2 条<\/summary>/);
+  assert.match(failed.html,/<\/details><details><summary>完整日志文件<\/summary><div class="detail-body"><p class="caption"><a href="[^"]+receipt\.json">receipt\.json<\/a>/);
+  assert.match(failed.html,/依赖下载相关 · 1 条<\/p><ul class="todo-list"><li><span class="caption">\[build · stdout · L1\]<\/span> ERROR: Cannot find module &quot;@ohos\/lib&quot; from oh_modules<\/li><\/ul>/);
+  assert.match(failed.html,/其他构建问题 · 1 条<\/p><ul class="todo-list"><li><span class="caption">\[build · stderr · L1\]<\/span> ERROR: Page imported symbol not found<\/li><\/ul>/);
+  assert.match(failed.html,/· FAIL · 构建问题 2 行 · 依赖下载已跳过<\/span>/);
+  assert.match(failed.html,/data-label="编译构建">FAIL；依赖下载已跳过<\/td>/);
+});
+
+test('旧任务缺少前置选择时保留原构建证据要求与真实答复',async t=>{
+  const f=await unifiedFixture(t,{allNoChange:true});
+  const initial=await json(f.layout.progressPath);
+  delete initial.decisions.baselineBuild;
+  initial.versions={oldTarget:'20',target:'26',compatible:'20'}; initial.configurationImplementation='未修改，保持原配置';
+  await writeFile(f.layout.progressPath,JSON.stringify(initial));
+  await f.render();
+  const unbuilt=await assertUnified(f);
+  assert.match(unbuilt.html,/class="hero-status">部分完成 · 存在证据缺口<\/span>/);
+  assert.match(unbuilt.html,/待处理原始行 0 条 · 遗留事项 1 条/);
+  assert.match(unbuilt.html,/<li>未执行编译构建：没有登记构建回执，不表示编译通过<\/li>/);
+  assert.equal(unbuilt.progress.delivery.reportStatus,'DELIVERED_WITH_GAPS');
+  // 工程级缺口不进逐行结论；progress.verification 由模型维护，工具不改写。
+  assert.ok(unbuilt.rows.every(row=>!row['后续事项']));
+  assert.equal((await json(f.layout.progressPath)).verification, undefined);
+  assert.deepEqual((await csv(['verify',...f.args])).gaps,[compileNotRunGap]);
+
+  // 用户明确要求不构建时，模型把实际答复登记在 decisions.runtime.answer，缺口带上该答复。
+  const decided=await json(f.layout.progressPath);
+  decided.decisions.runtime={mode:'不构建',answer:'用户要求本轮不构建',scope:[]};
+  await writeFile(f.layout.progressPath,JSON.stringify(decided)); await f.render();
+  const withReason=await assertUnified(f);
+  assert.match(withReason.html,/<li>未执行编译构建：没有登记构建回执，不表示编译通过；验证安排答复：用户要求本轮不构建<\/li>/);
+
+  const directory=path.join(f.layout.evidenceDirectory,'built');
+  await mkdir(directory,{recursive:true});
+  const stage={status:'SUCCEEDED',exitCode:0,stdout:'stdout.log',stderr:'stderr.log'};
+  await writeFile(path.join(directory,'stdout.log'),'BUILD SUCCESSFUL'); await writeFile(path.join(directory,'stderr.log'),'');
+  const receipt=path.join(directory,'receipt.json');
+  await writeFile(receipt,JSON.stringify({status:'BUILD_SUCCEEDED',install:stage,build:stage}));
+  const input=path.join(f.root,'built.json');
+  await writeFile(input,JSON.stringify({kind:'build',record:receipt,rowIds:[],name:'基线构建（适配前）',details:'适配前基线'}));
+  assert.equal((await csv(['record-verification',...f.args,'--input',input])).status,'PASS');
+  await f.render();
+  const built=await assertUnified(f);
+  assert.doesNotMatch(built.html,/未执行编译构建/);
+  assert.match(built.html,/class="hero-status">逐行结果已整理<\/span>/);
+  assert.equal(built.progress.delivery.reportStatus,'DELIVERED');
+  assert.deepEqual((await csv(['verify',...f.args])).gaps,[]);
+});
+
+test('仅扫描评估的报告区分默认值、已提问和明确跳过前置构建', async t => {
+  const f = await unifiedFixture(t, { allNoChange: true, rowCount: 0 });
+  for (const [decision, expected] of [
+    [{}, '未记录前置构建提问或答复'],
+    [{ asked: true }, '已询问前置构建，尚未记录用户答复'],
+    [{ asked: true, answer: '直接扫描并评估', source: '宿主提问' }, '用户选择跳过前置构建：直接扫描并评估'],
+    [{ answer: '不用编译原工程', source: '任务请求' }, '用户选择跳过前置构建：不用编译原工程'],
+  ]) {
+    const progress = await json(f.layout.progressPath);
+    progress.decisions.baselineBuild = { action: 'SKIP', ...decision };
+    await writeFile(f.layout.progressPath, JSON.stringify(progress));
+    await f.render();
+    const { html } = await assertUnified(f);
+    assert.ok(html.includes(expected));
+    assert.match(html, /原工程编译状态未验证/);
+  }
+});
+
+test('选做前置构建按阶段核对，只有配置修改的工程保留两份回执', async t => {
+  const f = await unifiedFixture(t, { allNoChange: true, rowCount: 0 });
+  const progress = await json(f.layout.progressPath);
+  assert.equal(progress.decisions.baselineBuild.action, 'SKIP');
+  progress.versions = {oldTarget:'20', target:'26', compatible:'20'};
+  progress.decisions.baselineBuild = {action:'RUN', answer:'不改代码也要编译', log:{
+    source:'开发者提供的构建日志', time:'2026-11-25 09:35', summary:'Utils.ets:7 缺少接口成员 <requestSync>'}};
+  await writeFile(f.layout.progressPath, JSON.stringify(progress));
+  await f.render();
+  const pending = await assertUnified(f);
+  assert.match(pending.html, /已要求适配前构建，缺少基线构建回执/);
+  assert.match(pending.html, /2026-11-25 09:35 · 开发者提供的构建日志 · Utils.ets:7 缺少接口成员 &lt;requestSync&gt;/);
+  const input = path.join(f.root, 'input.json');
+  async function record(phase) {
+    const directory = path.join(f.layout.evidenceDirectory, phase);
+    await mkdir(directory, {recursive:true});
+    const stage = {status:'SUCCEEDED', exitCode:0, stdout:'stdout.log', stderr:'stderr.log'};
+    await writeFile(path.join(directory,'stdout.log'),'SUCCESS'); await writeFile(path.join(directory,'stderr.log'),'');
+    const receipt = path.join(directory, 'receipt.json');
+    await writeFile(receipt, JSON.stringify({status:'BUILD_SUCCEEDED', install:stage, build:stage}));
+    await writeFile(input, JSON.stringify({kind:'build', phase, rowIds:[], record:receipt}));
+    await csv(['record-verification', ...f.args, '--input', input]);
+  }
+  await record('baseline');
+  const baseline = await json(input);
+  await writeFile(input, JSON.stringify({ ...baseline, phase: 'final' }));
+  await assert.rejects(csv(['record-verification', ...f.args, '--input', input]), /各自的真实回执/);
+  await writeFile(input, JSON.stringify({buildInputsChanged:true, configurationImplementation:'已升级 target'}));
+  await csv(['record-versions', ...f.args, '--input', input]);
+  await f.render();
+  assert.deepEqual((await csv(['verify', ...f.args])).gaps, ['源码或配置已修改，缺少修改后完整构建回执']);
+  await record('final');
+  await f.render();
+  assert.deepEqual((await csv(['verify', ...f.args])).gaps, []);
+  assert.deepEqual((await json(f.layout.progressPath)).verificationSources.map(ref => ref.phase), ['baseline','final']);
+});
+
+test('构建问题提取把多行报错的续行一并带回，到空行、新日志条目或下一条命中行为止',async()=>{
+  // 取自真实 ArkTS 报错：缺失成员与 At File 位置写在 Error Message 的下一行。
+  const log=[
+    '> hvigor Finished :entry:default@PreBuild... after 49 ms',
+    '> hvigor ERROR: Failed :entry:default@CompileArkTS...',
+    'Error Message: Class \'import("/p/pages/Utils").HttpRequest\' incorrectly implements interface \'HttpRequest\'.',
+    '  Type \'HttpRequest\' is missing the following properties from type \'HttpRequest\': requestSync, enableAutoCookie At File: /p/pages/Utils.ets:7:14',
+    '',
+    'COMPILE RESULT:FAIL {ERROR:2}',
+    '> hvigor ERROR: BUILD FAILED in 274 ms',
+    '  At File: /p/Other.ets:1:1',
+    '[2026-11-25T09:35:40.632] [DEBUG] debug-file - hvigor build process will be closed.',
+    'Finished ::SignApp... after 1 ms'].join('\n');
+  const problems=extractBuildProblems([{name:'build',stream:'stdout',stage:{status:'FAILED'},bytes:Buffer.from(`\x1b[31m${log}\x1b[0m`)}]);
+  assert.deepEqual(problems.map(({line,text,continuation})=>[line,text,continuation]),[
+    [2,'> hvigor ERROR: Failed :entry:default@CompileArkTS...',undefined],
+    [3,'Error Message: Class \'import("/p/pages/Utils").HttpRequest\' incorrectly implements interface \'HttpRequest\'.',
+      ["Type 'HttpRequest' is missing the following properties from type 'HttpRequest': requestSync, enableAutoCookie At File: /p/pages/Utils.ets:7:14"]],
+    [6,'COMPILE RESULT:FAIL {ERROR:2}',undefined],
+    [7,'> hvigor ERROR: BUILD FAILED in 274 ms',['At File: /p/Other.ets:1:1']],
+  ]);
+  assert.ok(problems.every(problem=>!problem.dependency));
+  // Hvigor 失败摘要（真实样本）：分隔线与小标题不是报错内容，不作为续行带入。
+  const summary=[
+    'FAILURE: Build completed with 1 failure.',
+    '',
+    '1: Task failed with an exception.',
+    '-----------',
+    '* What went wrong:',
+    "Execution failed for task 'default@CompileArkTS'.",
+    '  > Compilation error. See log for more details'].join('\n');
+  const brief=extractBuildProblems([{name:'build',stream:'stdout',stage:{status:'FAILED'},bytes:Buffer.from(summary)}]);
+  assert.deepEqual(brief.map(({line,text,continuation})=>[line,text,continuation]),[
+    [3,'1: Task failed with an exception.',undefined],
+    [6,"Execution failed for task 'default@CompileArkTS'.",undefined],
+    [7,'> Compilation error. See log for more details',undefined]]);
+  // 续行数量有上限，长堆栈不会淹没报告。
+  const padded=['ERROR: first',...Array.from({length:9},(_,index)=>`  detail ${index + 1}`),'ERROR: second'].join('\n');
+  const [capped]=extractBuildProblems([{name:'build',stream:'stderr',stage:{status:'FAILED'},bytes:Buffer.from(padded)}]);
+  assert.equal(capped.continuation.length,6);
+});
+
+test('构建报错的位置从日志行或续行里提取，绝对路径转成工程相对，噪音行不误判',async()=>{
+  const root='/Users/gimme/Documents/workspace/MyApplication';
+  const locate=(text,continuation=[])=>locateBuildProblems([{stage:'build',stream:'stderr',line:1,text,continuation}],root)[0];
+  // 真实 ArkTS 样本：位置写在 Error Message 的下一行；import("…/Utils") 里的路径不带扩展名，不会被当成位置。
+  const at=locate('Error Message: Class \'import("/Users/gimme/Documents/workspace/MyApplication/entry/src/main/ets/pages/Utils").HttpRequest\' incorrectly implements interface \'import("/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/ets/api/@ohos.net.http").default.HttpRequest\'.',
+    ["Type 'HttpRequest' is missing the following properties from type 'HttpRequest': requestSync, enableAutoCookie At File: /Users/gimme/Documents/workspace/MyApplication/entry/src/main/ets/pages/Utils.ets:7:14"]);
+  assert.deepEqual([at.location.file,at.location.line,at.location.column],['entry/src/main/ets/pages/Utils.ets',7,14]);
+  assert.equal(buildProblemKey(at),'entry/src/main/ets/pages/Utils.ets:7:14');
+  assert.deepEqual(locate('ERROR: Failed to compile entry/src/A.ets:19:7').location,{file:'entry/src/A.ets',line:19,column:7,platform:process.platform});
+  assert.equal(locate('ERROR at /Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/ets/api/@ohos.net.http.d.ts:40:2').location.file,
+    '/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/ets/api/@ohos.net.http.d.ts');
+  // Windows 路径按形态识别平台，不依赖运行机器；工程外的保留绝对路径，绑定键不区分大小写。
+  const win=locate('At File: C:\\Users\\张三\\proj\\entry\\Index.ets:12:3').location;
+  assert.deepEqual([win.file,win.line,win.column,win.platform],['C:/Users/张三/proj/entry/Index.ets',12,3,'win32']);
+  assert.equal(buildProblemKey({location:win}),'c:/users/张三/proj/entry/index.ets:12:3');
+  assert.deepEqual(locate('C:\\proj\\native\\a.cpp(12,5): error C2065').location,{file:'C:/proj/native/a.cpp',line:12,column:5,platform:'win32'});
+  for (const noise of ['> hvigor ERROR: BUILD FAILED in 2 s 634 ms [2026-11-25T09:35:40.622] COMPILE RESULT:FAIL {ERROR:2}',
+    "Execution failed for task 'default@CompileArkTS'."]) assert.equal(locate(noise).location,undefined);
+  assert.equal(buildProblemKey({text:'ERROR: x'}),'ERROR: x');
+});
+
+test('任务级基线构建验证不锁配置，失败回执错误行连同续行进报告，成功不列举',async t=>{
+  const f=await unifiedFixture(t,{allNoChange:true}), directory=path.join(f.layout.evidenceDirectory,'baseline-build');
+  await mkdir(directory,{recursive:true});
+  const install={status:'SUCCEEDED',exitCode:0,stdout:'install.stdout.log',stderr:'install.stderr.log'};
+  await writeFile(path.join(directory,'install.stdout.log'),'ohpm install complete');
+  await writeFile(path.join(directory,'install.stderr.log'),'');
+  const ansi='\x1b[31mERROR: Failed to compile entry/src/A.ets:19:7\x1b[0m';
+  await writeFile(path.join(directory,'build.stdout.log'),'hvigor WARN: deprecated usage\n编译失败：ArkTS 编译错误');
+  await writeFile(path.join(directory,'build.stderr.log'),`${ansi}\n  At File: /p/entry/src/A.ets:19:7\n${ansi}`);
+  const receipt=path.join(directory,'receipt.json');
+  await writeFile(receipt,JSON.stringify({status:'BUILD_FAILED',install,
+    build:{...install,exitCode:2,status:'FAILED',stdout:'build.stdout.log',stderr:'build.stderr.log'}}));
+  const input=path.join(f.root,'baseline.json');
+  await writeFile(input,JSON.stringify({kind:'build',record:receipt,rowIds:[],name:'基线构建（适配前）',details:'适配前基线'}));
+  const registered=await csv(['record-verification',...f.args,'--input',input]);
+  assert.equal(registered.status,'FAIL'); assert.equal(registered.rowCount,0);
+  // 登记回执时返回带文件位置的报错，模型据此逐条分析原因与解决方案。
+  assert.deepEqual(registered.errors,[{file:'entry/src/A.ets',line:19,column:7,text:'ERROR: Failed to compile entry/src/A.ets:19:7'}]);
+  await writeFile(path.join(f.root,'runtime-empty.json'),JSON.stringify({kind:'runtime',record:receipt,rowIds:[],sourceId:'x',name:'设备运行'}));
+  await assert.rejects(csv(['record-verification',...f.args,'--input',path.join(f.root,'runtime-empty.json')]),/仅 build 验证可为空/);
+  await f.render();
+  const failed=await assertUnified(f);
+  assert.ok(failed.rows.every(row=>!row['处理说明'].includes('基线构建')));
+  assert.match(failed.html,/基线构建（适配前）：FAIL/);
+  // 没登记原因与解决方案：标题和章节摘要标出，遗留事项记缺口，日志行默认展开，不出表格。
+  assert.match(failed.html,/id="verification-0">\d+\. 独立验证 <span class="caption">· FAIL · 编译错误 1 处 · 1 处未登记分析<\/span>/);
+  assert.match(failed.html,/<p class="caption">构建问题 · 1 处编译错误，其中 1 处未登记原因与解决方案；另有 1 行未定位到文件的日志<\/p>/);
+  assert.match(failed.html,/<li>1 处编译错误未登记原因与解决方案：entry\/src\/A\.ets:19<\/li>/);
+  assert.doesNotMatch(failed.html,/<table class="project-table" style="margin-top:8px">/);
+  assert.match(failed.html,/<details open><summary>其余日志行 · 2 条<\/summary>/);
+  assert.match(failed.html,/\[build · stderr · L1\]<\/span> ERROR: Failed to compile entry\/src\/A\.ets:19:7<br>At File: \/p\/entry\/src\/A\.ets:19:7<\/li>/);
+  assert.match(failed.html,/\[build · stdout · L2\]<\/span> 编译失败：ArkTS 编译错误/);
+  assert.doesNotMatch(failed.html,/\x1b/);
+  assert.match(failed.html,/<details><summary>完整日志文件<\/summary><div class="detail-body"><p class="caption"><a href="[^"]+receipt\.json">receipt\.json<\/a>/);
+
+  // 原因与解决方案由模型登记：位置与日志行必须和回执里提取到的一致，不能凭空写。
+  const analysisInput=path.join(f.root,'build-analysis.json');
+  const save=async value=>{ await writeFile(analysisInput,JSON.stringify(value)); return analysisInput; };
+  const analyze=value=>csv(['record-build-analysis',...f.args,'--input',value]);
+  const cause='A.ets 第 19 行调用的接口在 SDK 26 中签名已变化', solution='按 SDK 26 的声明调整调用参数';
+  await assert.rejects(save({record:path.join(f.root,'unregistered.json'),errors:[{file:'entry/src/A.ets',line:19,cause,solution}]}).then(analyze),/不是已登记的构建回执/);
+  await assert.rejects(save({record:receipt,errors:[{file:'entry/src/B.ets',line:3,cause,solution}]}).then(analyze),
+    /报错位置与回执日志不一致：entry\/src\/B\.ets:3。回执日志中的报错位置：entry\/src\/A\.ets:19:7/);
+  await assert.rejects(save({record:receipt,errors:[{file:'entry/src/A.ets',line:19,cause:'  ',solution}]}).then(analyze),/cause 必须为非空字符串/);
+  await assert.rejects(save({record:receipt,errors:[{file:'entry/src/A.ets',line:19,cause,solution,extra:1}]}).then(analyze),/字段不允许/);
+  await assert.rejects(save({record:receipt,errors:[{text:'编译失败：ArkTS 编译错误',line:2,cause,solution}]}).then(analyze),/不能同时提供/);
+  await assert.rejects(save({record:receipt,errors:[{text:'日志里没有这一行',cause,solution}]}).then(analyze),/text 与回执日志中的行不一致/);
+  await assert.rejects(save({record:receipt,errors:[{file:'entry/src/A.ets',line:19,cause,solution},{file:'entry/src/A.ets',line:19,column:7,cause,solution}]}).then(analyze),
+    /同一报错登记了两次/);
+  assert.equal((await json(f.layout.progressPath)).verificationSources[0].analysis,undefined);
+  assert.deepEqual(await save({record:receipt,errors:[{file:'entry/src/A.ets',line:19,cause,solution},
+    {text:'编译失败：ArkTS 编译错误',cause:'上一处编译错误的汇总行',solution:'修复上面的编译错误后重新构建'}]}).then(analyze),
+    {record:receipt,analyzed:2,unanalyzed:[]});
+  await f.render();
+  const analyzed=await assertUnified(f);
+  assert.match(analyzed.html,/<p class="caption">构建问题 · 1 处编译错误<\/p>/);
+  assert.match(analyzed.html,/<table class="project-table" style="margin-top:8px"><colgroup><col style="width:22%"><col style="width:30%"><col style="width:24%"><col style="width:24%"><\/colgroup><thead><tr><th scope="col">位置<\/th><th scope="col">错误<\/th><th scope="col">原因<\/th><th scope="col">解决方案<\/th><\/tr><\/thead><tbody>/);
+  assert.match(analyzed.html,/<tr><td data-label="位置"><code class="path">entry\/src\/A\.ets:19:7<\/code><\/td><td data-label="错误">ERROR: Failed to compile entry\/src\/A\.ets:19:7<\/td><td data-label="原因">A\.ets 第 19 行调用的接口在 SDK 26 中签名已变化<\/td><td data-label="解决方案">按 SDK 26 的声明调整调用参数<\/td><\/tr>/);
+  assert.match(analyzed.html,/<tr><td data-label="位置">未定位到文件<\/td><td data-label="错误">编译失败：ArkTS 编译错误<\/td><td data-label="原因">上一处编译错误的汇总行<\/td><td data-label="解决方案">修复上面的编译错误后重新构建<\/td><\/tr>/);
+  assert.match(analyzed.html,/· FAIL · 编译错误 1 处<\/span>/);
+  assert.doesNotMatch(analyzed.html,/未登记原因与解决方案|未登记分析|其余日志行/);
+  // 分析文字是报告内容：绕过工具直接改进度会被 verify 发现；重新登记整体替换，渲染后恢复一致。
+  const tampered=await json(f.layout.progressPath);
+  tampered.verificationSources[0].analysis[0].cause='绕过工具改写的原因';
+  await writeFile(f.layout.progressPath,JSON.stringify(tampered));
+  await assert.rejects(csv(['verify',...f.args]),/报告来源构建错误分析已变化/);
+  assert.deepEqual(await save({record:receipt,errors:[{file:'entry/src/A.ets',line:19,cause,solution}]}).then(analyze),{record:receipt,analyzed:1,unanalyzed:[]});
+  assert.equal((await json(f.layout.progressPath)).verificationSources[0].analysis.length,1);
+  await f.render();
+  const replaced=await assertUnified(f);
+  assert.match(replaced.html,/<p class="caption">构建问题 · 1 处编译错误；另有 1 行未定位到文件的日志<\/p>/);
+
+  const passDirectory=path.join(f.layout.evidenceDirectory,'baseline-pass');
+  await mkdir(passDirectory,{recursive:true});
+  const stage={status:'SUCCEEDED',exitCode:0,stdout:'stdout.log',stderr:'stderr.log'};
+  await writeFile(path.join(passDirectory,'stdout.log'),'hvigor complete');
+  await writeFile(path.join(passDirectory,'stderr.log'),'');
+  const passReceipt=path.join(passDirectory,'receipt.json');
+  await writeFile(passReceipt,JSON.stringify({status:'BUILD_SUCCEEDED',install:stage,build:stage}));
+  await writeFile(input,JSON.stringify({kind:'build',record:passReceipt,rowIds:[],name:'基线构建（适配前）',details:'适配前基线'}));
+  assert.equal((await csv(['record-verification',...f.args,'--input',input])).status,'PASS');
+  await f.render();
+  const passed=await assertUnified(f);
+  assert.match(passed.html,/基线构建（适配前）：PASS/);
+  assert.doesNotMatch(passed.html,/构建问题/);
+  assert.equal(passed.progress.verificationSources.length,1);
+  assert.deepEqual(passed.progress.verificationSources[0].rowIds,[]);
+  // 回执被重新登记后旧分析随之丢弃：新构建的报错需要重新分析。
+  assert.equal(passed.progress.verificationSources[0].analysis,undefined);
+
+  // Task-level baseline is a historical fact: later config changes must not invalidate it.
+  await writeFile(path.join(f.project,'build-profile.json5'),'{}');
+  await f.render();
+  const stable=await assertUnified(f);
+  assert.match(stable.html,/基线构建（适配前）：PASS/);
+  assert.doesNotMatch(stable.html,/基线构建（适配前）：STALE/);
+  await writeFile(path.join(f.project,'build-profile.json5'),'{modules:[{name:"entry",srcPath:"entry"}]}');
 });
 
 test('user-edited CSV and HTML are preserved and all consumers follow the generated alternative paths',async t=>{
@@ -1074,4 +1472,399 @@ test('configuration-only no-implementation is an explicit completed decision wit
   assert.match(await readFile(plan,'utf8'),/不实施方案/);
   const {rows,html}=await assertUnified(f); assert.ok(rows.every(row=>row['处理结论']==='无需适配'));
   assert.doesNotMatch(html,/配置实施|<h3>共享修改批准<\/h3>/);
+});
+
+
+test('页面范围从真实U05批准导出接受新行为行，冻结前拒绝改变的选择或过期绑定', async t => {
+  const f = await imported(t); await approval(f);
+  const { participant } = await taskProject({ taskFile: f.task.taskFile, projectPath: f.project, mode: 'upgrade' });
+  const state = await readTaskView(participant, 'upgrade', { strict: true });
+  const source = createSource(state.raw.bytes ?? await readFile(state.raw.file ?? participant.outputLayout.rawCsv), 'app', 'all', { encoding: state.raw.encoding });
+  const binding = await taskPageBinding(source, { taskFile: f.task.taskFile, projectPath: f.project });
+  assert.equal(binding.approvedRows.length, 14);
+  assert.ok(binding.approvedRows.every(row => row.category === '可选适配' && row.action === 'ACCEPT_NEW_BEHAVIOR'));
+  const directory = path.join(f.root, 'runtime-pages'); await mkdir(directory);
+  await writeFile(path.join(directory, 'sources.json'), JSON.stringify([source]));
+  await writeFile(path.join(directory, 'route-map.json'), JSON.stringify({ schemaVersion: 1, routes: [] }));
+  await preparePageScope(directory, { sourceId: 'app', taskFile: f.task.taskFile, projectPath: f.project });
+  const routeMap = await json(path.join(directory, 'route-map.json')), plan = { sources: [source], routeMap };
+  await assert.doesNotReject(verifyPageScope(plan));
+  const approvedRowId = binding.approvedRows[0].rowId;
+  plan.sources = [createSource(Buffer.from(source.csvBase64, 'base64'), 'app', source.rows.filter(row => row.rowId !== approvedRowId).map(row => row.rowId), { encoding: source.encoding })];
+  await assert.rejects(verifyPageScope(plan), /批准或选择已变化/);
+});
+
+test('跨轮行证据仅在相同对比条件下消除未验证待办，显式失败保留', async t => {
+  const f = await unifiedFixture(t, { allNoChange: true });
+  const { participant } = await taskProject({ taskFile: f.task.taskFile, projectPath: f.project, mode: 'upgrade' });
+  const source = createSource(await readFile(f.layout.rawCsv), 'app', 'all');
+  const [one, two, three] = f.ids;
+  const dir = path.join(f.root, 'comparisons');
+  await mkdir(dir);
+  const register = async (name, ids, statuses, baseline) => {
+    const folder = path.join(dir, name);
+    await mkdir(folder);
+    const pkg = { artifacts: [{ sha256: 'b'.repeat(64) }] };
+    const audit = { schemaVersion: 1, rowStatusVersion: 1, runId: name, mode: 'COMPARE', globalProblems: [],
+      device: { serial: 'device', api: '26', kind: 'emulator', instance: 'fixture' },
+      sources: [{ sourceId: 'app', sha256: source.sha256 }], packages: { before: pkg,
+        after: { ...pkg, beforeQualification: { status: 'BASELINE_VERIFIED', baselineSha256: baseline.repeat(64) } } },
+      rows: ids.map((rowId, i) => ({ sourceId: 'app', rowId, compared: statuses[i] === 'PASS',
+        coverage: statuses[i] === 'UNVERIFIED' ? 'NOT_RUN' : 'COMPLETE', after: { functional: statuses[i], visual: 'NOT_REQUIRED' } })) };
+    const record = path.join(folder, 'audit.json'), input = path.join(folder, 'reference.json');
+    await writeFile(record, JSON.stringify(audit));
+    await writeFile(path.join(folder, 'screenshots-by-source.json'), '{}');
+    await writeFile(input, JSON.stringify({ kind: 'runtime', sourceId: 'app', rowIds: ids, record }));
+    await csv(['record-verification', ...f.args, '--input', input]);
+  };
+  await register('complete', f.ids, ['PASS','PASS','PASS'], 'a');
+  await register('partial', f.ids, ['UNVERIFIED','FAIL','PASS'], 'a');
+  await register('changed-baseline', [three], ['UNVERIFIED'], 'c');
+  const view = await readTaskView(participant, 'upgrade', { strict: true });
+  assert.deepEqual([...view.verificationPendingIds].sort(), [two, three].sort());
+  assert.doesNotMatch(view.projectedRows.find(r => r.rowId === one)['后续事项'], /runtime 验证/);
+});
+
+test('最终交付按重叠行核对已登记构建与实际 after 回执，重登记后恢复', async t => {
+  const f = await unifiedFixture(t, { allNoChange: true });
+  const source = createSource(await readFile(f.layout.rawCsv), 'app', 'all');
+  const folder = path.join(f.root, 'receipts'); await mkdir(folder);
+  const ref = path.join(folder, 'reference.json');
+  const register = async value => {
+    await writeFile(ref, JSON.stringify(value));
+    await csv(['record-verification', ...f.args, '--input', ref]);
+  };
+  await writeFile(path.join(folder, 'build.log'), 'ok');
+  const stage = { status: 'SUCCEEDED', exitCode: 0, stdout: 'build.log', stderr: 'build.log' };
+  const build = async id => {
+    const file = path.join(folder, id + '.json');
+    await writeFile(file, JSON.stringify({ id, status: 'BUILD_SUCCEEDED', install: stage, build: stage }));
+    return file;
+  };
+  const old = await build('old'), current = await build('current');
+  const rowIds = [f.ids[0]];
+  await register({ kind: 'build', record: old, rowIds });
+  const record = path.join(folder, 'audit.json');
+  await writeFile(record, JSON.stringify({ runId: 'r', mode: 'COMPARE', sources: [{sourceId: 'app', sha256: source.sha256}],
+    packages: { after: { buildBinding: { sha256: sha256(await readFile(current)) }, build: { receipt: current } } }, rows: [] }));
+  await writeFile(path.join(folder, 'screenshots-by-source.json'), '{}');
+  await register({ kind: 'runtime', sourceId: 'app', record, rowIds });
+  await assert.rejects(csv(['verify', ...f.args]), /after 构建回执.*current.json/);
+  await register({ kind: 'build', record: current, rowIds });
+  await f.render();
+  await csv(['verify', ...f.args]);
+});
+
+test('冒烟授权绑定全部候选且允许不实施行功能测试，逐行结果不改写修复决定', async t=>{
+  const f=await unifiedFixture(t), decline=path.join(f.root,'decline-smoke.json');
+  await writeFile(decline,JSON.stringify({plan:f.plan,answer:'不实施修改',source:'reply:decline',declinedItems:f.items.map(item=>item.id)}));
+  await csv(['record-decision',...f.args,'--input',decline]);
+  const source=createSource(await readFile(f.layout.rawCsv),'app','all');
+  const directory=path.join(f.root,'smoke');await mkdir(directory);
+  await writeFile(path.join(directory,'sources.json'),JSON.stringify([source]));
+  const options={sourceId:'app',taskFile:f.task.taskFile,projectPath:f.project};
+  const binding=await prepareSmokeScope(directory,options,{mode:'AFTER_ONLY',selection:'all',answer:'测试全部功能，仍不实施修改',source:'reply:smoke'});
+  const spec=await json(path.join(directory,'test-spec.json'));
+  const plan={sources:[source],spec}; await verifySmokeScope(plan);
+  assert.equal(spec.requireFunctionalCoverage,true);assert.equal(binding.rowIds.length,3);
+  const subset=createSource(Buffer.from(source.csvBase64,'base64'),'app',[f.ids[0]]);
+  await assert.rejects(taskSmokeBinding(subset,options),/授权已变化/);
+  const narrowed=await taskSmokeBinding(subset,{...options,regressionSubset:true});
+  assert.deepEqual(narrowed.authorizationRowIds,f.ids);
+  await assert.rejects(prepareSmokeScope(directory,options,{mode:'AFTER_ONLY',selection:[f.ids[0]],answer:'一行',source:'reply'}),/不一致/);
+  const oldPlan=runtimePlan();oldPlan.sources=[source];
+  const refs=source.rows.map(row=>({sourceId:source.sourceId,rowId:row.rowId}));
+  oldPlan.routeMap.routes[0].rowRefs=refs;oldPlan.spec.points[0].rowRefs=refs;oldPlan.cases.cases[0].assertions[0].rowRefs=refs;
+  const oldRun=await freezeRun(directory,oldPlan,{mode:'AFTER_ONLY',packagesDirectory:path.join(directory,'missing'),scripts:{C1:caseSnapshot},
+    python:'python3',device:{serial:'fake',api:'26',kind:'emulator',instance:'fake'},runId:'legacy'});
+  await assert.rejects(writeTaskRuntimeCsv({runDirectory:oldRun,sourceId:'app',taskFile:f.task.taskFile,projectPath:f.project}),/旧计划不能替代/);
+  const audit={schemaVersion:1,rowStatusVersion:1,mode:'AFTER_ONLY',smoke:spec.smoke,globalProblems:[],problems:[],
+    sources:[{sourceId:'app',sha256:source.sha256}],rows:f.ids.map((rowId,index)=>({sourceId:'app',rowId,coverage:'COMPLETE',after:{functional:index===1?'FAIL':'PASS',visual:'NOT_REQUIRED'}}))};
+  await writeFile(path.join(directory,'audit.json'),JSON.stringify(audit));await writeFile(path.join(directory,'screenshots-by-source.json'),'{}');
+  const verification=path.join(f.root,'smoke-reference.json');
+  await writeFile(verification,JSON.stringify({kind:'runtime',purpose:'SMOKE',record:path.join(directory,'audit.json'),sourceId:'app',rowIds:f.ids}));
+  assert.equal((await csv(['record-verification',...f.args,'--input',verification])).status,'FAIL');
+  const {participant}=await taskProject({...options,mode:'upgrade'});
+  const view=await readTaskView(participant,'upgrade',{strict:true});
+  assert.deepEqual(view.projectedRows.map(row=>row['处理结论']),['未实施','未实施','无需适配']);
+  assert.match(view.projectedRows[0]['处理说明'],/runtime PASS/);assert.match(view.projectedRows[1]['处理说明'],/runtime FAIL/);
+  assert.equal(view.verificationPendingIds.has(f.ids[0]),false);assert.equal(view.verificationPendingIds.has(f.ids[1]),true);
+  const progress=await json(f.layout.progressPath); progress.decisions.runtime.selections[0].answer='范围改变';await writeFile(f.layout.progressPath,JSON.stringify(progress));
+  await assert.rejects(verifySmokeScope(plan),/授权绑定已变化/);
+});
+
+
+test('真实任务授权到修改前语义冻结、构建归档及run校验贯通，修改预期不被接受', async t => {
+  const f = await unifiedFixture(t);
+  const decision = path.join(f.root, 'approve-semantics.json');
+  await writeFile(decision, JSON.stringify({ plan: f.plan, answer: '批准所列修改', source: 'reply:approval', approvedItemIds: f.items.map(item => item.id) }));
+  await csv(['record-approval', ...f.args, '--input', decision]);
+  const directory = path.join(f.root, 'semantic-runtime'); await mkdir(directory);
+  const source = createSource(await readFile(f.layout.rawCsv), 'app', 'all');
+  await writeFile(path.join(directory, 'sources.json'), JSON.stringify([source]));
+  await prepareSmokeScope(directory, { sourceId: 'app', taskFile: f.task.taskFile, projectPath: f.project },
+    { mode: 'AFTER_ONLY', selection: 'all', answer: '全部行做功能冒烟', source: 'reply:all' });
+  const spec = await json(path.join(directory, 'test-spec.json')), plan = runtimePlan();
+  const refs = source.rows.map(r => ({ sourceId: 'app', rowId: r.rowId }));
+  plan.sources = [source]; plan.spec = { ...plan.spec, ...spec, points: [{ ...plan.spec.points[0], rowRefs: refs }] };
+  const route = plan.routeMap.routes[0], c = plan.cases.cases[0];
+  route.rowRefs = refs; route.steps[0].target = 'Ability';
+  route.sourceEvidence = [{ path: 'entry/src/A.ets', startLine: 1, endLine: 1, text: 'source' }];
+  c.assertions[0].rowRefs = refs; c.assertions[0].branchId = 'B1';
+  c.branches = [{ id: 'B1', pointId: 'confirm', routeId: 'home', state: {}, reset: '测试夹具无业务数据',
+    statePolicy: { kind: 'STATELESS', reason: '夹具只验证管道，不宣称实际业务通过' },
+    navigation: [{ ...route.steps[0], id: 'S1', expectAnchor: { text: '确定' } }], trigger: [{ op: 'wait', args: [0] }] }];
+  for (const [name, value] of Object.entries({ 'route-map.json': plan.routeMap, 'test-spec.json': plan.spec, 'test-cases.json': plan.cases }))
+    await writeFile(path.join(directory, name), JSON.stringify(value));
+  const approved = (await json(f.layout.progressPath)).decisions.repair.approvedItems[0];
+  const official = path.join(f.root, 'official.txt'); await writeFile(official, 'fixture official behavior description');
+  plan.spec.allowedChanges = [{ id: 'D1', rowRefs: [refs[0]], approvalId: approved.id, description: '具名允许变化',
+    specSource: { path: approved.plan, sha256: approved.specSha256 }, officialSource: { path: official, sha256: sha256(await readFile(official)) } }];
+  await writeFile(path.join(directory, 'test-spec.json'), JSON.stringify(plan.spec));
+  await writeFile(official, 'changed'); await assert.rejects(sealTestSpec(directory), /依据内容哈希不一致/);
+  await writeFile(official, 'fixture official behavior description');
+  plan.spec.allowedChanges[0].approvalId = 'unapproved'; await writeFile(path.join(directory, 'test-spec.json'), JSON.stringify(plan.spec));
+  await assert.rejects(sealTestSpec(directory), /未绑定当前获批spec/);
+  plan.spec.allowedChanges[0].approvalId = approved.id; await writeFile(path.join(directory, 'test-spec.json'), JSON.stringify(plan.spec));
+  const routePath = path.join(directory, 'route-map.json');
+  const originalRoute = await readFile(routePath, 'utf8');
+  route.sourceEvidence[0].text = '概述而不是实际源码';
+  await writeFile(routePath, JSON.stringify(plan.routeMap));
+  await assert.rejects(sealTestSpec(directory), /白盒证据与原始源码不一致/);
+  route.sourceEvidence[0].text = 'source';
+  route.targetPage = '显示名';
+  await writeFile(routePath, JSON.stringify(plan.routeMap));
+  await assert.rejects(sealTestSpec(directory), /显示名/);
+  delete route.targetPage;
+  await writeFile(routePath, originalRoute);
+  const sealed = await sealTestSpec(directory);
+  assert.equal((await json(sealed.file)).documents.length, 2);
+  await assert.rejects(sealTestSpec(directory), /EEXIST/);
+  const artifact = path.join(f.root, 'entry.hap'); await writeFile(artifact, hap(26));
+  const inputs = [path.join(f.project, 'entry', 'src', 'A.ets'), path.join(f.project, 'build-profile.json5')];
+  const build = await runBuild({ project: f.project, environment: { tools: { ohpm: { path: process.execPath }, hvigorw: { path: process.execPath } } },
+    evidenceDirectory: path.join(f.root, 'build'), args: ['assembleApp'], inputFiles: inputs, artifactFiles: [artifact] },
+    { run: async () => ({ exitCode: 0, stdout: 'fixture build', stderr: '' }) });
+  const packagesDirectory = path.join(directory, 'packages');
+  await archivePackage(packagesDirectory, 'after', { phase: 'after', original: false, product: 'default', module: 'entry', package: 'example.app',
+    ability: 'Ability', target: '26', compatible: '22', sourceDescription: 'test fixture', inputs, artifacts: [{ path: artifact, signed: false }],
+    semanticBaseline: sealed.file, build: { exitCode: 0, command: 'fixture build', cwd: f.project, receipt: build.receiptPath, log: path.join(build.directory, 'build.stdout.log') } });
+  const config = { mode: 'AFTER_ONLY', packagesDirectory, scripts: { C1: generateCaseTemplate(c) }, python: 'python3',
+    device: { serial: 'fake', api: '26', kind: 'emulator', instance: 'fixture' } };
+  const run = await freezeRun(directory, plan, { ...config, runId: 'valid-semantics' });
+  assert.deepEqual((await verifyRun(run)).manifest.packageIssues, []);
+  c.assertions[0].beforeExpected = c.assertions[0].afterExpected = 'changed';
+  const changed = await freezeRun(directory, plan, { ...config, runId: 'changed-semantics' });
+  assert.match((await verifyRun(changed)).manifest.packageIssues.join(), /测试语义已变化/);
+});
+
+test('归档 before 后生成对比用例，新 run 只正式执行，旧 run 按冻结准入执行', async t => {
+  const f = await unifiedFixture(t);
+  const decline = path.join(f.root, 'decline-independent.json');
+  await writeFile(decline, JSON.stringify({ plan: f.plan, answer: '接受，保留设备验证', source: 'reply:decline',
+    declinedItems: f.items.map(item => item.id) }));
+  await csv(['record-decision', ...f.args, '--input', decline]);
+  const directory = path.join(f.root, 'independent'); await mkdir(directory);
+  const packagesDirectory = path.join(directory, 'packages');
+  const source = createSource(await readFile(f.layout.rawCsv), 'app', 'all');
+  const scope = { sourceId: 'app', taskFile: f.task.taskFile, projectPath: f.project };
+  await writeFile(path.join(directory, 'sources.json'), JSON.stringify([source]));
+  const authorization = { mode: 'COMPARE', selection: 'all', answer: '测试全部', source: 'reply:compare' };
+  await assert.rejects(prepareSmokeScope(directory, scope, authorization), /先构建并归档 before/);
+  await assert.rejects(readFile(path.join(directory, 'test-spec.json')), { code: 'ENOENT' });
+  const artifact = path.join(f.root, 'entry.hap');
+  const inputs = [path.join(f.project, 'entry', 'src', 'A.ets'), path.join(f.project, 'build-profile.json5')];
+  const build = async target => {
+    await writeFile(artifact, hap(Number(target)));
+    return runBuild({ project: f.project, environment: { tools: { ohpm: { path: process.execPath }, hvigorw: { path: process.execPath } } },
+      evidenceDirectory: path.join(f.root, 'build'), args: ['assembleApp'], inputFiles: inputs, artifactFiles: [artifact] },
+    { run: async () => ({ exitCode: 0, stdout: 'fixture build', stderr: '' }) });
+  };
+  const metadata = { evidenceVersion: 2, packagesDirectory, deviceKind: 'emulator', product: 'default',
+    module: 'entry', package: 'example.app', ability: 'Ability', compatible: '22', sourceDescription: 'test fixture' };
+  const beforeBuild = await build('23');
+  await archiveFromReceipt(beforeBuild.receiptPath, { ...metadata, phase: 'before', original: true, target: '23' });
+  await prepareSmokeScope(directory, scope, authorization);
+  const plan = runtimePlan(), refs = source.rows.map(r => ({ sourceId: 'app', rowId: r.rowId }));
+  plan.sources = [source]; plan.spec = { ...plan.spec, ...await json(path.join(directory, 'test-spec.json')),
+    points: [{ ...plan.spec.points[0], rowRefs: refs }] };
+  const route = plan.routeMap.routes[0], c = plan.cases.cases[0];
+  route.rowRefs = refs; route.steps[0].target = 'Ability';
+  route.sourceEvidence = [{ path: 'entry/src/A.ets', startLine: 1, endLine: 1, text: 'source' }];
+  c.assertions[0].rowRefs = refs; c.assertions[0].branchId = 'B1';
+  c.branches = [{ id: 'B1', pointId: 'confirm', routeId: 'home', state: {}, reset: '无业务数据',
+    statePolicy: { kind: 'STATELESS', reason: '固定输入' }, trigger: [{ op: 'click', args: [{ key: 'input' }] }],
+    navigation: [{ ...route.steps[0], id: 'S1', expectAnchor: { key: 'fixture' } }] }];
+  plan.spec.points.push({ ...plan.spec.points[0], id: 'second-point' });
+  c.branches.push({ ...structuredClone(c.branches[0]), id: 'B2', pointId: 'second-point' });
+  c.assertions.push({ ...c.assertions[0], id: 'A2', branchId: 'B2', pointId: 'second-point' });
+  await writeFile(path.join(directory, 'route-map.json'), JSON.stringify(plan.routeMap));
+  await preparePageScope(directory, scope);
+  plan.routeMap = await json(path.join(directory, 'route-map.json'));
+  for (const [name, value] of [['test-spec', plan.spec], ['test-cases', plan.cases]])
+    await writeFile(path.join(directory, name + '.json'), JSON.stringify(value));
+
+  const beforeFile = path.join(packagesDirectory, 'before', 'package.json'), original = await readFile(beforeFile);
+  const config = { mode: 'COMPARE', packagesDirectory, python: 'fixture-python', hdc: 'fixture-hdc',
+    device: { serial: 'fake-device', api: '26', kind: 'emulator', instance: 'fixture' } };
+  const attempted = [];
+  let targetApi = 23;
+  const invoke = async (_executable, args) => {
+    if (args.includes('install')) targetApi = args.at(-1).split(path.sep).includes('after') ? 26 : 23;
+    if (args.includes('observe-before')) {
+      const request = await json(args.at(-1));
+      await writeFile(path.join(request.output, 'layout.json'), '{}');
+      await writeFile(path.join(request.output, 'screen.jpeg'), 'mock capture generated by fake worker');
+    }
+    if (args.includes('run')) {
+      const req = await json(args.at(-1)), now = Date.now() / 1000;
+      attempted.push({ phase: req.phase, branches: req.branchIds });
+      const first = req.branchIds.includes('B1'), second = req.branchIds.includes('B2');
+      let failureCapture;
+      if (second) {
+        const screenshot = 'blocked.jpeg', layoutTree = 'blocked.json';
+        const image = 'fake worker diagnostic', tree = '{}';
+        await writeFile(path.join(req.output, screenshot), image);
+        await writeFile(path.join(req.output, layoutTree), tree);
+        failureCapture = { runId: req.runId, phase: req.phase, caseId: req.case.id, attempt: 1,
+          branchId: 'B2', captureId: 'B2', time: now, screenshot, layoutTree,
+          screenshotSha256: sha256(image), layoutSha256: sha256(tree) };
+      }
+      await writeFile(path.join(req.output, 'result.json'), JSON.stringify({ runId: req.runId, phase: req.phase, caseId: req.case.id,
+        attempt: 1, scriptSha256: req.scriptSha256, status: 'EXECUTED', startedAt: now, finishedAt: now + 0.01,
+        observations: first ? [{ assertionId: 'A1', branchId: 'B1', status: 'PASS', expected: '1234', actual: '1234', time: now }] : [], captures: [],
+        branches: [{ id: 'B1', status: first ? 'EXECUTED' : 'NOT_RUN', triggeredAt: now, routeSteps: 1,
+          startedAt: now, finishedAt: now + 0.01, dataState: { verifiedAt: now, expected: {}, actual: {} } },
+        { id: 'B2', status: second ? 'BLOCKED' : 'NOT_RUN', reason: '第二个业务入口不可见',
+          startedAt: now, finishedAt: now + 0.01, routeSteps: 1, failureStage: 'scenarios', failureCapture }] }));
+    }
+    const info = { name: 'example.app', applicationInfo: { apiTargetVersion: targetApi, apiCompatibleVersion: 22 }, versionCode: 1,
+      hapModuleInfos: [{ name: 'entry', mainElementName: 'Ability' }] };
+    return { exitCode: 0, stderr: '', stdout: args.includes('targets') ? 'fake-device' : args.includes('get') ? '26'
+      : args.includes('dump') ? JSON.stringify(info) : args.includes('environment') ? '{}' : 'install bundle successfully' };
+  };
+  // New projects bind to the original build before any device session.
+  const directDirectory = path.join(f.root, 'direct-comparison');
+  await cp(directory, directDirectory, { recursive: true });
+  const directPackages = path.join(directDirectory, 'packages');
+  const directSpec = await sealTestSpec(directDirectory, { beforeDirectory: directPackages });
+  const directAfter = { ...metadata, packagesDirectory: directPackages, phase: 'after', target: '26', semanticBaseline: directSpec.file };
+  assert.equal((await checkBeforeTrials(directAfter, Infinity, { checkCurrent: true })).status, 'BASELINE_VERIFIED');
+  await archiveFromReceipt((await build('26')).receiptPath, directAfter);
+  const directRun = await freezeRun(directDirectory, plan, { ...config, packagesDirectory: directPackages,
+    semanticBaselineFile: directSpec.file, scripts: { C1: generateCaseTemplate(c) } });
+  await assert.rejects(executeRun(directRun, { ...config, trial: { phase: 'before', caseId: 'C1' },
+    invoke: async () => assert.fail('正式对比模式不能启动试跑') }), /只执行正式对比/);
+  const execution = await executeRun(directRun, { ...config, invoke });
+  assert.equal(execution.status, 'FINISHED', execution.reason);
+  assert.deepEqual(attempted, ['before', 'after'].map(phase => ({ phase, branches: ['B1', 'B2'] })));
+  assert.equal((await auditRun(directRun)).counts.compared, 0); // B2 remained blocked.
+  const automatic = await freezeRun(directDirectory, plan, { ...config, packagesDirectory: directPackages,
+    semanticBaselineFile: directSpec.file, scripts: { C1: generateCaseTemplate(c) } });
+  const retried = await executeRun(automatic, { ...config, invoke, retryFrom: directRun });
+  assert.equal(retried.retryFrom.runId, execution.runId);
+  assert.deepEqual((await auditRun(automatic)).retryFrom, retried.retryFrom);
+  assert.deepEqual(retried.retryFrom.branches, [{ caseId: 'C1', branchId: 'B2' }]);
+  assert.deepEqual(attempted.slice(-2), ['before', 'after'].map(phase => ({ phase, branches: ['B2'] })));
+  const rowRun = await freezeRun(directDirectory, plan, { ...config, packagesDirectory: directPackages,
+    semanticBaselineFile: directSpec.file, scripts: { C1: generateCaseTemplate(c) } });
+  await assert.rejects(executeRun(rowRun, { ...config, invoke, retryFrom: automatic,
+    row: { sourceId: 'other', rowId: refs[0].rowId } }), /复验行不属于/);
+  const correctedInvoke = async (executable, args) => {
+    const result = await invoke(executable, args);
+    if (args.includes('run')) {
+      const request = await json(args.at(-1));
+      const file = path.join(request.output, 'result.json'), record = await json(file);
+      record.branches[1] = { ...record.branches[0], id: 'B2' };
+      record.observations.push({ ...record.observations[0], assertionId: 'A2', branchId: 'B2' });
+      await writeFile(file, JSON.stringify(record));
+    }
+    return result;
+  };
+  const rowRetry = await executeRun(rowRun, { ...config, invoke: correctedInvoke, retryFrom: automatic, row: refs[0] });
+  assert.deepEqual(rowRetry.retryFrom.row, refs[0]);
+  assert.deepEqual(attempted.slice(-2), ['before', 'after'].map(phase => ({ phase, branches: ['B1', 'B2'] })));
+  const regressionConfig = { ...config, packagesDirectory: directPackages, caseIds: ['C1'] };
+  const latest = await prepareRegression(directRun, regressionConfig, directDirectory, { invoke });
+  assert.equal(latest.sourceRun, rowRun);
+  assert.equal(latest.requestedSource, directRun);
+  const exact = await prepareRegression(directRun, regressionConfig, directDirectory, { invoke, exactSource: true });
+  assert.equal(exact.sourceRun, directRun);
+  const focused = await freezeRun(directDirectory, plan, { ...config, packagesDirectory: directPackages,
+    semanticBaselineFile: directSpec.file, scripts: { C1: generateCaseTemplate(c) } });
+  await assert.rejects(executeRun(focused, { ...config, invoke, selection: { caseId: 'C1', branchId: 'unknown' } }), /有效的 case/);
+  const selected = await executeRun(focused, { ...config, invoke, selection: { caseId: 'C1', branchId: 'B1' } });
+  assert.equal(selected.status, 'FINISHED');
+  assert.deepEqual(attempted.slice(-2), ['before', 'after'].map(phase => ({ phase, branches: ['B1'] })));
+  const focusedAudit = await auditRun(focused);
+  assert.equal(focusedAudit.counts.selected, plan.sources[0].rows.filter(row => row.selected).length);
+  assert.equal(focusedAudit.counts.compared, 0);
+  const observation = await observeBefore(config, directory, { invoke });
+  assert.equal(observation.status, 'OBSERVED', observation.reason);
+  const sealed = await sealTestSpec(directory, { beforeDirectory: packagesDirectory, observationFile: observation.file });
+  const runtime = { ...config, semanticBaselineFile: sealed.file, scripts: { C1: generateCaseTemplate(c) } };
+  const provisional = await freezeRun(directory, plan, runtime);
+  // Reproduce a previously frozen manifest from before formalOnly was introduced.
+  const legacyFile = path.join(provisional, 'manifest.json');
+  const legacy = await json(legacyFile);
+  delete legacy.formalOnly;
+  const legacyBytes = JSON.stringify(legacy, null, 2) + '\n';
+  await writeFile(legacyFile, legacyBytes);
+  await writeFile(path.join(provisional, 'manifest-digest.json'), JSON.stringify({ sha256: sha256(legacyBytes) }));
+  const trial = await executeRun(provisional, { ...config, trial: { phase: 'before', caseId: 'C1', branchId: 'B1' }, invoke });
+  assert.equal(trial.phases.before.cases.C1.trialBranches.B1.status, 'READY');
+  const after = { ...metadata, phase: 'after', target: '26', semanticBaseline: sealed.file, beforeTrials: [trial.executionFile] };
+  await assert.rejects(checkBeforeTrials(after), /C1\/B2/);
+  const failed = await executeRun(provisional, { ...config, trial: { phase: 'before', caseId: 'C1', branchId: 'B2' }, invoke });
+  after.beforeTrials.push(failed.executionFile);
+  const gate = await checkBeforeTrials(after, Infinity, { checkCurrent: true });
+  assert.equal(gate.scopeStatus, 'PARTIAL');
+  assert.deepEqual(gate.readyBranches, [{ caseId: 'C1', branchId: 'B1' }]);
+  assert.equal(gate.deferredBranches[0].reason, '第二个业务入口不可见');
+  await assert.rejects(checkBeforeTrials({ ...after, beforeTrials: [] }), /尚未覆盖|试跑/);
+  c.preconditions.startAnchor = { key: 'corrected' };
+  c.branches[0].trigger[0].args[0] = { key: 'new-label' };
+  route.steps[0].desc = '定位描述修订';
+  const afterBuild = await build('26');
+  await archiveFromReceipt(afterBuild.receiptPath, after);
+  const unqualified = await freezeRun(directory, plan, runtime);
+  const blocked = await executeRun(unqualified, { ...config, invoke: async () => assert.fail('无准入分支时不得调用设备') });
+  assert.equal(blocked.status, 'BLOCKED');
+  assert.deepEqual(blocked.admission.map(item => item.status), ['NOT_ADMITTED', 'NOT_ADMITTED']);
+  assert.equal((await auditRun(unqualified, { persist: false })).trialDiagnostics[0].branchId, 'B2');
+  const final = await freezeRun(directory, plan, runtime);
+  assert.deepEqual((await verifyRun(final)).manifest.packageIssues, []);
+  assert.deepEqual(await readFile(beforeFile), original);
+  const rejected = await executeRun(final, { ...config, trial: { phase: 'both', caseId: 'C1', branchId: 'B2' }, invoke });
+  assert.equal(rejected.status, 'BLOCKED');
+  assert.deepEqual(Object.keys(rejected.phases), ['before']);
+  const paired = await executeRun(final, { ...config, trial: { phase: 'both', caseId: 'C1' }, invoke });
+  assert.equal(paired.pairedTrial, 'READY');
+  const official = await executeRun(final, { ...config, invoke });
+  assert.equal(official.completedBranches, 2);
+  assert.deepEqual(official.admission.map(item => [item.branchId, item.status]), [['B1', 'ADMITTED'], ['B2', 'NOT_ADMITTED']]);
+  assert.deepEqual(attempted.slice(-4).map(item => item.branches), [['B1'], ['B1'], ['B1'], ['B1']]);
+  const report = await auditRun(final);
+  assert.equal(report.counts.selected, 3);
+  assert.equal(report.executionProgress.completedBranches, 2);
+  assert.equal(report.counts.compared, 0);
+  assert.equal(report.admission[1].reason, '第二个业务入口不可见');
+  const [diagnostic, retryDiagnostic] = report.trialDiagnostics;
+  assert.equal(diagnostic.branchId, 'B2');
+  assert.equal(diagnostic.failureStage, 'scenarios');
+  assert.equal(diagnostic.routeSteps, 1);
+  const [capture] = diagnostic.captures;
+  assert.equal(capture.kind, 'failure');
+  assert.equal(await readFile(path.join(final, capture.screenshot), 'utf8'), 'fake worker diagnostic');
+  assert.equal(retryDiagnostic.branchId, 'B2');
+  const retryPath = retryDiagnostic.captures[0].screenshot;
+  assert.equal(retryPath.split(path.sep)[0], 'trials');
+  assert.equal(report.phases.before.C1.captures.length, 0);
+  const rendered = await renderTestReport(final, report);
+  assert.match(rendered, /未准入分支的试跑诊断/);
+  assert.match(rendered, /before-trial-diagnostics\/C1\/B2\/failure\/B2\.jpeg/);
+  await writeFile(path.join(final, retryPath), 'changed diagnostic');
+  assert.match((await auditRun(final)).trialDiagnostics[1].evidenceIssue, /哈希不一致/);
+  c.branches[0].trigger = [{ op: 'wait', args: [1] }];
+  await assert.rejects(freezeRun(directory, plan, runtime), /测试语义已变化/);
 });

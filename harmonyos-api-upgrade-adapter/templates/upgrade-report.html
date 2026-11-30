@@ -110,17 +110,35 @@
   .detail-grid .full { grid-column: 1 / -1; }
   .row-associations { min-width: 0; }
   .row-associations .section-heading { margin-bottom: 8px; }
-  .rows-table-scroll { max-height: 360px; margin-top: 12px; overflow: auto; scrollbar-gutter: stable; }
+  .rows-table-scroll { max-height: 360px; margin-top: 12px; overflow: auto; scrollbar-gutter: stable; scroll-padding-top: 3rem; }
   .rows-table { width: 100%; min-width: 920px; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 12px; }
   .rows-table th, .rows-table td { padding: 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
   .rows-table td { white-space: pre-wrap; }
-  .rows-table th:nth-child(3), .rows-table td:nth-child(3), .rows-table th:nth-child(4), .rows-table td:nth-child(4) { padding-inline: 6px; }
+  .rows-table th:nth-child(2), .rows-table td:nth-child(2), .rows-table th:nth-child(3), .rows-table td:nth-child(3) { padding-inline: 6px; }
   .rows-table th { position: sticky; top: 0; z-index: 1; background: var(--soft); color: var(--muted); font-weight: 500; box-shadow: inset 0 -1px var(--line); }
-  .rows-table .logical-row { display: block; margin-bottom: 4px; color: var(--muted); }
-  .rows-table .full-row-id { display: block; overflow-wrap: anywhere; white-space: normal; }
+  .rows-table tr:target > td { background: #eaf2ff; }
   .row-report-summary { display: block; }
   .row-evidence summary, .approval-evidence summary { padding: 8px 0; font-size: 12px; }
   .row-evidence .detail-body { padding: 10px; }
+  .third-party-note { margin-top: 12px; }
+  .third-party-libraries th:nth-child(1) { width: 18%; }
+  .third-party-libraries th:nth-child(2) { width: 13%; }
+  .third-party-libraries th:nth-child(3) { width: 12%; }
+  .third-party-libraries th:nth-child(4) { width: 11%; }
+  .third-party-libraries th:nth-child(5) { width: 9%; }
+  .third-party-libraries th:nth-child(6) { width: 18%; }
+  .third-party-libraries th:nth-child(7) { width: 19%; }
+  .third-party-direct th:nth-child(1) { width: 23%; }
+  .third-party-direct th:nth-child(2) { width: 15%; }
+  .third-party-direct th:nth-child(3) { width: 22%; }
+  .third-party-direct th:nth-child(4) { width: 14%; }
+  .third-party-analysis > p:first-child { margin: 0; }
+  .third-party-analysis-text { margin: 4px 0 0; white-space: pre-wrap; color: #4d5869; font-size: 13px; }
+  .third-party-modules { margin: 0; border: 0; }
+  .third-party-modules > summary { padding: 0; }
+  .third-party-modules[open] > summary { padding-bottom: 6px; }
+  .third-party-modules > .detail-body { padding: 6px 0 0 12px; background: none; border-radius: 0; }
+  .third-party-modules ul { margin: 0; padding-left: 14px; }
   .change-summary { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
   .verification { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
   .verification dt { margin-bottom: 7px; color: var(--muted); font-size: 12px; }
@@ -233,7 +251,7 @@
     每工程按准确规则生成条目。变更ID和完整名称共用一个官网链接，取Title中HYPERLINK或已有准确URL并保留锚点；缺失不猜测，使用普通标题并记录缺口。
     标题下集中标注评估分类/行数与修复结论/行数，两者分别统计同一组全部原始行；不以已适配表示验收通过。
     DevEco 覆盖条目引用已核对的官方前后对照原文或对照表。仅有变更影响时保留官网链接与 target 隔离信息。源码位置、工程触发和兼容理由保留在逐行表及总结。
-    原始行关联必须逐逻辑行完整展示rowId、代码位置、评估分类及结果CSV三列；禁止省略hash、行号范围、去重或截断正文。
+    逐行明细逐逻辑行展示代码位置、评估分类及结果CSV三列，使用行属性中的完整rowId核对覆盖。原始重复行分别保留，处理说明完整展开。
     处理说明优先用模型reportSummary一两句概括，完整原段落折叠保留在同一单元格。CSV 输出单行说明。业务与触发读取changeSummary.business。
     表格行来自与CSV共用的当前逐行投影，分类按完整rowId关联分组rowResults；缺失时依据spec补齐分组判断，无法明确则保留待分类，不能从处理结论反推。
     取材原文/精确通道/阅读范围继续保留在现有分组及证据，不重复设置规则与官方来源卡片。
@@ -319,15 +337,13 @@
         <details class="detail-fold"><summary>逐行依据与处理明细 · — 行</summary><div class="detail-body">
           <section class="row-associations" aria-labelledby="project-rule-rows-title">
             <div class="section-heading"><p id="project-rule-rows-title"><strong>原始行关联</strong></p><span class="caption">逐原始逻辑行 · 共 — 行</span></div>
-            <p class="caption">工程与原始 CSV 来源待填写；完整 rowId 不省略、不合并</p>
             <div class="rows-table-scroll" role="region" aria-labelledby="project-rule-rows-title" tabindex="0">
               <table class="rows-table">
                 <caption class="visually-hidden">本变更条目的逐行评估、处理结论与后续事项</caption>
-                <colgroup><col style="width:20%"><col style="width:18%"><col style="width:7%"><col style="width:7%"><col style="width:32%"><col style="width:16%"></colgroup>
-                <thead><tr><th scope="col">原始逻辑行 / 完整 rowId</th><th scope="col">代码位置</th><th scope="col">评估分类</th><th scope="col">处理结论</th><th scope="col">处理说明</th><th scope="col">后续事项</th></tr></thead>
+                <colgroup><col style="width:23%"><col style="width:8%"><col style="width:8%"><col style="width:39%"><col style="width:22%"></colgroup>
+                <thead><tr><th scope="col">代码位置</th><th scope="col">评估分类</th><th scope="col">处理结论</th><th scope="col">处理说明</th><th scope="col">后续事项</th></tr></thead>
                 <!-- 逐原始行复制tr；包括重复位置。完整文本自然换行，不用省略号或行号范围代替实际行。 -->
-                <tbody><tr>
-                  <td><span class="logical-row">逻辑行 —</span><code class="full-row-id">完整 rowId 待填写</code></td>
+                <tbody><tr id="scan-row-example" tabindex="-1">
                   <td><code class="path">调用文件与行号待填写</code></td>
                   <td>评估分类待填写</td><td>处理结论待填写</td><td><span class="row-report-summary">待填写本行一两句核心理由与处理。</span><details class="row-evidence"><summary>完整依据</summary><div class="detail-body">待填写完整处理说明，不截断、不改写CSV。</div></details></td><td>后续事项待填写；无则 —</td>
                 </tr></tbody>
@@ -364,11 +380,26 @@
       </details>
       </section>
     </section>
+    <!-- 三方库依赖与版本覆盖：仅当扫描取得三方库清单时由工具渲染在全部工程面板之后（行为报告中位于遗留事项与测试建议之前）；无清单（导入 CSV、--third-party-libs off、历史记录）时整个面板不出现。面板内容与列由工具按清单数据驱动渲染；「升级影响」列取自进度中登记的三方库分析结论，全文折叠在表下。 -->
+    <section class="panel" aria-labelledby="third-party-libs">
+      <div class="section-heading"><h2 id="third-party-libs">三方库依赖与版本覆盖</h2></div>
+      <p class="caption follow-up-note">库名、安装版本与升级区间均符合内置分析表的记录时，报告引用该表的结论并标注来源。未命中的源码库按检索候选评估，未命中的闭源或打包产物仅列举。清单为扫描取得的确定性事实，版本覆盖按登记的工程 target 在报告生成时计算；工程内本地模块属于工程源码并随主扫描处理，不计入依赖条目。</p>
+      <section aria-labelledby="third-party-project"><h3 id="third-party-project">工程名称</h3>
+      <table class="project-table"><thead><tr><th>依赖条目</th><th>低于目标</th><th>达标</th><th>未声明 / 无法判定</th><th>RNOH 包排除</th><th>工程内本地模块</th><th>清单指纹</th></tr></thead><tbody><tr><td data-label="依赖条目">—</td><td data-label="低于目标">—</td><td data-label="达标">—</td><td data-label="未声明 / 无法判定">—</td><td data-label="RNOH 包排除">—</td><td data-label="工程内本地模块">—</td><td data-label="清单指纹">—</td></tr></tbody></table>
+      <p class="caption third-party-note">以下 — 个库声明的 target API 低于工程目标版本；建议升级库版本或联系上游确认兼容性。其中 — 个取自内置分析表（受影响 — 个），— 个已按库源码分析，— 个待分析，— 个为未命中的闭源或打包产物仅列举。</p>
+      <table class="project-table third-party-libraries"><thead><tr><th>库名</th><th>安装版本</th><th>库targetAPI</th><th>规范化API级</th><th>形态</th><th>来源模块</th><th>升级影响</th></tr></thead><tbody>
+      <tr><td data-label="库名">库名待填写</td><td data-label="安装版本">版本待填写</td><td data-label="库targetAPI">原样值</td><td data-label="规范化API级">API 级</td><td data-label="形态">源码 / 二进制</td><td data-label="来源模块">模块名；多个时显示「N 个模块」并展开列出</td><td data-label="升级影响"><strong>受影响 / 不受影响 / 待分析 / 仅列举</strong><span class="caption"> · 内置分析表或库源码分析</span></td></tr>
+      </tbody></table>
+      <details><summary>分析详情 · — 条</summary><div class="detail-body">
+        <div class="third-party-analysis"><p><code>库名@版本</code> <strong>不受影响</strong> · 内置分析表<span class="caption">（SDK — → —，分析对应版本 —）</span></p><p class="third-party-analysis-text">评估意见全文，换行保留。</p></div>
+      </div></details>
+      </section>
+    </section>
     <section class="panel" aria-labelledby="follow-up-title">
       <div class="section-heading"><h2 id="follow-up-title">遗留事项与测试建议</h2></div>
       <p class="caption follow-up-note">测试建议供后续安排，实际验证结果见各工程“独立验证”。</p>
       <section class="follow-up-project" aria-labelledby="follow-up-project"><h3 id="follow-up-project">工程名称</h3><div class="follow-up-grid">
-        <details><summary id="follow-up-issues">遗留事项 · — 条</summary><div class="detail-body"><ul class="todo-list"><li>待填写：合并实际缺口及逐行后续事项，保留关联行身份，同一工程内去除完全重复内容。</li><li>扫描缺口待填写 <span class="caption">· 扫描证据待关联</span></li></ul>
+        <details><summary id="follow-up-issues">遗留事项 · — 条</summary><div class="detail-body"><ul class="todo-list"><li>分类尚未明确：scan-results-示例.csv（<a href="#scan-row-example">第 42 条</a>）</li><li>扫描缺口待填写 <span class="caption">· 扫描证据待关联</span></li></ul>
 <p class="caption">未记录遗留事项；不代表验证通过。</p></div></details>
         <details><summary>测试建议 · — 条</summary><div class="detail-body"><ul class="todo-list"><li>待填写：测试对象、具体操作、预期结果及适用设备或版本，覆盖实际受影响的功能、视觉及兼容场景。</li></ul>
 <p class="caption">尚未提供针对性测试建议。</p></div></details>

@@ -16,6 +16,7 @@ export async function readScanReportEvidence(state) {
   const layout = participant.outputLayout;
   const attempt = participant.attempts.find(item => item.batchId === participant.initialBatchId);
   let coverage = scanMetadata?.scanCoverage, applicability = scanMetadata?.projectApplicability;
+  let devecoRuleScope = scanMetadata?.devecoRuleScope;
   const sources = state.scanMetadataFile ? [state.scanMetadataFile] : [];
   const snapshots = [];
   if (!coverage && attempt?.origin === 'SCANNER') {
@@ -23,6 +24,7 @@ export async function readScanReportEvidence(state) {
     const diagnostics = await readLegacyEvidence(layout, layout.diagnosticsJson);
     coverage = { cpp: legacy?.value?.scanCoverage?.cpp, nativePasses: diagnostics?.value?.nativePasses };
     applicability ??= legacy?.value?.projectApplicability;
+    devecoRuleScope ??= legacy?.value?.devecoRuleScope;
     for (const snapshot of [legacy, diagnostics].filter(item => item?.value)) {
       snapshots.push({ file: snapshot.file, hash: snapshot.hash });
       sources.push(snapshot.file);
@@ -48,5 +50,8 @@ export async function readScanReportEvidence(state) {
   return { cpp: coverage?.cpp, gaps: gaps.map(pass => ({ ...pass, summary: summary(pass) })),
     textCandidates: Array.isArray(scanMetadata?.scanCoverage?.textCandidates) ? scanMetadata.scanCoverage.textCandidates : [],
     exclusions: Array.isArray(applicability?.excluded) ? applicability.excluded : [],
-    rnoh: scanMetadata?.rnoh && typeof scanMetadata.rnoh === 'object' ? scanMetadata.rnoh : null, sources, snapshots };
+    devecoRuleScope: devecoRuleScope ?? null,
+    rnoh: scanMetadata?.rnoh && typeof scanMetadata.rnoh === 'object' ? scanMetadata.rnoh : null,
+    thirdPartyLibs: scanMetadata?.thirdPartyLibs && typeof scanMetadata.thirdPartyLibs === 'object' ? scanMetadata.thirdPartyLibs : null,
+    sources, snapshots };
 }

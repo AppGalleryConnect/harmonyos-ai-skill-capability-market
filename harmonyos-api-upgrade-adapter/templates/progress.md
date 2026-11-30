@@ -63,6 +63,7 @@
     "compileSdk": "<真实版本或未知>"
   },
   "decisions": {
+    "baselineBuild": { "action": "SKIP" },
     "target": {
       "answer": null
     },
@@ -109,9 +110,15 @@
 
 0与占位字符串必须换成真实事实。scanEvidence保存实际来源、coverage/diagnostics路径与超时/缺规则/CSV_ONLY边界；官方规则缺口与业务待办分开。
 
-行为流程在 `csv prepare` 完成后、配置修改前登记 `versions.oldTarget`、`versions.target` 和 `versions.compatible`。已核实的原最低兼容版本写入 `versions.oldCompatible`，`compatible` 写本次确认的版本值。前后变化字符串和历史 `{old, current, note}` 对象继续可读。实施后以 `configurationImplementation` 记录实际配置回读与实施状态。报告顶部和工程总览共用版本字段，最低兼容显示前后版本或单值，缺少依据时显示未知并记录版本缺项。
+行为流程单独记录 `decisions.baselineBuild`。新工程默认 `{"action":"SKIP"}`。宿主实际展示独立问题后加 `asked: true`；等待答复期间只有默认动作。用户选择跳过或执行后写 `action: "SKIP"` 或 `"RUN"`，并填写真实的 `answer`、`source`。如果用户在提问前已明确要求跳过、编译原工程或前后对比，直接保存该答复及来源。重试时保留已有提问和答复。先行扫描时主 agent 在 prepare 后、派发评估前更新该字段；后续选择有变化时按最新进度局部更新。旧任务无此字段时保留原有证据要求，恢复后按真实选择登记。已有 IDE 日志可在此决定下附 `log: {source, time, summary}`：分别写日志路径或对话来源、该次构建时间（未知时注明）、核对范围与诊断（含报错位置、原因及处理建议）。交付时作为历史记录展示。只有本轮真实回执能满足已要求的编译。
+
+`decisions.runtime` 记录设备验证安排。`verification` 由模型维护，工具不改写。
+
+行为流程在 `csv prepare` 完成后、配置修改前用 `record-versions` 登记 `versions.oldTarget`、`versions.target` 和 `versions.compatible`。已核实的原最低兼容版本写入 `versions.oldCompatible`，`compatible` 写本次确认的版本值。前后变化字符串和历史 `{old, current, note}` 对象继续可读。实施后以 `configurationImplementation` 记录实际配置回读与实施状态，同样由 `record-versions` 登记。实际修改过配置或扫描外源码时同时传 `buildInputsChanged: true`；仅有计划目标时无需设置。报告顶部和工程总览共用版本字段，最低兼容显示前后版本或单值，缺少依据时显示未知并记录版本缺项；csv validate 的 `versionPending` 列出待补字段。`from`、`to` 和 `compileSdk` 按扫描区间和编译 SDK 的登记途径单独维护，不经 `record-versions` 写入。
 
 RNOH 工程的 `rnohReview`（U04a 补充核对结论）由 record-rnoh-review 写入和合并，不手工编辑。
+
+行为流程用 `third-party-lookup --record` 写入 `thirdPartyReview`，记录直接依赖的表内评估、未命中时的 target API 核对和待确认原因。HTML、结果 CSV 和交付校验读取这份登记。历史扫描的源码评估可按原记录展示。
 
 所有decisions记录真实答复和可定位对话来源，null为未取得，不能补造。repair.plan指向本次汇总方案；行为使用实际spec.md路径，declinedItems/declinedSharedItems只记录真实不实施决定，全部变更评估任务返回后由主agent合并冲突再写入。行为approvedItems通过record-approval保存id/groupId/完整rowIds/action/assessmentSha256及实际answer/source/spec依据；不得把调用计数当作选择集合。approvedItems只列确已批准条目及必要共享修改，空数组不表示批准全部。未批准项、验证未选/未要求、当前功能实际要求的缺口分别保存，不改写成范围外或已解决。必要功能字段和验证范围格式见当前主流程。
 
@@ -131,7 +138,7 @@ RNOH 工程的 `rnohReview`（U04a 补充核对结论）由 record-rnoh-review �
 
 行为HTML可选使用`rowResults.reportSummary`保存一两句逐行核心说明，`changeSummary.business`保存一次本组业务概括；详细reason、evidence和CSV处理说明保持完整。两字段只影响展示，主agent用[简述更新](assessment-results.md#仅更新html简述)补充，不为排版重评估、不清next或复核标记。真实处理变化后更新简述，决定过期/待复核时回退全文。
 
-使用内置 `csv prepare --task … --project … --mode …` 从原始扫描生成骨架和进度引用，废弃仍由模型编辑实际判断；行为用[固定接收](assessment-results.md)将评估者的独立草稿接收到分组。已有分组不覆盖。`rowResults` 是每个原始逻辑行的唯一判断来源，分类、处理状态、理由及证据不在其他JSON重复维护；行为保留的原始评估是只读输入依据，不是第二套可修改分类。分组changeSummary保存一次变更级旧新行为、target隔离和方案取舍；progress.configurationImplementation保存配置实施事实，verificationSources登记真实验证引用，不重复维护报告JSON。分组assessmentSource保存其record/sha256，评估字段更新与处理结果resolution分离。文件级 `outcome` 仅作历史摘要，不能把整个文件的修改扩散到未修改调用。
+使用内置 `csv prepare --task … --project … --mode …` 从原始扫描生成骨架和进度引用，废弃仍由模型编辑实际判断；行为用[固定接收](assessment-results.md)将评估者的独立草稿接收到分组。已有分组不覆盖。`rowResults` 是每个原始逻辑行的唯一判断来源，分类、处理状态、理由及证据不在其他JSON重复维护；行为保留的原始评估是只读输入依据，不是第二套可修改分类。分组changeSummary保存一次变更级旧新行为、target隔离和方案取舍；progress.configurationImplementation保存配置实施事实，verificationSources登记真实验证引用，其中的analysis保存模型登记的构建报错原因与解决方案（经 record-build-analysis 写入），不重复维护报告JSON。分组assessmentSource保存其record/sha256，评估字段更新与处理结果resolution分离。文件级 `outcome` 仅作历史摘要，不能把整个文件的修改扩散到未修改调用。
 
 ```json
 {

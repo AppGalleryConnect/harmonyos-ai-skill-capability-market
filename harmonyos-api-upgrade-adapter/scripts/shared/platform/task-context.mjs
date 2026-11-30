@@ -8,8 +8,11 @@ import {errorWithCode} from './errors.mjs';
 import {requireScanMode} from './scan-mode.mjs';
 import {readScanInput} from '../format/scan-input.mjs';
 import {batchArtifactPaths,createScanBatch,ensureBatchDirectory,assertBatchDirectory} from './artifact-layout.mjs';
+import {canonicalHarmonyVersion} from './version.mjs';
 
 const invalid=details=>errorWithCode('任务上下文无效或目录已变化','TASK_CONTEXT_INVALID',details);
+const targetCoverageErrors = new Set(['DEVECO_TARGET_NOT_COVERED', 'DEVECO_VERSION_UNRESOLVED',
+  'SCAN_TARGET_NOT_COVERED', 'SDK_TARGET_NOT_COVERED']);
 const json=file=>readFile(file,'utf8').then(JSON.parse);
 const writeJson=async(file,data)=>{
   const content=JSON.stringify(data,null,2)+'\n';await atomicWrite(file,content);
@@ -100,6 +103,71 @@ async function locked(taskFile,action) {
   finally {await rmdir(lock);}
 }
 
+function toolchainBlockIndex(blocks, { mode, physicalRoot }) {
+  return blocks.findIndex(block => block.mode === mode && samePath(block.physicalRoot, physicalRoot));
+}
+
+function assertTaskToolchainReady(task, mode) {
+  const blocks = (task.toolchainBlocks ?? []).filter(block => block.mode === mode);
+  if (blocks.length) throw errorWithCode(
+    '本次任务的工具链不满足目标要求。请使用同一任务、工程和目标重新检查环境，或停止任务。',
+    'TASK_TOOLCHAIN_BLOCKED', { blocks });
+}
+
+export async function readTaskForReport(taskFile, mode) {
+  const task = await readTask(taskFile);
+  assertTaskToolchainReady(task, mode);
+  return task;
+}
+
+function targetCompatibilityFailures({ devecoCompatibility, sdkCompatibility }) {
+  const failures = [];
+  if (devecoCompatibility.status === 'TOO_OLD' || devecoCompatibility.status === 'UNRESOLVED') {
+    const code = devecoCompatibility.status === 'TOO_OLD' ? 'DEVECO_TARGET_NOT_COVERED' : 'DEVECO_VERSION_UNRESOLVED';
+    failures.push({ code, message: devecoCompatibility.message });
+  }
+  if (sdkCompatibility.status === 'TOO_OLD')
+    failures.push({ code: 'SDK_TARGET_NOT_COVERED', message: sdkCompatibility.message });
+  return failures;
+}
+
+export async function inspectTaskToolchain(taskFile, { mode, projectPath, targetVersion }, inspect) {
+  const project = { mode: requireScanMode(mode), physicalRoot: await realpath(path.resolve(projectPath)) };
+  const target = canonicalHarmonyVersion(targetVersion);
+  const task = await readTask(taskFile);
+  if (toolchainBlockIndex(task.participants, project) < 0)
+    throw errorWithCode('环境检查的工程尚未登记到该任务功能', 'TASK_PROJECT_NOT_REGISTERED');
+  const result = await inspect();
+  const failures = targetCompatibilityFailures(result);
+  await locked(taskFile, async current => {
+    const blocks = current.toolchainBlocks ?? [];
+    const index = toolchainBlockIndex(blocks, project);
+    const previous = blocks[index];
+    if (previous?.target && previous.target !== target)
+      throw errorWithCode('请按原目标重新检查工具链', 'TASK_TOOLCHAIN_TARGET_MISMATCH',
+        { expected: previous.target, actual: target });
+    if (failures.length) {
+      const block = { ...project, target, failures };
+      if (index < 0) blocks.push(block);
+      else blocks[index] = block;
+    } else if (index >= 0) {
+      blocks.splice(index, 1);
+    } else {
+      return;
+    }
+    current.toolchainBlocks = blocks;
+    await writeJson(current.taskFile, current);
+  });
+  if (mode === 'upgrade' && result.status === 'COMPLETE') {
+    return { ...result, baselineBuildPrompt: {
+      instruction: '本任务尚未问过且用户未明确选择时，现在单独调用宿主提问工具。仅扫描评估也要询问。',
+      question: '是否执行前置构建，检查升级 DevEco Studio 后原工程能否编译？本次使用原源码和原 target，检查工具链升级的编译影响。API 升级影响另行扫描评估。大型工程构建可能较慢。',
+      options: ['直接扫描并评估（默认）', '同时验证原工程能否编译'],
+    } };
+  }
+  return result;
+}
+
 async function participant(task,options,declared=false) {
   const {mode}=options;requireScanMode(mode);
   const projectRoot=path.resolve(options.projectPath),physicalRoot=await physicalCandidate(projectRoot);
@@ -143,6 +211,7 @@ export async function beginTaskScan(taskFile,options) {
   if(!['initial','rescan'].includes(purpose) || purpose==='rescan' && options.mode!=='deprecated')
     throw errorWithCode('仅废弃流程支持 rescan','SCAN_PURPOSE_INVALID');
   return locked(taskFile,async task=>{
+    assertTaskToolchainReady(task, options.mode);
     if(options.outputRoot && !samePath(path.resolve(task.taskRoot,options.outputRoot),task.outputRoot))
       throw errorWithCode('输出根与任务上下文冲突','TASK_OUTPUT_CONFLICT');
     const item=await participant(task,options);
@@ -180,7 +249,7 @@ export async function beginTaskScan(taskFile,options) {
   });
 }
 
-export async function completeTaskScan(taskFile,batchId,{error=null,source=null,writeIndex=writeJson}={}) {
+export async function completeTaskScan(taskFile,batchId,{error=null,source=null,scanTarget=null,writeIndex=writeJson}={}) {
   return locked(taskFile,async task=>{
     const item=task.participants.find(item=>item.attempts.some(attempt=>attempt.batchId===batchId));
     const attempt=item?.attempts.find(attempt=>attempt.batchId===batchId);
@@ -195,7 +264,15 @@ export async function completeTaskScan(taskFile,batchId,{error=null,source=null,
       if(error) {
         attempt.status='FAILED';attempt.error={code:error.code ?? 'SCAN_FAILED',message:error.message};
         if(attempt.scanPurpose==='initial')item.status='SCAN_FAILED';
+        if (attempt.origin === 'SCANNER' && targetCoverageErrors.has(error.code)) {
+          const blocks = task.toolchainBlocks ??= [];
+          if (toolchainBlockIndex(blocks, item) < 0) blocks.push({
+            mode: item.mode, physicalRoot: item.physicalRoot,
+            target: scanTarget ? canonicalHarmonyVersion(scanTarget) : null, failures: [attempt.error],
+          });
+        }
       } else {
+        assertTaskToolchainReady(task, item.mode);
         await assertBatchDirectory(layout,path.dirname(layout.workRawCsv));
         const info=await lstat(layout.workRawCsv);
         if(!info.isFile() || info.isSymbolicLink())throw invalid({path:layout.workRawCsv});

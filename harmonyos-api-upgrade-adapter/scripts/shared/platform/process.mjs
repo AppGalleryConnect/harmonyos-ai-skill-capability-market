@@ -107,7 +107,7 @@ export function runProcess(command, args = [], options = {}) {
     const started = Date.now(), events = [];
     let settled = false, stopping = false, stdout = '', stderr = '', timedOut = false;
     let error = null, errorCode = null, termination = null, lastOutputAt = null;
-    let stdoutBytes = 0, stderrBytes = 0, timer, drainTimer, cleanupTimer;
+    let stdoutBytes = 0, stderrBytes = 0, timer, idleTimer, drainTimer, cleanupTimer;
     const event = type => { if (!settled) events.push({ type, at: new Date().toISOString() }); };
     const child = spawn(invocation.command, invocation.args, {
       cwd: options.cwd, env, shell: false, windowsHide: true,
@@ -116,7 +116,7 @@ export function runProcess(command, args = [], options = {}) {
     const finish = forced => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer); clearTimeout(drainTimer); clearTimeout(cleanupTimer);
+      clearTimeout(timer); clearTimeout(idleTimer); clearTimeout(drainTimer); clearTimeout(cleanupTimer);
       if (forced) { child.stdout?.destroy(); child.stderr?.destroy(); child.unref(); }
       resolve({ stdout, stderr, timedOut, exitCode: errorCode === 'SPAWN_FAILED' ? null : child.exitCode, signal: child.signalCode, error, errorCode,
         invocation, pid: child.pid ?? null, detached, events: [...events], stdoutBytes, stderrBytes,
@@ -125,7 +125,7 @@ export function runProcess(command, args = [], options = {}) {
     const stop = async (code, message) => {
       if (settled || stopping) return;
       stopping = true; errorCode ??= code; error ??= message;
-      clearTimeout(timer); clearTimeout(drainTimer);
+      clearTimeout(timer); clearTimeout(idleTimer); clearTimeout(drainTimer);
       cleanupTimer = setTimeout(() => {
         termination = { ...(termination ?? {}), warning: 'cleanup exceeded five seconds' }; finish(true);
       }, 5000);
@@ -133,6 +133,15 @@ export function runProcess(command, args = [], options = {}) {
       catch (failure) { termination = { attempted: true, error: failure.message }; }
       finish(true);
     };
+    const activity = () => {
+      if (!options.idleTimeoutMs || settled || stopping) return;
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        timedOut = true; event('idle-timeout');
+        void stop('PROCESS_IDLE_TIMEOUT', 'process made no observable progress before the idle deadline');
+      }, options.idleTimeoutMs);
+    };
+    activity();
     if (options.timeoutMs) timer = setTimeout(() => {
       timedOut = true; event('timeout');
       const exited = child.exitCode !== null || child.signalCode !== null;
@@ -151,6 +160,7 @@ export function runProcess(command, args = [], options = {}) {
     child.stdout?.setEncoding('utf8'); child.stderr?.setEncoding('utf8');
     const output = (chunk, stream) => {
       if (settled) return;
+      activity();
       lastOutputAt = new Date().toISOString();
       if (stream === 'stdout') { stdoutBytes += Buffer.byteLength(chunk); if (options.captureStdout !== false) stdout += chunk; }
       else { stderrBytes += Buffer.byteLength(chunk); if (options.captureStderr !== false) stderr += chunk; }

@@ -1,0 +1,464 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-11-30",
+  "registries": {
+    "ohpm": "https://ohpm.openharmony.cn/ohpm",
+    "npm": "https://registry.npmmirror.com"
+  },
+  "packages": {
+    "@abner/banner": {
+      "ohpm": "1.0.7"
+    },
+    "@abner/dialog": {
+      "ohpm": "1.2.8"
+    },
+    "@abner/log": {
+      "ohpm": "1.0.5"
+    },
+    "@candies/image_cropper": {
+      "ohpm": "1.1.1"
+    },
+    "@candies/image_editor": {
+      "ohpm": "1.0.0"
+    },
+    "@cangjie-tpc/formula_hybrid": {
+      "ohpm": "1.4.0"
+    },
+    "@cangjie-tpc/markdown_hybrid": {
+      "ohpm": "1.3.6"
+    },
+    "@cangjie/cjhybridview": {
+      "ohpm": "1.0.10"
+    },
+    "@charles/amrnbconverter": {
+      "ohpm": "1.0.1"
+    },
+    "@devzeng/xlog": {
+      "ohpm": "0.2.0"
+    },
+    "@hadss/debug-db": {
+      "ohpm": "1.0.0-rc.11"
+    },
+    "@hadss/dialoghub": {
+      "ohpm": "1.1.6"
+    },
+    "@hadss/hmrouter": {
+      "ohpm": "1.2.4"
+    },
+    "@hadss/hmrouter-transitions": {
+      "ohpm": "1.2.4"
+    },
+    "@hadss/nodepool": {
+      "ohpm": "1.0.1"
+    },
+    "@hzw/ohos-dsbridge": {
+      "ohpm": "1.8.1"
+    },
+    "@js-joda/core": {
+      "ohpm": "5.6.5",
+      "npm": "6.3.2"
+    },
+    "@liushengyi/smartdb": {
+      "ohpm": "4.0.1"
+    },
+    "@luvi/html2md": {
+      "ohpm": "1.0.3"
+    },
+    "@luvi/lv-markdown-in": {
+      "ohpm": "3.4.7"
+    },
+    "@lyb/loading-dialog": {
+      "ohpm": "2.1.7"
+    },
+    "@lyb/media-preview": {
+      "ohpm": "1.3.6"
+    },
+    "@lynx/lynx": {
+      "ohpm": "4.2.0"
+    },
+    "@lynx/lynx_base": {
+      "ohpm": "4.2.0"
+    },
+    "@lynx/lynx_devtool_service": {
+      "ohpm": "4.2.0"
+    },
+    "@lynx/lynx_http_service": {
+      "ohpm": "4.2.0"
+    },
+    "@lynx/lynx_log_service": {
+      "ohpm": "4.2.0"
+    },
+    "@lynx/servalsvg": {
+      "ohpm": "0.1.1"
+    },
+    "@lynx/xelement_svg": {
+      "ohpm": "4.2.0"
+    },
+    "@mcui/mccharts": {
+      "ohpm": "3.0.0"
+    },
+    "@mumu/crop": {
+      "ohpm": "1.0.3"
+    },
+    "@nutpi/mime-types": {
+      "ohpm": "1.0.3"
+    },
+    "@nzy/logger": {
+      "ohpm": "1.0.7"
+    },
+    "@ohasasugar/hp-richtext": {
+      "ohpm": "3.1.0"
+    },
+    "@ohmos/json-bigint": {
+      "ohpm": "1.0.0"
+    },
+    "@ohos-port/xlog": {
+      "ohpm": "1.2.0"
+    },
+    "@ohos-rs/crc32": {
+      "ohpm": "0.0.4"
+    },
+    "@ohos-rs/ping": {
+      "ohpm": "0.0.2"
+    },
+    "@ohos/aki": {
+      "ohpm": "1.3.3"
+    },
+    "@ohos/apng": {
+      "ohpm": "1.1.7"
+    },
+    "@ohos/axios": {
+      "ohpm": "2.2.15"
+    },
+    "@ohos/base64": {
+      "ohpm": "2.0.4"
+    },
+    "@ohos/commons-compress": {
+      "ohpm": "2.0.10"
+    },
+    "@ohos/crypto-js": {
+      "ohpm": "2.0.6"
+    },
+    "@ohos/danmakuflamemaster": {
+      "ohpm": "2.1.3"
+    },
+    "@ohos/dataorm": {
+      "ohpm": "2.3.10"
+    },
+    "@ohos/disklrucache": {
+      "ohpm": "2.0.4"
+    },
+    "@ohos/fileio-extra": {
+      "ohpm": "2.0.5"
+    },
+    "@ohos/gif-drawable": {
+      "ohpm": "2.1.3"
+    },
+    "@ohos/gpu_transform": {
+      "ohpm": "1.0.4"
+    },
+    "@ohos/hamock": {
+      "ohpm": "1.0.0"
+    },
+    "@ohos/high_light_guide": {
+      "ohpm": "1.0.7"
+    },
+    "@ohos/htmlparser2": {
+      "ohpm": "1.0.5"
+    },
+    "@ohos/httpclient": {
+      "ohpm": "2.0.6"
+    },
+    "@ohos/ijkplayer": {
+      "ohpm": "2.0.13"
+    },
+    "@ohos/imageknife": {
+      "ohpm": "3.2.10"
+    },
+    "@ohos/imageknifepro": {
+      "ohpm": "1.0.19"
+    },
+    "@ohos/jsonschema": {
+      "ohpm": "2.0.2"
+    },
+    "@ohos/jszip": {
+      "ohpm": "1.0.2"
+    },
+    "@ohos/juniversalchardet": {
+      "ohpm": "2.0.3"
+    },
+    "@ohos/liveeventbus": {
+      "ohpm": "2.1.5"
+    },
+    "@ohos/lottie": {
+      "ohpm": "2.0.38"
+    },
+    "@ohos/lottie-turbo": {
+      "ohpm": "1.0.21"
+    },
+    "@ohos/materialprogressbar": {
+      "ohpm": "2.1.3"
+    },
+    "@ohos/minizip": {
+      "ohpm": "1.0.6"
+    },
+    "@ohos/mmkv": {
+      "ohpm": "2.0.4"
+    },
+    "@ohos/mp4parser": {
+      "ohpm": "2.0.9"
+    },
+    "@ohos/mpchart": {
+      "ohpm": "3.0.31"
+    },
+    "@ohos/multinavigation": {
+      "ohpm": "1.0.4"
+    },
+    "@ohos/node-polyfill": {
+      "ohpm": "1.0.1"
+    },
+    "@ohos/photoview": {
+      "ohpm": "2.1.3"
+    },
+    "@ohos/pinyin4js": {
+      "ohpm": "2.0.4"
+    },
+    "@ohos/polka": {
+      "ohpm": "1.0.5"
+    },
+    "@ohos/protobufjs": {
+      "ohpm": "3.0.2"
+    },
+    "@ohos/pulltorefresh": {
+      "ohpm": "3.0.3"
+    },
+    "@ohos/sax": {
+      "ohpm": "1.0.3"
+    },
+    "@ohos/svg": {
+      "ohpm": "2.2.6"
+    },
+    "@ohos/textlayoutbuilder": {
+      "ohpm": "2.0.5"
+    },
+    "@ohos/vap": {
+      "ohpm": "1.1.12"
+    },
+    "@ohos/video-cache": {
+      "ohpm": "1.0.10"
+    },
+    "@ohos/videocompressor": {
+      "ohpm": "1.0.8"
+    },
+    "@ohos/xml_js": {
+      "ohpm": "1.0.3"
+    },
+    "@ohos/xmldom": {
+      "ohpm": "2.0.2"
+    },
+    "@ohos/zxing": {
+      "ohpm": "2.1.6"
+    },
+    "@pie/log4a": {
+      "ohpm": "1.6.1"
+    },
+    "@ppd/ffrt": {
+      "ohpm": "1.1.11"
+    },
+    "@pura/harmony-dialog": {
+      "ohpm": "1.1.8"
+    },
+    "@pura/harmony-utils": {
+      "ohpm": "1.4.2"
+    },
+    "@pura/picker_utils": {
+      "ohpm": "1.0.2"
+    },
+    "@pura/spinkit": {
+      "ohpm": "1.0.6"
+    },
+    "@rv/image-preview": {
+      "ohpm": "2.1.3"
+    },
+    "@shijing/taoyao": {
+      "ohpm": "1.1.1"
+    },
+    "@sj/ffmpeg": {
+      "ohpm": "2.0.2"
+    },
+    "@tb-open/svga": {
+      "ohpm": "1.4.6"
+    },
+    "@types/lodash": {
+      "ohpm": "4.14.182",
+      "npm": "4.17.28"
+    },
+    "@types/mime": {
+      "ohpm": "3.0.3",
+      "npm": "4.0.0"
+    },
+    "@types/pako": {
+      "ohpm": "2.0.0",
+      "npm": "3.0.0"
+    },
+    "@wolfx/lodash": {
+      "ohpm": "4.17.21-rc.3"
+    },
+    "@xinyansoft/oh-crop": {
+      "ohpm": "1.0.4"
+    },
+    "@yunkss/ef_axios": {
+      "ohpm": "1.0.6"
+    },
+    "@yunkss/ef_core": {
+      "ohpm": "1.0.3"
+    },
+    "@yunkss/ef_crypto": {
+      "ohpm": "1.0.2"
+    },
+    "@yunkss/ef_json": {
+      "ohpm": "1.0.3"
+    },
+    "@yunkss/ef_rcp": {
+      "ohpm": "1.0.12"
+    },
+    "@yunkss/ef_ui": {
+      "ohpm": "1.0.0"
+    },
+    "@yunkss/eftool": {
+      "ohpm": "2.0.3"
+    },
+    "@yyz116/jsbn": {
+      "ohpm": "1.0.2"
+    },
+    "@zhongrui/pull_to_refresh": {
+      "ohpm": "1.1.7"
+    },
+    "@zxing/text-encoding": {
+      "ohpm": "0.9.0",
+      "npm": "0.9.0"
+    },
+    "@zyl/qqcommonlibhar": {
+      "ohpm": "1.1.2"
+    },
+    "@zztsdk/sharesdk": {
+      "ohpm": "2.0.19"
+    },
+    "@zztsdk/zztcore": {
+      "ohpm": "2026.9.22"
+    },
+    "aki": {
+      "npm": "0.0.1"
+    },
+    "base64-js": {
+      "ohpm": "1.5.1",
+      "npm": "1.5.1"
+    },
+    "bignumber.js": {
+      "ohpm": "9.3.0",
+      "npm": "11.1.5"
+    },
+    "buffer": {
+      "ohpm": "6.0.3",
+      "npm": "6.0.3"
+    },
+    "cjcalendar": {
+      "ohpm": "2.3.5"
+    },
+    "class-transformer": {
+      "ohpm": "0.5.1",
+      "npm": "0.5.1"
+    },
+    "common": {
+      "ohpm": "1.0.0",
+      "npm": "0.2.5"
+    },
+    "dayjs": {
+      "ohpm": "1.11.13",
+      "npm": "1.11.23"
+    },
+    "dom-serializer": {
+      "ohpm": "3.0.0",
+      "npm": "3.1.1"
+    },
+    "domelementtype": {
+      "ohpm": "3.0.0",
+      "npm": "3.0.0"
+    },
+    "domhandler": {
+      "ohpm": "6.0.0",
+      "npm": "6.0.1"
+    },
+    "domutils": {
+      "ohpm": "4.0.2",
+      "npm": "4.0.2"
+    },
+    "entities": {
+      "ohpm": "8.0.0",
+      "npm": "9.0.0"
+    },
+    "eventemitter3": {
+      "ohpm": "5.0.1",
+      "npm": "5.0.4"
+    },
+    "fflate": {
+      "ohpm": "0.8.2",
+      "npm": "0.8.3"
+    },
+    "ieee754": {
+      "ohpm": "1.2.1",
+      "npm": "1.2.1"
+    },
+    "inversify": {
+      "ohpm": "7.6.1",
+      "npm": "8.3.0"
+    },
+    "js-sha256": {
+      "ohpm": "0.11.0",
+      "npm": "1.1.0"
+    },
+    "json-bigint": {
+      "ohpm": "1.0.0",
+      "npm": "1.0.0"
+    },
+    "lodash": {
+      "ohpm": "4.17.21",
+      "npm": "4.18.1"
+    },
+    "lunar": {
+      "ohpm": "1.0.0",
+      "npm": "2.1.0"
+    },
+    "mime": {
+      "ohpm": "4.0.7",
+      "npm": "4.1.2"
+    },
+    "opus": {
+      "npm": "0.0.0"
+    },
+    "pako": {
+      "ohpm": "2.1.0",
+      "npm": "3.0.3"
+    },
+    "pinyin-pro": {
+      "ohpm": "3.26.0",
+      "npm": "3.29.5"
+    },
+    "reflect-metadata": {
+      "ohpm": "0.2.1",
+      "npm": "0.2.2"
+    },
+    "rxjs": {
+      "ohpm": "7.8.2",
+      "npm": "7.8.2"
+    },
+    "snappyjs": {
+      "ohpm": "0.7.0",
+      "npm": "0.7.0"
+    },
+    "text-encoding": {
+      "ohpm": "0.7.0",
+      "npm": "0.7.0"
+    }
+  }
+}

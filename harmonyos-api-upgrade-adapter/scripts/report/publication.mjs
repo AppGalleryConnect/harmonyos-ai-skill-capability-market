@@ -12,6 +12,7 @@ export async function publishProgress(projects, output, hash, { updateProgress: 
       const unchanged = before.delivery?.report === output && before.delivery?.reportSha256 === hash;
       const value = { ...before, delivery: { ...before.delivery, report: output, reportSha256: hash,
         ...(project.generatedCsv ? {adaptedCsv:project.generatedCsv.output,adaptedCsvSha256:project.generatedCsv.sha256} : {}),
+        ...(project.generatedThirdPartyCsv ? {thirdPartyCsv:project.generatedThirdPartyCsv.output,thirdPartyCsvSha256:project.generatedThirdPartyCsv.sha256} : {}),
         reportPublishedAt: unchanged ? before.delivery.reportPublishedAt ?? time : time,
         reportStatus: todo ? 'DELIVERED_WITH_GAPS' : 'DELIVERED', reportInputs: project.reportInputs ?? null },
         next: todo ? '报告已交付，仍有待办；详见报告中的逐行判断、缺口与后续事项' : '报告已交付；本轮交付步骤已完成，验证范围及结论见报告' };

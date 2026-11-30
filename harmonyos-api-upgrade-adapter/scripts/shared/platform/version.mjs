@@ -59,6 +59,23 @@ export function parseVersion(input) {
   return version;
 }
 
+// Library module.json files carry either a plain OpenHarmony API level (12) or the composite
+// HarmonyOS encoding where the last 3 digits are the API level (50100018 = 5.1.0 API 18,
+// 50001013 = 5.0.1 API 13, 260000026 = 26.0.0 API 26); configuration records use "26.0.0(26) Release".
+// Plain numeric comparison would rank composite API 18 above API 26, and a 4-digit tail would
+// swallow the patch segment (50001013 % 10000 = 1013), so every third-party library coverage
+// comparison goes through this normalizer; unparsable input yields null.
+export function apiLevelOf(value) {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  if (!text) return null;
+  if (/^\d+$/.test(text)) {
+    const number = Number(text);
+    return number >= 100000 ? number % 1000 : number;
+  }
+  try { return parseHarmonyVersion(text).apiLevel; } catch { return null; }
+}
+
 export function assertUpgradeRange(from, to) {
   const start = parseVersion(from);
   const end = parseVersion(to);

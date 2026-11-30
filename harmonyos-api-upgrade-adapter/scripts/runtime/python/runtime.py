@@ -1,12 +1,27 @@
 """设备动作、功能断言与取证；不选择CSV范围，不做视觉判定。"""
 import hashlib
 import json
+import math
+import os
+import shutil
 import re
 import struct
 import time
 import zlib
 from pathlib import Path
 from case_data import execute_steps
+
+
+def configure_hdc(command):
+    """Hypium's 'hdc' argument is a connector type; select its executable through PATH."""
+    executable = shutil.which(command)
+    if not executable: raise RuntimeError('指定HDC不可执行: ' + command)
+    selected = Path(executable).resolve(strict=True)
+    os.environ['PATH'] = str(selected.parent) + os.pathsep + os.environ.get('PATH', '')
+    resolved = shutil.which('hdc')
+    if not resolved or not os.path.samefile(resolved, selected):
+        raise RuntimeError('Hypium的hdc解析结果与冻结命令不一致')
+    return str(selected)
 
 
 def digest(file):
@@ -82,6 +97,43 @@ def bounds(node):
     return tuple(map(int, nums)) if len(nums) == 4 else None
 
 
+class MissingTargetError(RuntimeError):
+    pass
+
+
+class AmbiguousTargetError(RuntimeError):
+    pass
+
+
+def visible_node(root, locator, scope=None):
+    viewport = bounds(root)
+    if not viewport: raise RuntimeError('布局树缺少窗口范围')
+    if not isinstance(locator, dict) or not locator or not set(locator) <= {'key', 'text', 'type', 'hint', 'contains'}:
+        raise ValueError('定位器仅支持key/text/type/hint/contains')
+
+    def find(base, selector):
+        found = []
+        def visit(n, visible=True):
+            attrs = n.get('attributes', {})
+            visible = visible and attrs.get('visible', True) not in (False, 'false', 0)
+            box = bounds(n)
+            in_view = box and box[2] > box[0] and box[3] > box[1] and min(box[2], viewport[2]) > max(box[0], viewport[0]) and min(box[3], viewport[3]) > max(box[1], viewport[1])
+            match = all(attrs.get(k) == v for k, v in selector.items() if k != 'contains')
+            if 'contains' in selector:
+                match = match and any(all(x.get('attributes', {}).get(k) == v for k, v in selector['contains'].items()) for x in nodes(n))
+            if visible and in_view and match: found.append(n)
+            for child in n.get('children', []): visit(child, visible)
+        visit(base)
+        if 'contains' in selector:
+            # 有源码依据的最小容器，不以同名控件数组的首个元素定位。
+            found = [n for n in found if not any(other is not n and any(x is other for x in nodes(n)) for other in found)]
+        if len(found) > 1: raise AmbiguousTargetError(f'定位目标必须唯一可见，实际{len(found)}: {selector}')
+        if not found: raise MissingTargetError(f'定位目标必须唯一可见，实际0: {selector}')
+        return found[0]
+    base = find(root, scope) if scope else root
+    return find(base, locator)
+
+
 class Operations:
     def __init__(self, driver, output, case, phase, run_id, attempt):
         self.driver, self.output, self.case, self.phase = driver, Path(output), case, phase
@@ -89,14 +141,22 @@ class Operations:
         self.output.mkdir(parents=True, exist_ok=True)
         self.observations, self.captures, self.actions = [], [], []
         self.data_state = None
+        self.branch = None
+        self.branches = []
+        self.route_index = 0
+        self.triggered_at = None
+        self.reset_at = None
 
     def record(self, action, **data):
         event = dict(action=action, time=time.time()); event.update(data)
         self.actions.append(event)
         with (self.output / 'actions.jsonl').open('a', encoding='utf-8') as stream:
             stream.write(json.dumps(event, ensure_ascii=False) + '\n')
+        # Progress contains no input values or layout content; the parent owns deadlines.
+        print(json.dumps({'runtimeProgress': action, 'branchId': self.branch['id'] if self.branch else None}), flush=True)
 
     def tree(self):
+        self.record('query-start')
         file = self.output / '_query.json'
         self.driver.UiTree.dump_to_file(str(file))
         root = json.loads(file.read_text(encoding='utf-8'))
@@ -105,31 +165,14 @@ class Operations:
 
     def require_visible(self, locator, scope=None, root=None):
         root = root if root is not None else self.tree()
-        viewport = bounds(root)
-        if not viewport: raise RuntimeError('布局树缺少窗口范围')
-        if not isinstance(locator, dict) or not locator or not set(locator) <= {'key', 'text', 'type', 'hint', 'contains'}:
-            raise ValueError('定位器仅支持key/text/type/hint/contains')
+        return visible_node(root, locator, scope)
 
-        def find(base, selector):
-            found = []
-            def visit(n, visible=True):
-                attrs = n.get('attributes', {})
-                visible = visible and attrs.get('visible', True) not in (False, 'false', 0)
-                box = bounds(n)
-                in_view = box and box[2] > box[0] and box[3] > box[1] and min(box[2], viewport[2]) > max(box[0], viewport[0]) and min(box[3], viewport[3]) > max(box[1], viewport[1])
-                match = all(attrs.get(k) == v for k, v in selector.items() if k != 'contains')
-                if 'contains' in selector:
-                    match = match and any(all(x.get('attributes', {}).get(k) == v for k, v in selector['contains'].items()) for x in nodes(n))
-                if visible and in_view and match: found.append(n)
-                for child in n.get('children', []): visit(child, visible)
-            visit(base)
-            if 'contains' in selector:
-                # 有源码依据的最小容器，不以同名控件数组的首个元素定位。
-                found = [n for n in found if not any(other is not n and any(x is other for x in nodes(n)) for other in found)]
-            if len(found) != 1: raise RuntimeError(f'定位目标必须唯一可见，实际{len(found)}: {selector}')
-            return found[0]
-        base = find(root, scope) if scope else root
-        return find(base, locator)
+    def require_text(self, locator, expected, scope=None):
+        node = self.require_visible(locator, scope)
+        attributes = node['attributes']
+        if 'text' not in attributes or attributes['text'] != expected:
+            raise RuntimeError(f'目标控件初始文本不符: {locator}')
+        self.record('target-text-verified', locator=locator)
 
     def wait_visible(self, locator, scope=None, timeout=8):
         if type(timeout) not in (int, float) or not 0 < timeout <= 30:
@@ -139,12 +182,41 @@ class Operations:
         remaining = timeout
         while remaining > 0:
             try: return self.require_visible(locator, scope)
+            except AmbiguousTargetError:
+                # 歧义只允许再观察一次；重复文案不能靠不断轮询或取第一项解决。
+                return self.require_visible(locator, scope)
             except RuntimeError as error:
                 failure = error
                 remaining = deadline - time.monotonic()
                 if remaining > 0: time.sleep(min(0.1, remaining))
                 remaining = deadline - time.monotonic()
         raise failure
+
+    def observe(self, locator, scope=None, timeout=8, present=True):
+        """Business absence is data; malformed trees, disconnection and ambiguity remain errors."""
+        if type(timeout) not in (int, float) or not math.isfinite(timeout) or not 0 < timeout <= 30 or type(present) is not bool:
+            raise ValueError('业务观测等待必须大于0且最多30秒，present必须为布尔值')
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                root = self.tree()
+                # Missing scope is an execution problem, not a negative business result.
+                if scope: self.require_visible(scope, root=root)
+                node = self.require_visible(locator, scope, root)
+                result = {'present': True, 'node': node}
+            except MissingTargetError:
+                if scope: self.require_visible(scope, root=root)
+                result = {'present': False}
+            remaining = deadline - time.monotonic()
+            if result['present'] == present or remaining <= 0:
+                self.record('business-observation', locator=locator, result=result)
+                return result
+            time.sleep(min(0.1, remaining))
+
+    def reset_done(self):
+        if not self.branch: raise RuntimeError('复位回执需要具名分支')
+        self.reset_at = time.time()
+        self.record('reset-done', branchId=self.branch['id'])
 
     def click(self, locator, scope=None):
         root = self.tree(); target = self.require_visible(locator, scope, root)
@@ -153,6 +225,62 @@ class Operations:
         position = ((box[0] + box[2]) / 2 / viewport[2], (box[1] + box[3]) / 2 / viewport[3])
         self.record('click', locator=locator, scope=scope, bounds=box, position=position)
         self.driver.click(position)
+
+    def click_at(self, locator, x, y, scope=None):
+        """Touch a measured target-relative point, including a narrow boundary band.
+
+        x/y are ratios of the actual node bounds. This is never a raw screen tap.
+        """
+        if any(type(v) not in (int, float) or not math.isfinite(v) or not -0.25 <= v <= 1.25 for v in (x, y)):
+            raise ValueError('边界触摸比例必须在-0.25到1.25之间')
+        root = self.tree(); target = self.require_visible(locator, scope, root)
+        box, viewport = bounds(target), bounds(root)
+        px, py = box[0] + (box[2] - box[0]) * x, box[1] + (box[3] - box[1]) * y
+        if not viewport[0] <= px < viewport[2] or not viewport[1] <= py < viewport[3]:
+            raise ValueError('边界触摸点越出当前视口')
+        position = (px / viewport[2], py / viewport[3])
+        self.record('click-at', locator=locator, scope=scope, bounds=box, relative=[x, y], position=position)
+        self.driver.click(position)
+
+    def swipe(self, container, direction, distance=0.6, scope=None):
+        """One bounded finger swipe inside an explicitly located container.
+
+        A changed tree is an observation, not a business assertion or proof of scroll.
+        """
+        if direction not in ('up', 'down', 'left', 'right'):
+            raise ValueError('滑动方向无效')
+        if type(distance) not in (int, float) or not math.isfinite(distance) or not 0 < distance <= 0.8:
+            raise ValueError('滑动距离比例必须大于0且不超过0.8')
+        root = self.tree(); box, viewport = bounds(self.require_visible(container, scope, root)), bounds(root)
+        left, top, right, bottom = max(box[0], viewport[0]), max(box[1], viewport[1]), min(box[2], viewport[2]), min(box[3], viewport[3])
+        vertical = direction in ('up', 'down')
+        span = bottom - top if vertical else right - left
+        screen_span = viewport[3] if vertical else viewport[2]
+        length = span * distance
+        sign = 1 if direction in ('up', 'left') else -1
+        x, y = (left + right) / 2, (top + bottom) / 2
+        if vertical: y += sign * length / 2
+        else: x += sign * length / 2
+        percent = length / screen_span * 100
+        before = digest(self.output / '_query.json')
+        self.driver.swipe(direction.upper(), distance=percent, start_point=(int(x), int(y)), swipe_time=0.4)
+        self.tree(); changed = digest(self.output / '_query.json') != before
+        self.record('swipe', container=container, direction=direction, distance=distance,
+                    bounds=[left, top, right, bottom], startPoint=[int(x), int(y)], changed=changed)
+        return {'changed': changed}
+
+    def scroll_to(self, locator, container, direction='up', max_swipes=5, scope=None):
+        if type(max_swipes) is not int or not 1 <= max_swipes <= 10:
+            raise ValueError('滚动次数必须为1到10')
+        for attempt in range(max_swipes + 1):
+            try:
+                return self.require_visible(locator, scope)
+            except AmbiguousTargetError:
+                raise
+            except RuntimeError:
+                if attempt == max_swipes: raise
+                if not self.swipe(container, direction, scope=scope)['changed']:
+                    raise RuntimeError('滚动后布局未变化且目标仍未确认，停止滚动')
 
     def repeat_click(self, locator, count=2, interval=0.05, scope=None):
         if not 2 <= count <= 5 or not 0 <= interval <= 1: raise ValueError('连续操作必须有界')
@@ -187,10 +315,37 @@ class Operations:
         return assertion['beforeExpected' if self.phase == 'before' else 'afterExpected']
 
     def data_ready(self, actual):
-        expected = self.case['preconditions']['state']
+        expected = self.branch['state'] if self.branch else self.case['preconditions']['state']
         if actual != expected: raise RuntimeError('前置数据复位未成立')
+        if self.branch and self.branch.get('statePolicy', {}).get('kind') == 'STATEFUL' and self.reset_at is None:
+            raise RuntimeError('缺少本分支复位完成回执')
         self.data_state = dict(actual=actual, expected=expected, verifiedAt=time.time())
         self.record('data-ready', **self.data_state)
+
+    def route_step(self, step_id):
+        if not self.branch or self.route_index >= len(self.branch['navigation']):
+            raise RuntimeError('无有效分支导航')
+        step = self.branch['navigation'][self.route_index]
+        if step['id'] != step_id or self.data_state is None:
+            raise RuntimeError('导航未按冻结顺序或未复位')
+        action = step['action']
+        locator = self.locator(step['phaseLocator']) if step.get('phaseLocator') else step.get('locator')
+        if action == 'tap': self.click(locator, step.get('scope'))
+        elif action == 'input': self.input(locator, step['text'], step.get('scope'))
+        elif action == 'swipe': self.swipe(step['container'], step['direction'], step.get('distance', 0.6), step.get('scope'))
+        elif action == 'back': self.back()
+        elif action == 'wait': self.wait(step.get('seconds', 0))
+        elif action != 'launch': raise RuntimeError('未知冻结导航动作')
+        anchor = self.wait_visible(self.locator(step['phaseAnchor']) if step.get('phaseAnchor') else step['expectAnchor'])
+        self.route_index += 1
+        self.record('route-ready', branchId=self.branch['id'], stepId=step_id, anchor=anchor)
+
+    def trigger_branch(self):
+        if not self.branch or self.route_index != len(self.branch['navigation']):
+            raise RuntimeError('导航未完成不能触发分支')
+        execute_steps(self.action(self.branch['phaseTrigger']) if self.branch.get('phaseTrigger') else self.branch['trigger'], self, {})
+        self.triggered_at = time.time()
+        self.record('branch-triggered', branchId=self.branch['id'])
 
     def locator(self, name):
         return self.case['phaseLocators'][name][self.phase]
@@ -203,13 +358,19 @@ class Operations:
         if any(x['assertionId'] == assertion_id for x in self.observations): raise ValueError('功能断言重复执行')
         result = dict(assertionId=assertion_id, expected=expected, actual=actual,
                       status='PASS' if actual == expected else 'FAIL', time=time.time())
+        if self.branch: result['branchId'] = self.branch['id']
         self.observations.append(result); self.record('assertion', **result)
-        if actual != expected: raise AssertionError(f'{assertion_id}: {actual!r} != {expected!r}')
+        if actual != expected and not self.branch: raise AssertionError(f'{assertion_id}: {actual!r} != {expected!r}')
 
     def capture(self, capture_id):
         if capture_id not in {p['id'] for p in self.case['capturePoints']} or any(c['captureId'] == capture_id for c in self.captures):
             raise ValueError('采集点未声明或重复: ' + capture_id)
-        folder = self.output / 'captures'; folder.mkdir(exist_ok=True)
+        capture = self.capture_state('captures', capture_id)
+        self.captures.append(capture); self.record('capture', **capture)
+        return capture
+
+    def capture_state(self, directory, capture_id):
+        folder = self.output / directory; folder.mkdir(exist_ok=True)
         shot, tree = folder / (capture_id + '.jpeg'), folder / (capture_id + '.json')
         if shot.exists() or tree.exists(): raise FileExistsError('采集文件已存在')
         self.driver.capture_screen(str(shot), in_pc=True)
@@ -222,25 +383,73 @@ class Operations:
         capture = dict(captureId=capture_id, phase=self.phase, caseId=self.case['id'], runId=self.run_id,
                        attempt=self.attempt, screenshot=shot.relative_to(self.output).as_posix(), layoutTree=tree.relative_to(self.output).as_posix(),
                        screenshotSha256=digest(shot), layoutSha256=digest(tree), time=time.time())
-        self.captures.append(capture); self.record('capture', **capture)
+        if self.branch: capture['branchId'] = self.branch['id']
         return capture
 
 
-def run_case(program, script_hash, ops, package):
+def run_case(program, script_hash, ops, package, branch_ids=None):
     started = time.time(); status, reason = 'EXECUTED', ''
+    if branch_ids is not None:
+        known = {branch['id'] for branch in ops.case.get('branches', [])}
+        if not isinstance(branch_ids, list) or not branch_ids or not set(branch_ids) <= known:
+            raise ValueError('分支准入清单无效')
     try:
+        ops.record('launch-start')
         ops.driver.wake_up_display()
-        ops.driver.stop_app(package['package']); ops.driver.start_app(package['package'], package['ability'])
-        ops.wait_visible(ops.case['preconditions']['startAnchor'])
+        if program['schemaVersion'] != 2:
+            ops.driver.stop_app(package['package']); ops.driver.start_app(package['package'], package['ability'])
+            ops.wait_visible(ops.case['preconditions']['startAnchor'])
         saved = {}
-        execute_steps(program['verify_preconditions'], ops, saved)
-        if ops.data_state is None: raise RuntimeError('缺少实际前置数据/复位观测')
-        ops.record('preconditions-verified')
-        for name in ('navigate', 'verify_target', 'scenarios'): execute_steps(program[name], ops, saved)
-        required = {a['id'] for a in ops.case['assertions'] if a['kind'] == 'functional'}
-        if required != {a['assertionId'] for a in ops.observations}: raise RuntimeError('未执行全部功能断言')
-        if {c['id'] for c in ops.case['capturePoints']} != {c['captureId'] for c in ops.captures}:
-            raise RuntimeError('未完成全部采集点')
+        if program['schemaVersion'] == 2:
+            for declaration, branch_program in zip(ops.case['branches'], program['branches']):
+                if branch_ids is not None and declaration['id'] not in branch_ids:
+                    ops.branches.append(dict(id=declaration['id'], status='NOT_RUN', reason='本轮未准入或未选中'))
+                    continue
+                ops.branch, ops.data_state, ops.route_index, ops.triggered_at = declaration, None, 0, None
+                ops.reset_at = None
+                branch_started = time.time()
+                branch_status, branch_reason = 'EXECUTED', ''
+                stage = 'launch'
+                try:
+                    ops.record('branch-start', branchId=declaration['id'])
+                    ops.driver.stop_app(package['package']); ops.driver.start_app(package['package'], package['ability'])
+                    stage = 'start-anchor'
+                    ops.wait_visible(ops.case['preconditions']['startAnchor'])
+                    saved = {}
+                    for stage in ('verify_preconditions', 'navigate', 'verify_target', 'scenarios'):
+                        execute_steps(branch_program[stage], ops, saved)
+                    required = {a['id'] for a in ops.case['assertions'] if a.get('branchId') == declaration['id'] and a['kind'] == 'functional'}
+                    if not required <= {a['assertionId'] for a in ops.observations}: raise RuntimeError('分支功能断言不完整')
+                    required_captures = {c['id'] for c in ops.case['capturePoints'] if c.get('branchId') == declaration['id']}
+                    if not required_captures <= {c['captureId'] for c in ops.captures}: raise RuntimeError('分支采证不完整')
+                except AssertionError as error:
+                    branch_reason = str(error)
+                except Exception as error:
+                    branch_status, branch_reason = 'BLOCKED', str(error)
+                failure = {}
+                if branch_status == 'BLOCKED':
+                    failure['failureStage'] = stage
+                    # The next branch restarts the app, so capture this screen before moving on.
+                    if stage != 'launch':
+                        try:
+                            ops.record('diagnostic-start', branchId=declaration['id'])
+                            failure['failureCapture'] = ops.capture_state('failure-evidence', declaration['id'])
+                        except Exception as error:
+                            ops.record('diagnostic-unavailable', branchId=declaration['id'], reason=str(error))
+                ops.branches.append(dict(id=declaration['id'], status=branch_status, reason=branch_reason,
+                                         dataState=ops.data_state, startedAt=branch_started, finishedAt=time.time(),
+                                         routeSteps=ops.route_index, triggeredAt=ops.triggered_at, resetAt=ops.reset_at, **failure))
+                ops.record('branch-end', **ops.branches[-1])
+            # A blocked branch does not discard executed siblings; the auditor evaluates each binding.
+        else:
+            execute_steps(program['verify_preconditions'], ops, saved)
+            if ops.data_state is None: raise RuntimeError('缺少实际前置数据/复位观测')
+            ops.record('preconditions-verified')
+            for name in ('navigate', 'verify_target', 'scenarios'): execute_steps(program[name], ops, saved)
+            required = {a['id'] for a in ops.case['assertions'] if a['kind'] == 'functional'}
+            if required != {a['assertionId'] for a in ops.observations}: raise RuntimeError('未执行全部功能断言')
+            if {c['id'] for c in ops.case['capturePoints']} != {c['captureId'] for c in ops.captures}:
+                raise RuntimeError('未完成全部采集点')
     except AssertionError as error:
         status, reason = 'EXECUTED', str(error)
         if not any(o['status'] == 'FAIL' for o in ops.observations): status = 'BLOCKED'
@@ -257,8 +466,13 @@ def run_case(program, script_hash, ops, package):
                 ops.record('diagnostic-unavailable', reason=str(error))
         try: ops.driver.close()
         except Exception as error: reason += '; close: ' + str(error)
+    return finish_case(ops, script_hash, started, status, reason)
+
+
+def finish_case(ops, script_hash, started, status, reason):
     result = dict(schemaVersion=1, runId=ops.run_id, phase=ops.phase, caseId=ops.case['id'], attempt=ops.attempt,
                   status=status, reason=reason, startedAt=started, finishedAt=time.time(),
                   scriptSha256=script_hash, dataState=ops.data_state, observations=ops.observations, captures=ops.captures)
+    if ops.case.get('branches'): result['branches'] = ops.branches
     write_json(ops.output / 'result.json', result)
     return result

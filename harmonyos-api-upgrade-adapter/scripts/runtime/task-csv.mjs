@@ -11,6 +11,8 @@ import { recordVerification } from '../csv/verification.mjs';
 import { writeReport } from './report.mjs';
 import { verifyRun } from './runs.mjs';
 import { assertSourceMatches } from './contracts.mjs';
+import { verifySmokeScope } from './smoke-scope.mjs';
+import { runtimeRowStatuses, acceptanceCounts } from '../shared/platform/runtime-verdict.mjs';
 
 export async function taskForOutput(output) {
   const physical=await physicalOutput(output);
@@ -36,7 +38,12 @@ export async function writeTaskRuntimeCsv({runDirectory,sourceId,taskFile,projec
   if (!source || source.sha256!==view.raw.sha256) throw new Error('runtime 来源与当前任务原扫描不一致');
   assertSourceMatches(source,view.raw);
   const selected=source.rows.filter(row=>row.selected).map(row=>row.rowId);
-  if (selected.some(id=>view.canonical.get(id)?.outcome==='NOT_IMPLEMENTED')) throw new Error('不实施行不安排修复验收');
+  const currentSmoke=view.progress.value.decisions?.runtime?.selections?.find(item=>item.sourceId===sourceId);
+  if (currentSmoke) {
+    if (!plan.spec.smoke) throw new Error('当前已授权新冒烟测试，旧计划不能替代；重新执行smoke-scope');
+    await verifySmokeScope(plan);
+  }
+  if (!plan.spec.smoke && selected.some(id=>view.canonical.get(id)?.outcome==='NOT_IMPLEMENTED')) throw new Error('不实施行不安排修复验收');
   if (legacyResults) {
     if (!Array.isArray(legacyResults) || legacyResults.length!==view.projectedRows.length) throw new Error('旧逐行输入与当前分组覆盖不一致');
     const byId=new Map(legacyResults.map(row=>[row.rowId,row]));
@@ -51,8 +58,16 @@ export async function writeTaskRuntimeCsv({runDirectory,sourceId,taskFile,projec
     }
   }
   const target=output ?? view.progress.value.delivery?.adaptedCsv ?? participant.outputLayout.adaptedCsv;
-  await writeReport(runDirectory,path.dirname(target));
-  await recordVerification({...options,value:{kind:'runtime',record:path.join(path.resolve(runDirectory),'audit.json'),sourceId,rowIds:selected,name:'设备运行'}});
+  const summary = await writeReport(runDirectory,path.dirname(target));
+  const rows = summary.rows.filter(row => row.sourceId === sourceId);
+  const acceptance = acceptanceCounts(runtimeRowStatuses(summary, sourceId, selected));
+  const details = `原始${source.rows.length}行，选中${selected.length}行；完整实测${rows.filter(r => r.coverage === 'COMPLETE').length}行，`
+    + `修改后功能通过${rows.filter(r => r.after.functional === 'PASS').length}行，功能失败${rows.filter(r => r.after.functional === 'FAIL').length}行；`
+    + (summary.mode === 'COMPARE' ? `有效对比${rows.filter(r => r.compared).length}行；${summary.comparisonBasis?.reason ?? ''}` : '仅修改后验证；')
+    + `行级验收通过${acceptance.passed}行、失败${acceptance.failed}行、未验证${acceptance.unverified}行；`
+    + `测试报告：${path.join(path.resolve(runDirectory), 'test-report.html')}`;
+  await recordVerification({...options,value:{kind:'runtime',record:path.join(path.resolve(runDirectory),'audit.json'),sourceId,rowIds:selected,name:'设备运行',details,
+    ...(plan.spec.smoke?{purpose:'SMOKE'}:{})}});
   const current=await readTaskView(participant,'upgrade',{strict:true});
-  return writeProjectCsv(current,{output:target});
+  return { ...await writeProjectCsv(current,{output:target}), acceptance };
 }

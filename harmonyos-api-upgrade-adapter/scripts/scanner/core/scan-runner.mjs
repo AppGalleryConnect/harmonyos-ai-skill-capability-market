@@ -21,6 +21,7 @@ import { errorWithCode } from '../../shared/platform/errors.mjs';
 import cppCompat from '../bin/deveco-cpp-compat.cjs';
 import { listZipEntries } from '../../shared/format/zip.mjs';
 import { scanRnohImpacts, verifyRnohInputs } from '../rnoh/rnoh.mjs';
+import { detectThirdPartyLibs, verifyThirdPartyInputs } from '../third-party/libs.mjs';
 
 const TYPE_RANK = new Map([
   ['API Behavior Change', 0],
@@ -406,6 +407,8 @@ export async function cleanupScanDirectory(directory, remove = rm) {
 
 export async function runDevEcoScan({ toolchain, project, range, rules, outputDirectory, batchId, outputLayout=null, deprecations = null,
   buildLogImport = null, devecoVersionNames = {}, runtime = null, mode, officialComparison = null, projectApplicability = null,
+  devecoRuleScope = null,
+  collectThirdPartyLibs = true,
   verifyInputs = async () => {}, verifyNativeInputs = async () => {}, nativeBuilds = [], cppModuleTimeoutSeconds, cppPassTimeoutMs = 240_000, removeTemporary = rm }) {
   requireScanMode(mode);
   const layout = outputLayout ?? batchArtifactPaths(outputDirectory, batchId, mode);
@@ -646,6 +649,7 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
     const rnoh = mode === 'upgrade' && officialComparison
       ? await scanRnohImpacts({ project, officialEntries: officialComparison.entries ?? [] }) : null;
     if (rnoh) findings.push(...rnoh.findings);
+    const thirdParty = collectThirdPartyLibs ? await detectThirdPartyLibs(project, { directOnly: mode === 'upgrade' }) : null;
     if (unresolved.length) {
       const error = new Error(`DevEco results contain ${unresolved.length} unresolved rule identifiers`);
       error.code = 'UNRESOLVED_SCAN_RESULTS';
@@ -669,6 +673,7 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
     const scanJson = layout.scanJson;
     const codeSize = await verifyInputs(rnoh);
     await verifyRnohInputs(rnoh);
+    await verifyThirdPartyInputs(thirdParty);
     for (const item of classpath ?? []) {
       if (await sha256File(item.file) !== item.sha256)
         throw errorWithCode(`DevEco C++ engine input changed before report publication: ${item.file}`, 'SOURCE_CHANGED_DURING_SCAN');
@@ -691,7 +696,9 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
       sourceScope: project.sourceScope ?? null,
       ...(mode === 'upgrade' && officialComparison ? {officialComparison} : {}),
       ...(mode === 'upgrade' && projectApplicability ? {projectApplicability} : {}),
+      ...(mode === 'upgrade' && devecoRuleScope ? {devecoRuleScope} : {}),
       ...(rnoh ? { rnoh: rnoh.summary } : {}),
+      ...(thirdParty ? { thirdPartyLibs: thirdParty.summary } : {}),
       scanCoverage,
       scannedFiles: project.sourceFiles.map(file => path.relative(project.root, file).split(path.sep).join('/')),
       ...(codeSize ? { codeSize } : {}),
@@ -744,8 +751,10 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
         cppStatus,
         nativePasses,
         languages: { arkts: projectRules.hasArkTs, cpp: projectRules.hasCpp },
-        warnings: [...warnings, ...(rnoh?.summary.gaps ?? []).map(gap => `RNOH：${gap}`)],
+        warnings: [...warnings, ...(rnoh?.summary.gaps ?? []).map(gap => `RNOH：${gap}`),
+          ...(thirdParty?.summary.gaps ?? []).map(gap => `三方库：${gap}`)],
         ...(rnoh ? { rnoh: { status: rnoh.summary.status, findingCount: rnoh.findings.length } } : {}),
+        ...(thirdParty ? { thirdPartyLibs: { status: thirdParty.summary.status, libCount: thirdParty.summary.libCount } } : {}),
         backend: toolchain.apiChangeBackend ?? 'integrated',
         stdout: scannerStdout.slice(-12000),
         stderr: scannerStderr.slice(-12000),

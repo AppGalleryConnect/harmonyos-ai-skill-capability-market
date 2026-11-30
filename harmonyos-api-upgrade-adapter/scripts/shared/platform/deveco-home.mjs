@@ -1,27 +1,44 @@
 import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { exists } from '../io/fs-utils.mjs';
+import { samePath } from './paths.mjs';
+
+function productInfoFile(root) {
+  return firstExisting([path.join(root, 'product-info.json'), path.join(root, 'Resources', 'product-info.json'),
+    path.join(root, 'bin', 'product-info.json')]);
+}
+
+async function homeFromSdk(sdkRoot) {
+  const physicalParent = path.dirname(await realpath(sdkRoot));
+  const inputParent = await realpath(path.dirname(path.resolve(sdkRoot)));
+  // An IDE may mount another installation's SDK at its own sdk directory.
+  if (!samePath(physicalParent, inputParent) && path.basename(sdkRoot).toLowerCase() === 'sdk'
+    && await productInfoFile(inputParent)) return inputParent;
+  return physicalParent;
+}
 
 export async function resolveDevEcoHome(sdkRoot, supplied = null, env = process.env) {
-  let root = path.resolve(supplied || env.DEVECO_HOME || path.dirname(sdkRoot));
-  if (/\.app$/i.test(path.basename(root)) && await exists(path.join(root, 'Contents')))
-    root = path.join(root, 'Contents');
-  try { return await realpath(root); }
-  catch (error) { if (error.code === 'ENOENT') return root; throw error; }
+  const input = path.resolve(supplied || env.DEVECO_HOME || await homeFromSdk(sdkRoot));
+  let root;
+  try { root = await realpath(input); }
+  catch (error) { if (error.code === 'ENOENT') return input; throw error; }
+  if (/\.app$/i.test(root) || /\.app$/i.test(input)) {
+    const contents = path.join(root, 'Contents');
+    if (await exists(contents)) return realpath(contents);
+  }
+  return root;
 }
 
 export async function readProductInfo(root, platform = process.platform) {
-  for (const file of [path.join(root, 'product-info.json'), path.join(root, 'Resources', 'product-info.json'), path.join(root, 'bin', 'product-info.json')]) {
-    if (!await exists(file)) continue;
-    try {
-      const data = JSON.parse(await readFile(file, 'utf8'));
-      const os = platform === 'win32' ? 'Windows' : platform === 'darwin' ? 'macOS' : 'Linux';
-      const launch = Array.isArray(data.launch) ? data.launch.find(item => item.os === os) ?? data.launch[0] : null;
-      return { file, name: data.name ?? null, version: data.version ?? null, buildNumber: data.buildNumber ?? null,
-        java: launch?.javaExecutablePath ? path.resolve(path.dirname(file), launch.javaExecutablePath) : null };
-    } catch { return { file, name: null, version: null, buildNumber: null, java: null }; }
-  }
-  return null;
+  const file = await productInfoFile(root);
+  if (!file) return null;
+  try {
+    const data = JSON.parse(await readFile(file, 'utf8'));
+    const os = platform === 'win32' ? 'Windows' : platform === 'darwin' ? 'macOS' : 'Linux';
+    const launch = Array.isArray(data.launch) ? data.launch.find(item => item.os === os) ?? data.launch[0] : null;
+    return { file, name: data.name ?? null, version: data.version ?? null, buildNumber: data.buildNumber ?? null,
+      java: launch?.javaExecutablePath ? path.resolve(path.dirname(file), launch.javaExecutablePath) : null };
+  } catch { return { file, name: null, version: null, buildNumber: null, java: null }; }
 }
 
 export function executableNames(base, platform) {

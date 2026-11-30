@@ -3,41 +3,139 @@ import argparse
 import importlib.metadata
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 # Isolated mode ignores the run directory and PYTHONPATH. Load our installed siblings.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from case_data import load_case
-from runtime import Operations, run_case, validate_image
+from runtime import Operations, run_case, validate_image, configure_hdc, visible_node
 
 for stream in (sys.stdout, sys.stderr):
     if hasattr(stream, 'reconfigure'): stream.reconfigure(encoding='utf-8')
 parser = argparse.ArgumentParser()
-parser.add_argument('command', choices=['check', 'run', 'image', 'environment'])
+parser.add_argument('command', choices=['check', 'run', 'image', 'environment', 'probe', 'observe-before', 'target-layouts'])
 parser.add_argument('file', nargs='?')
 parser.add_argument('sha256', nargs='?')
 parser.add_argument('plan', nargs='?')
 parser.add_argument('case_id', nargs='?')
+parser.add_argument('--cases-file')
+parser.add_argument('--hdc', default='hdc')
 args = parser.parse_args()
 if args.command == 'check':
     plan = json.loads(Path(args.plan).read_text(encoding='utf-8'))
     case = next(case for case in plan['cases']['cases'] if case['id'] == args.case_id)
     load_case(args.file, case, args.sha256)
+elif args.command == 'target-layouts':
+    # Match the trigger against the layout captured immediately before that action.
+    index = Path(args.file)
+    entries = json.loads(index.read_text(encoding='utf-8'))
+    cases = json.loads(Path(args.cases_file).read_text(encoding='utf-8'))['cases']
+    if not isinstance(entries, list) or not entries:
+        raise ValueError('target-layouts 需要非空的采集点列表')
+    scope_positions = {'click': 1, 'click_at': 3, 'input': 2, 'repeat_click': 3, 'swipe': 3}
+    for entry in entries:
+        case_id, branch_id, phase = entry['caseId'], entry['branchId'], entry['phase']
+        try:
+            if phase not in ('before', 'after'):
+                raise ValueError('阶段需要 before 或 after')
+            case = next(c for c in cases if c['id'] == case_id)
+            branch = next(b for b in case['branches'] if b['id'] == branch_id)
+            if 'routeStep' in entry:
+                if 'actionIndex' in entry or entry.get('check') not in ('anchor', 'target'):
+                    raise ValueError('导航布局须选择 check=anchor 或 target')
+                step = next(s for s in branch['navigation'] if s['id'] == entry['routeStep'])
+                scope = None
+                if entry['check'] == 'anchor':
+                    selector = case['phaseLocators'][step['phaseAnchor']][phase] if step.get('phaseAnchor') else step['expectAnchor']
+                elif step['action'] == 'swipe':
+                    selector, scope = step['container'], step.get('scope')
+                elif step['action'] in ('tap', 'input'):
+                    selector = case['phaseLocators'][step['phaseLocator']][phase] if step.get('phaseLocator') else step['locator']
+                    scope = step.get('scope')
+                else:
+                    raise ValueError('该导航动作没有操作目标，请核对完成锚点')
+            else:
+                if 'check' in entry:
+                    raise ValueError('导航布局缺少 routeStep')
+                actions = case['phaseActions'][branch['phaseTrigger']][phase] if branch.get('phaseTrigger') else branch['trigger']
+                pos = entry.get('actionIndex', 0)
+                if type(pos) is not int or not 0 <= pos < len(actions):
+                    raise ValueError('actionIndex 超出冻结动作范围')
+                action = actions[pos]
+                scope_index = scope_positions[action['op']]
+                operands = action['args']
+                selector = operands[0]
+                scope = operands[scope_index] if len(operands) > scope_index else None
+            root = json.loads((index.parent / entry['layout']).read_text(encoding='utf-8'))
+            visible_node(root, selector, scope)
+        except (KeyError, IndexError, StopIteration, RuntimeError, ValueError, OSError) as error:
+            where = entry.get('routeStep', 'trigger')
+            raise ValueError(f'{case_id}/{branch_id}/{phase}/{where} 定位检查失败: {error}') from error
+    print(json.dumps({'checked': len(entries)}))
 elif args.command == 'image':
     validate_image(args.file)
-elif args.command == 'environment':
+elif args.command in ('environment', 'probe'):
+    # xdevice device discovery logs would corrupt the JSON response on stdout.
+    sys.log_mode = 'no_console'
+    selected_hdc = configure_hdc(args.hdc) if args.command == 'probe' else None
     from hypium import UiDriver
+    from hypium.uidriver.device_connector import connect_device
     import PIL
-    assert importlib.metadata.version('hypium') == '6.1.0.210', '需要hypium==6.1.0.210'
-    print(json.dumps({'python': sys.version, 'hypium': importlib.metadata.version('hypium'), 'pillow': PIL.__version__}))
+    if importlib.metadata.version('hypium') != '6.1.0.210': raise RuntimeError('需要hypium==6.1.0.210')
+    if sys.version_info < (3, 12): raise RuntimeError('需要Python 3.12或更高版本')
+    environment = {'python': sys.version, 'hypium': importlib.metadata.version('hypium'), 'pillow': PIL.__version__,
+                   'connection': 'connect_device(hdc, device_sn) + UiDriver(device)'}
+    if args.command == 'probe':
+        device = connect_device('hdc', device_sn=args.file)
+        if device is None: raise RuntimeError('指定设备连接失败')
+        driver = UiDriver(device)
+        try:
+            for method in ('click', 'input_text', 'swipe', 'capture_screen', 'start_app', 'stop_app', 'wake_up_display', 'close'):
+                if not callable(getattr(driver, method, None)): raise RuntimeError('Driver缺少接口: ' + method)
+            with tempfile.TemporaryDirectory(prefix='api-runtime-probe-') as folder:
+                tree, shot = Path(folder) / 'tree.json', Path(folder) / 'screen.jpeg'
+                driver.UiTree.dump_to_file(str(tree))
+                if not isinstance(json.loads(tree.read_text(encoding='utf-8')), dict): raise RuntimeError('布局树不是对象')
+                driver.capture_screen(str(shot), in_pc=True)
+                environment['captureFormat'] = validate_image(shot)
+            environment['serial'] = args.file
+            environment['hdc'] = selected_hdc
+        finally:
+            driver.close()
+    print(json.dumps(environment))
+elif args.command == 'observe-before':
+    request = json.loads(Path(args.file).read_text(encoding='utf-8'))
+    configure_hdc(request['hdc'])
+    sys.log_mode = 'no_console'
+    from hypium import UiDriver
+    from hypium.uidriver.device_connector import connect_device
+    device = connect_device('hdc', device_sn=request['device']['serial'])
+    if device is None: raise RuntimeError('指定设备连接失败')
+    driver = UiDriver(device)
+    output = Path(request['output'])
+    try:
+        driver.wake_up_display()
+        driver.stop_app(request['package']['package'])
+        driver.start_app(request['package']['package'], request['package']['ability'])
+        driver.UiTree.dump_to_file(str(output / 'layout.json'))
+        driver.capture_screen(str(output / 'screen.jpeg'), in_pc=True)
+        validate_image(output / 'screen.jpeg')
+    finally:
+        driver.close()
 else:
+    print(json.dumps({'runtimeProgress': 'worker-start'}), flush=True)
     request = json.loads(Path(args.file).read_text(encoding='utf-8'))
     script_hash = request['scriptSha256']
     program = load_case(request['script'], request['case'], script_hash)
+    selected_hdc = configure_hdc(request['hdc'])
     from hypium import UiDriver
     if importlib.metadata.version('hypium') != '6.1.0.210': raise RuntimeError('Hypium版本不匹配')
-    driver = UiDriver.connect(device_sn=request['device']['serial'])
+    from hypium.uidriver.device_connector import connect_device
+    device = connect_device('hdc', device_sn=request['device']['serial'])
+    if device is None: raise RuntimeError('指定设备连接失败')
+    driver = UiDriver(device)
     ops = Operations(driver, request['output'], request['case'], request['phase'], request['runId'], request['attempt'])
-    result = run_case(program, script_hash, ops, request['package'])
+    result = run_case(program, script_hash, ops, request['package'], request.get('branchIds'))
     print(json.dumps({'status': result['status'], 'reason': result['reason']}, ensure_ascii=False))
     sys.exit(0 if result['status'] == 'EXECUTED' else 2)

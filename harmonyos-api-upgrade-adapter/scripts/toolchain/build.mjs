@@ -1,13 +1,17 @@
-import { mkdir, mkdtemp, realpath } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, readFile } from 'node:fs/promises';
 import { openSync, closeSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { runProcess, prependPath, processDiagnostics } from '../shared/platform/process.mjs';
-import { atomicWrite } from '../shared/io/fs-utils.mjs';
-import { inspectRnBundle } from './rn-bundle.mjs';
+import { atomicWrite, sha256 } from '../shared/io/fs-utils.mjs';
+import { bundleState, inspectRnBundle, prepareRnBundle, snapshotRnBundles, verifyPackagedRnBundles } from './rn-bundle.mjs';
+import { captureInputBasis, verifyInputBasis } from '../shared/platform/input-basis.mjs';
 
 const passed = result => result.exitCode === 0 && !result.error && !result.timedOut && !result.signal;
+// 依赖下载失败自动重试一次（共两次尝试）；仍失败即停止构建等待用户决定（继续尝试/跳过下载/停止任务），
+// 不自动反复重试——内源仓等连不上的依赖重试无意义。日志写入失败（取证故障）不重试直接停止。
+const INSTALL_ATTEMPTS = 2;
 
-export async function runBuild({ project, environment, evidenceDirectory, args }, { run = runProcess, write = writeSync } = {}) {
+export async function runBuild({ project, environment, evidenceDirectory, args, inputFiles, artifactFiles, rnBundle, skipInstall = false }, { run = runProcess, write = writeSync } = {}) {
   if (!Array.isArray(args) || !args.length || args.some(a => typeof a !== 'string' || /[\0\r\n]/.test(a)))
     throw new Error('必须通过 -- 后的独立参数提供真实 Hvigor 构建命令');
   const info = environment.result ?? environment;
@@ -15,9 +19,11 @@ export async function runBuild({ project, environment, evidenceDirectory, args }
     throw new Error(`环境文件缺少 ${name} 绝对路径`);
   const cwd = await realpath(path.resolve(project));
   const source = info.processEnvironment ?? {};
-  const settings = { JAVA_HOME: source.JAVA_HOME ?? null, DEVECO_SDK_HOME: source.DEVECO_SDK_HOME ?? null, prependPath: source.prependPath ?? [] };
+  const settings = { JAVA_HOME: source.JAVA_HOME ?? null, DEVECO_HOME: source.DEVECO_HOME ?? info.contentsRoot ?? null,
+    DEVECO_SDK_HOME: source.DEVECO_SDK_HOME ?? null, prependPath: source.prependPath ?? [] };
   if (!Array.isArray(settings.prependPath) || settings.prependPath.some(item => typeof item !== 'string')) throw new Error('环境 PATH 前缀必须为路径数组');
   const env = prependPath({ ...process.env, ...(settings.JAVA_HOME ? { JAVA_HOME: settings.JAVA_HOME } : {}),
+    ...(settings.DEVECO_HOME ? { DEVECO_HOME: settings.DEVECO_HOME } : {}),
     ...(settings.DEVECO_SDK_HOME ? { DEVECO_SDK_HOME: settings.DEVECO_SDK_HOME } : {}) }, settings.prependPath ?? []);
   await mkdir(path.resolve(evidenceDirectory), { recursive: true });
   const directory = await mkdtemp(path.join(path.resolve(evidenceDirectory), 'build-'));
@@ -28,10 +34,15 @@ export async function runBuild({ project, environment, evidenceDirectory, args }
     processEnvironment: settings, install: null, build: null };
   const save = () => atomicWrite(receiptPath, JSON.stringify(receipt, null, 2) + '\n');
   await save();
-  async function execute(stage, command, argv, timeoutMs) {
+  let bundle, produced, priorHaps;
+  try {
+    if (inputFiles !== undefined) receipt.inputBasis = await captureInputBasis(inputFiles, path.join(directory, 'inputs'));
+    if (rnBundle !== undefined) bundle = await prepareRnBundle(rnBundle, cwd, artifactFiles, receipt.inputBasis);
+  } catch (error) { receipt.status = 'INPUT_INVALID'; receipt.error = error.message; await save(); return receipt; }
+  async function execute(stage, command, argv, timeoutMs, { processCwd = cwd, logPrefix = stage } = {}) {
     const startedAt = new Date().toISOString();
-    const record = { status: 'RUNNING', command, args: argv, cwd, startedAt,
-      stdout: `${stage}.stdout.log`, stderr: `${stage}.stderr.log` };
+    const record = { status: 'RUNNING', command, args: argv, cwd: processCwd, startedAt,
+      stdout: `${logPrefix}.stdout.log`, stderr: `${logPrefix}.stderr.log` };
     receipt[stage] = record; await save();
     const descriptors = {}, bytes = { stdout: 0, stderr: 0 };
     let result, logError = null;
@@ -48,7 +59,7 @@ export async function runBuild({ project, environment, evidenceDirectory, args }
     };
     try {
       for (const stream of ['stdout', 'stderr']) descriptors[stream] = openSync(path.join(directory, record[stream]), 'wx');
-      result = await run(command, argv, { cwd, env, timeoutMs, detached: process.platform !== 'win32', terminationGraceMs: 500,
+      result = await run(command, argv, { cwd: processCwd, env, timeoutMs, detached: process.platform !== 'win32', terminationGraceMs: 500,
         captureStdout: false, captureStderr: false, onOutput: output });
       // Injected/older runners may only return completed output; never duplicate streamed bytes.
       for (const stream of ['stdout', 'stderr']) if (!bytes[stream] && result[stream]) output(result[stream], stream);
@@ -59,16 +70,68 @@ export async function runBuild({ project, environment, evidenceDirectory, args }
     if (logError) result = { ...result, error: logError.message, errorCode: 'OUTPUT_WRITE_FAILED' };
     Object.assign(record, { status: passed(result) ? 'SUCCEEDED' : 'FAILED', completedAt: new Date().toISOString(),
       exitCode: result.exitCode ?? null, signal: result.signal ?? null, timedOut: result.timedOut ?? false,
-      error: result.error ?? null, process: { ...processDiagnostics(result), stdoutBytes: bytes.stdout, stderrBytes: bytes.stderr } });
+      error: result.error ?? null, errorCode: result.errorCode ?? null,
+      process: { ...processDiagnostics(result), stdoutBytes: bytes.stdout, stderrBytes: bytes.stderr } });
     await save();
-    return passed(record);
+    return record;
   }
-  if (!await execute('install', info.tools.ohpm.path, ['install'], 10 * 60_000)) receipt.status = 'INSTALL_FAILED';
-  else receipt.status = await execute('build', info.tools.hvigorw.path, args, 30 * 60_000) ? 'BUILD_SUCCEEDED' : 'BUILD_FAILED';
-  // RNOH only: Hvigor packages the existing bundle and never compiles business JS, so record which bundle went in.
+  if (skipInstall) {
+    receipt.install = { status: 'SKIPPED', reason: '用户选择跳过依赖下载，直接使用现有依赖编译' };
+    receipt.installSkipped = true;
+    receipt.installFailed = false;
+  } else {
+    const attempts = [];
+    let succeeded = null;
+    for (let attempt = 1; attempt <= INSTALL_ATTEMPTS; attempt++) {
+      const record = await execute('install', info.tools.ohpm.path, ['install'], 10 * 60_000, { logPrefix: `install-${attempt}` });
+      attempts.push(record);
+      if (record.status === 'SUCCEEDED') { succeeded = record; break; }
+      if (record.errorCode === 'OUTPUT_WRITE_FAILED') break;
+    }
+    receipt.install = { ...(succeeded ?? { ...attempts[attempts.length - 1], status: 'FAILED' }), attempts };
+    receipt.installFailed = !succeeded;
+    // 依赖下载重试后仍失败：停止构建，等待用户决定（继续尝试/跳过下载/停止任务），不自动继续。
+    if (!succeeded) receipt.status = 'INSTALL_FAILED';
+  }
+  if (receipt.status === 'RUNNING' && bundle) {
+    try {
+      const prior = await snapshotRnBundles(cwd, bundle.outputs, true);
+      const stage = await execute('bundle', bundle.command, bundle.args, 30 * 60_000, { processCwd: bundle.cwd });
+      if (stage.status !== 'SUCCEEDED') throw new Error('RN 打包命令未成功');
+      produced = await snapshotRnBundles(cwd, bundle.outputs);
+      const unchanged = bundle.outputs.filter((_, index) => JSON.stringify(produced[index]) === JSON.stringify(prior[index]));
+      if (unchanged.length) throw new Error(`RN 打包命令未生成声明的输出：${unchanged.map(item => item.file).join('、')}`);
+      await verifyInputBasis(receipt.inputBasis);
+      priorHaps = new Map();
+      for (const { hap } of bundle.outputs) if (!priorHaps.has(hap)) priorHaps.set(hap, await bundleState(hap, true));
+    } catch (error) { receipt.status = 'BUNDLE_FAILED'; receipt.error = error.message; }
+  }
+  if (receipt.status === 'RUNNING') {
+    const stage = await execute('build', info.tools.hvigorw.path, args, 30 * 60_000);
+    receipt.status = stage.status === 'SUCCEEDED' ? 'BUILD_SUCCEEDED' : 'BUILD_FAILED';
+  }
   if (receipt.status === 'BUILD_SUCCEEDED') {
-    try { const bundle = await inspectRnBundle(cwd); if (bundle) receipt.rnBundle = bundle; }
-    catch (error) { receipt.rnBundle = { status: 'CHECK_FAILED', bundles: [], message: `RN bundle 核对失败：${error.message}` }; }
+    try {
+      if (receipt.inputBasis) await verifyInputBasis(receipt.inputBasis);
+      if (artifactFiles !== undefined) {
+        if (!Array.isArray(artifactFiles) || !artifactFiles.length || artifactFiles.some(file => typeof file !== 'string')) throw new Error('构建产物需要非空文件路径数组');
+        receipt.artifacts = await Promise.all(artifactFiles.map(async file => ({ file: await realpath(path.resolve(file)), hash: sha256(await readFile(file)) })));
+      }
+    } catch (error) { receipt.status = 'INPUT_CHANGED'; receipt.error = error.message; }
+  }
+  if (receipt.status === 'BUILD_SUCCEEDED') {
+    try {
+      if (bundle) {
+        for (const [hap, prior] of priorHaps) {
+          if (JSON.stringify(await bundleState(hap)) === JSON.stringify(prior)) throw new Error(`Hvigor 未生成声明的 HAP：${hap}`);
+        }
+        const packaged = await verifyPackagedRnBundles(bundle.outputs, produced, receipt.artifacts);
+        receipt.rnBundle = { status: 'VERIFIED', basis: 'BUILD_AND_HAP', inputs: bundle.inputs, packaged };
+      } else {
+        const hint = await inspectRnBundle(cwd);
+        if (hint) receipt.rnBundle = hint;
+      }
+    } catch (error) { receipt.rnBundle = { status: 'CHECK_FAILED', message: `RN bundle 核对失败：${error.message}` }; }
   }
   receipt.completedAt = new Date().toISOString();
   await save();

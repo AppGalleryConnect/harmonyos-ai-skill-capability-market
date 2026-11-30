@@ -25,12 +25,14 @@ D05先汇总全部可评估范围的迁移方案，列符号/重载、文件/row
 
 - **适用条件**：所有任务，实际扫描/构建前核对。
 - **输入**：所选product原target/compatible、用户指定目标与工具路径。
-- **动作**：按[版本契约](../common/sdk-versions.md#配置设备与打包字段)及[环境核查](../common/verification.md#环境与依赖)先运行内置 inspect-environment，一次读取真实SDK/IDE和配套Node/Java/ohpm/Hvigor。确定目标SDK/target与原compatible；from仅为scanner要求的版本参数，不限制废弃声明出现时间。配置API26写26.0.0，扫描参数保留准确通道，未要求调整的compatible保留。
+- **动作**：按[版本契约](../common/sdk-versions.md#配置设备与打包字段)及[环境核查](../common/verification.md#环境与依赖)先运行内置 inspect-environment，调用时传本次独立的 --output 路径，目标已知时带上 --task、--mode deprecated、--project 和 --to，一次读取真实SDK/IDE和配套Node/Java/ohpm/Hvigor。确定目标SDK/target与原compatible；from仅为scanner要求的版本参数，不限制废弃声明出现时间。配置API26写26.0.0，扫描参数保留准确通道，未要求调整的compatible保留。
 - **输出**：实际旧/目标配置、准确扫描参数、编译SDK/IDE与工具位置、缺口及必要用户答复。
 - **完成判据**：按目标全量废弃检测，SDK可高于target，compatible≤target≤编译SDK，不擅自升级/降低配置或混淆Beta/Release。无法由任务和工程唯一确定目标时询问，不靠工具安装版本代选。
-- **异常处理/下一步**：路径无效不偷偷换SDK；缺工具可继续已有CSV的可信静态分析，不能虚构扫描/构建成功。目标/SDK覆盖不足暂停相关工具步骤，可信部分仍交付D11；可执行时D03。
+- **异常处理/下一步**：收到 `SDK_PATH_REQUIRED` 时，立即按[工具链不满足目标时的提问](../common/verification.md#工具链不满足目标时的提问)调用宿主 ask 并等待答复。路径无效、IDE 版本无法识别或覆盖不足时，按同一规则处理。用户选择停止或指定其他安装复检仍未通过时终止任务。仅缺少构建或验证工具时，可继续核对已有 CSV 并记录验证缺口。环境可执行时进入 D03。
 
 scanner当前两种模式均要求from<to。废弃任务没有显式from时，使用scanner认可且早于目标的最早技术基线；当前内置基线为`5.0.0(12) Release`，执行前按实际版本解析确认。目标已为26时也可使用12→26，不制造26→26区间、不回退工程配置。这个技术起点不代表工程原target/compatible，不限制目标SDK中的废弃声明时间。用户显式from须保留并验证；无效或不早于目标时报告并澄清，不静默换值。没有合法早于目标的基线则停止扫描，保留可信静态部分。
+
+废弃任务在环境核对通过后，按[基线构建（适配前）](../common/verification.md#基线构建适配前)用 D02 环境 JSON 后台启动一次基线构建，与 D03 扫描互不等待；仅分析或不修改的任务同样启动，仅当用户明确要求不构建时跳过并把答复登记到进度；工具链缺口无法构建时记录缺口，不虚构基线。多工程按先库后宿主逐一构建。取得回执后如失败，按该节向用户提问（继续迁移 / 先修复基线 / 停止本次任务）并按答复继续，构建成功不打扰用户。废弃流程当前没有构建回执的登记入口（`record-verification` 与报错分析登记只支持行为变更流程）：回执位置和每处报错的原因、解决方案写进进度与最终答复，报告的「编译构建」一栏不反映它们。
 
 ## D03 扫描或导入废弃记录
 
@@ -39,7 +41,7 @@ scanner当前两种模式均要求from<to。废弃任务没有显式from时，�
 - **动作**：先执行scanner真实help，再用下方deprecated命令。使用 D01 绝对 taskFile 中固定的启动根和输出位置；按[目录与原件](../../templates/progress.md#建议目录)使用工具返回的实际路径。导入通过 import-csv --task 复制原字节及伴随证据到同一任务，不以较小adapted表为原基线、不搬动原表、不恢复旧账本/批次状态。
 - **输出**：原件/副本路径与SHA-256，deprecated交付目录、真实退出码、覆盖/诊断与来源边界。
 - **完成判据**：区分全量覆盖、未解析/依赖、后端失败和CSV_ONLY。保留全部原始列和逻辑行。新 CSV 的 Replacement API 仅作替代提示；API Symbol ID、列号、废弃时间、Replacement Source 和 Detection Source 从同批次扫描 JSON 读取，不要求它们出现在精简 CSV 中。
-- **异常处理/下一步**：失败保留已扫描可信部分及未覆盖范围，不用grep代替后端；原件变化先核查。可处理行进D04，完全受阻仍D11；排错方法见[公共专题](../common/troubleshooting.md)。
+- **异常处理/下一步**：失败保留已扫描可信部分及未覆盖范围，不用grep代替后端；原件变化先核查。扫描以 `DEVECO_TARGET_NOT_COVERED`、`DEVECO_VERSION_UNRESOLVED`、`SCAN_TARGET_NOT_COVERED` 或 `SDK_TARGET_NOT_COVERED` 失败时按[工具链不满足目标时的提问](../common/verification.md#工具链不满足目标时的提问)处理，终止时不进入D11。可处理行进D04，完全受阻仍D11；排错方法见[公共专题](../common/troubleshooting.md)。
 
 ```console
 node "<skill-root>/scripts/scanner/bin/harmony-api-scan.mjs" help
@@ -84,9 +86,9 @@ node "<skill-root>/scripts/scanner/bin/harmony-api-scan.mjs" scan --task "<绝�
 
 ## D08 完整构建并确认当前产物
 
-- **适用条件**：每轮源码/构建配置修改后必须执行；未修改按任务验证范围安排。
+- **适用条件**：每轮源码/构建配置修改后必须执行；未修改时以 D02 基线构建回执为编译事实，不重复构建。
 - **输入**：本轮最终源码/配置、真实配套SDK/Java/ohpm/Hvigor、product和模块。
-- **动作**：按[完整构建](../common/verification.md#完整构建与产物)通过内置构建取证入口每次先在工程根执行 ohpm install，即使 oh_modules 存在也执行；安装失败不启动 Hvigor，成功后完整构建HAP，保留实际参数/cwd/版本/日志/退出码，核对本次新产物身份、大小/哈希及副本，不能只看日志前部成功任务。
+- **动作**：按[完整构建](../common/verification.md#完整构建与产物)通过内置构建取证入口每次先在工程根执行 ohpm install，即使 oh_modules 存在也执行；依赖下载失败自动重试一次，重试仍失败即停止构建并按[环境与依赖](../common/verification.md#环境与依赖)向用户提问（继续尝试下载 / 跳过下载直接编译 / 停止构建任务），用户选跳过时以 `--skip-install` 重跑；依赖下载成功或用户跳过后完整构建HAP，保留实际参数/cwd/版本/日志/退出码，核对本次新产物身份、大小/哈希及副本，不能只看日志前部成功任务。
 - **输出**：当前输入对应的编译、产物与签名/安装事实。
 - **完成判据**：真实构建成功且有对应本次产物；模型检查、废弃复扫、旧包或命令未启动均不代替成功。后续源码/配置/SDK变化后相关成功失效需重建，高版本编译不证明低版本设备通过。
 - **异常处理/下一步**：代码失败回D06/D07，环境/依赖/签名/超时不消耗源码方案次数，条件未变不空重试。未构建成功到D11部分完成/待编译交付，保留现场。成功D09。
@@ -113,10 +115,10 @@ node "<skill-root>/scripts/scanner/bin/harmony-api-scan.mjs" scan --task "<绝�
 
 ## D11 核对迁移覆盖并交付
 
-- **适用条件**：正常、零命中、全无需修改、待批准、证据不足、失败或停止。
+- **适用条件**：正常、零命中、全无需修改、待批准、证据不足、失败或停止；工具链不满足目标而终止（见D02）的除外。
 - **输入**：全部原始行、准确替代依据、批准、实际差异、进度及检查/构建/复扫/设备证据。
 - **动作**：按[逐行结果](../../templates/results.md)调用内置CSV write --task --project --mode deprecated从分组rowResults生成结果表，不现场编写格式化脚本，回读每行唯一对应和全部重复；主 agent 按[固定报告命令与输入](../../templates/html-reports.md#固定报告命令与输入)直接调用report render --task --mode deprecated，不传--data；分组changeSummary保存一次旧新行为及方案说明，进度保存工程信息，不另写报告JSON，工具保留[废弃 HTML 模板](../../templates/deprecated-report.html)完整样式并从同一逐行投影生成CSV与HTML明细，不现场编写生成脚本。按任务索引列全计划应用并逐工程展开，未开始和失败项同样纳入；先展示product/范围与配置实际旧→目标及实施状态，再按六类处理结论逐行概括。核心结果默认展示，逐符号/文件的替代依据、迁移、兼容、残留、批准/未实施、失败与下一步保留在折叠详情，核对原件哈希和文件实际可读。
-- **输出**：原扫描、adapted-results-<批次ID>.csv、api-adapt-report.html、轻量进度及证据的完整路径。
+- **输出**：原扫描、adapted-results-<批次ID>.csv、api-adapt-report.html、轻量进度及证据的完整路径。扫描取得三方库清单时，报告末尾另有工具渲染的「三方库依赖与版本覆盖」独立面板（闭源或打包产物仅列举）与独立的 `third-party-results-<批次ID>.csv`；清单缺失时两者不出现，方法见[三方库依赖](../common/third-party-libs.md)。
 - **完成判据**：六类合计等于原始逻辑行数，重复单列计数；记录/位置/物理文件/符号与工作单元不混。评估、修改、编译、复扫、运行和最低版本分开；遗漏/过期/未成功编译只能部分完成，扫描工具缺口单独说明。
 - **异常处理/下一步**：交付被用户修改另存版本，不覆盖；清除模板提示、回读 HTML 和全部文件链接，将实际报告路径写入进度与最终答复。任何失败仍保留可信成果。按[继续与撤销](../common/troubleshooting.md)核对当前输入、实际批准与旧证据，回到受影响D步骤；不重置停止次数、不继承旧Fixed成功或恢复旧账本。
 

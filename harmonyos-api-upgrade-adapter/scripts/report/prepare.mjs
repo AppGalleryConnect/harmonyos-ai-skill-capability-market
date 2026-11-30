@@ -1,13 +1,13 @@
 import { writeFile, mkdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { readTask } from '../shared/platform/task-context.mjs';
+import { readTaskForReport } from '../shared/platform/task-context.mjs';
 import { requireScanMode } from '../shared/platform/scan-mode.mjs';
 import { ensureBatchDirectory } from '../shared/platform/artifact-layout.mjs';
 import { optionalJson, readProjectScan, updateProgress } from '../shared/platform/group-results.mjs';
 
 export async function prepareReport({ taskFile, mode, output }) {
   requireScanMode(mode);
-  const task = await readTask(path.resolve(taskFile)), projects = [];
+  const task = await readTaskForReport(taskFile, mode), projects = [];
   const participants = task.participants.filter(item => item.mode === mode);
   if (!participants.length) throw new Error('任务中没有该功能的工程');
   for (const participant of participants) {

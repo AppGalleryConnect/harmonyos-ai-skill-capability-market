@@ -1,28 +1,28 @@
 # DevEco规则包未覆盖条目的补充处理
 
-本步骤位于U06主CSV评估及获批修复之后、U07最终复核构建之前。输入是同区间官网声明、实际DevEco规则包比对结果、当前源码/配置及真实SDK，不读取或复用CSV对应规则的评估结论。
+U04b 在主 CSV 只读评估后处理规则缺口，先于 U05 方案展示、设备范围确认和测试语义冻结。输入是同区间官网声明、实际DevEco规则包比对结果、当前源码/配置及真实SDK，不读取或复用CSV对应规则的评估结论。
 
 ## 核对比对并登记决定
 
-扫描器通过现有版本查询能力取得冻结的精确(from,to]条目，与规则包原始条目清单按准确来源、官网ID和版本比对，扫描JSON的officialComparison保留清单及文件哈希。规则包中有条目但不能静态检测，不等于缺规则；阶段或身份匹配不确定时单列待核对，不直接当缺规则。
+扫描器取得精确的 (from,to] 官网条目，与 DevEco 完整规则包按来源、官网 ID 和版本比对。采用清单范围时，能确认身份的推荐、可选清单条目也计入规则包覆盖。仅凭清单确认的条目状态为 `RULE_LISTED_NO_EXECUTABLE_MATCH`。在 `officialComparison` 查阅明细及文件哈希。补充评估只处理 `MISSING_RULE`，阶段或身份匹配不确定的条目按待核对状态记录。
 
-完成主 CSV 阶段后，先读取每个工程的比对结果。
+完成主 CSV 只读评估后，先读取每个工程的比对结果。
 
 ```console
 node "<skill-root>/scripts/csv/cli.mjs" inspect --task "<绝对taskFile>" --project "<工程>" --mode upgrade
 ```
 
-若 `ruleGapDecisionRequired` 为 true，按 [U06a](upgrade-workflow.md#u06a-按需处理deveco规则包未覆盖条目)展示各工程的 `ruleGapCount` 并等待明确答复。沿用有效的 `ruleGapReviewDecision`。已开始补充评估的历史任务保留已有记录，按剩余事项继续。零行 CSV、全无需修改或仅评估任务也按实际比对结果处理。
+若 `ruleGapDecisionRequired` 为 true，按 [U04b](upgrade-workflow.md#u04b-按需评估-deveco-规则包未覆盖条目)展示各工程的 `ruleGapCount` 并等待明确答复。沿用有效的 `ruleGapReviewDecision`。已开始补充评估的历史任务保留已有记录，按剩余事项继续。零行 CSV、全无需修改或仅评估任务也按实际比对结果处理。
 
 缺少比对字段时记为覆盖情况未知。来源变化时，`ruleComparisonSourceStale` 为 true，重新取得可信比对后再确认。映射或阶段待核对项由 `ruleComparisonPendingCount` 单独记录。确认未覆盖数量为零时直接继续。
 
-取得答复后，按工程将 `action`（「否」用 `SKIP`，「是」用 `REVIEW`）、`basis`（inspect 返回的 `ruleGapBasis`）、`answer`（实际答复）和 `source`（可定位的对话来源）写入决定 JSON。决定 JSON 只有这四个字段，补充说明并入 `answer`：
+取得答复后，按工程将 `action`（跳过用 `SKIP`，补充评估用 `REVIEW`）、`basis`（inspect 返回的 `ruleGapBasis`）、`answer`（实际答复）和 `source`（可定位的对话来源）写入决定 JSON。决定 JSON 只有这四个字段，补充说明并入 `answer`：
 
 ```json
 {
   "action": "SKIP",
   "basis": "<inspect 返回的 ruleGapBasis>",
-  "answer": "否（推荐）",
+  "answer": "跳过并保留缺口",
   "source": "<可定位的对话来源>"
 }
 ```
@@ -35,7 +35,7 @@ node "<skill-root>/scripts/csv/cli.mjs" record-rule-gap-decision --task "<绝对
 
 ## 独立评估
 
-用户选择「是」后，运行准备命令，按返回的独立 ID 逐条处理。
+用户选择补充评估后，运行准备命令，按返回的独立 ID 逐条处理。
 
 ```console
 node "<skill-root>/scripts/csv/cli.mjs" prepare-rule-gaps --task "<绝对taskFile>" --project "<工程>" --mode upgrade
@@ -68,11 +68,11 @@ files支持工程相对路径或绝对路径，工具保存当前字节哈希；
 
 ## 按需批准与修复
 
-确需修改时，主agent在交付目录保存该条独立方案spec-rule-gap-<完整ID>.md并向用户展示。仅对新增或实质改变的范围取得实际答复，原CSV方案和仍有效的批准不重复询问。向record-rule-gap-review提交同一id和decision，包含action、answer、source及可选plan；action为APPLY_APPROVED_CHANGE、ACCEPT_NEW_BEHAVIOR或NOT_IMPLEMENTED，接受新行为仅适用于可选适配。默认plan为该条独立方案，工具归档批准时原文并绑定当前proposal、分类和位置。
+确需修改时，主 agent 在交付目录保存该条独立方案 `spec-rule-gap-<完整ID>.md`，在 U05 与主 CSV spec 同次展示。仅对新增或实质改变的范围取得实际答复，原CSV方案和仍有效的批准不重复询问。向record-rule-gap-review提交同一id和decision，包含action、answer、source及可选plan；action为APPLY_APPROVED_CHANGE、ACCEPT_NEW_BEHAVIOR或NOT_IMPLEMENTED，接受新行为仅适用于可选适配。默认plan为该条独立方案，工具归档批准时原文并绑定当前proposal、分类和位置。
 
-获批后按U06同样的编码、SDK失败契约和最小修改规则修复，再提交outcome=MODIFIED、非空changes、实际files和剩余next；已修改不表示构建或设备验收通过。方案实质变化必须重新展示受影响部分；不能只改outcome绕过批准。明确不实施或仅评估时沿用原真实答复与来源，不新询问修复授权；保留分类和未实施结论，不构建修复包。
+获批后在 U06 按相同的编码、SDK 失败契约和最小修改规则实施，再提交outcome=MODIFIED、非空changes、实际files和剩余next；已修改不表示构建或设备验收通过。方案实质变化必须重新展示受影响部分；不能只改outcome绕过批准。明确不实施或仅评估时沿用原真实答复与来源，不新询问修复授权；保留分类和未实施结论，不构建修复包。
 
-对比方式继续使用主流程在任何相关修改前归档的before包，不在CSV修改后补造原包。补充修改完成后统一进入U07/U08；额外设备范围仍需已有授权，不伪造CSV身份来生成设备用例。
+U05 单列补充项的设备范围，使用官方条目 ID、场景和预期。需要对比时，在 U06 统一使用任何相关修改前归档的原包，修改前确定本项的业务判据。U08 对明确授权的场景单独取证，按条目登记实际阶段、通过或失败及证据路径。未选择、未运行或缺原包时，在本项 next 写明具体原因；原始 CSV 用例和统计保持原有行身份。历史任务发现新增影响时重新确认受影响方案，保留已有基线并如实标明不可比范围。
 
 ## 交付与继续
 

@@ -27,6 +27,7 @@ async function configuration(file, readContent) {
 async function proveStageApplication(project) {
   if (project.sourceScope.projectType !== 'app') return null;
   const inputs = new Map();
+  const enclosingApplications = new Set();
   async function requireAbsent(file) {
     if (inputs.has(file)) return inputs.get(file).snapshot === null;
     const snapshot = await configuration(file, false);
@@ -56,26 +57,46 @@ async function proveStageApplication(project) {
     const app = await readConfig(project.root, path.join(project.root, 'AppScope', 'app.json5'));
     if (typeof app?.app?.bundleName !== 'string' || !app.app.bundleName.trim()) return null;
     const checkedModules = new Set([...entries, ...project.selectedModules]);
+    async function isStageModule(moduleRoot, name, expected) {
+      const moduleProfile = await readConfig(moduleRoot, path.join(moduleRoot, 'build-profile.json5'), true);
+      const descriptor = await readConfig(moduleRoot, path.join(moduleRoot, 'src', 'main', 'module.json5'));
+      const type = descriptor?.module?.type;
+      return Boolean(moduleProfile && typeof moduleProfile === 'object' && !Array.isArray(moduleProfile)
+        && (moduleProfile.apiType === undefined || moduleProfile.apiType === 'stageMode')
+        && descriptor?.module?.name === name && ['entry', 'feature', 'har', 'shared'].includes(type)
+        && (expected === undefined || type === expected)
+        && await requireAbsent(path.join(moduleRoot, 'src', 'main', 'config.json')));
+    }
+    // An enclosing application only clears the proof when every module it registers is Stage as well.
+    async function isStageApplication(directory) {
+      const enclosing = await readConfig(directory, path.join(directory, 'build-profile.json5'));
+      const enclosingApp = await readConfig(directory, path.join(directory, 'AppScope', 'app.json5'));
+      if (typeof enclosingApp?.app?.bundleName !== 'string' || !enclosingApp.app.bundleName.trim()) return false;
+      const registrations = enclosing?.modules ?? [];
+      if (!registrations.length) return false;
+      for (const item of registrations) {
+        if (typeof item.name !== 'string' || typeof item.srcPath !== 'string') return false;
+        const moduleRoot = await realpath(path.resolve(directory, item.srcPath)).catch(() => null);
+        if (!moduleRoot || !inside(directory, moduleRoot) || !await isStageModule(moduleRoot, item.name)) return false;
+      }
+      return true;
+    }
     const ancestors = new Set();
     async function hasIndependentProject(directory, root) {
       for (; !samePath(directory, root); directory = path.dirname(directory)) {
         if (ancestors.has(directory)) break;
         ancestors.add(directory);
-        if (!await requireAbsent(path.join(directory, 'build-profile.json5'))
-          || !await requireAbsent(path.join(directory, 'AppScope', 'app.json5'))
-          || !await requireAbsent(path.join(directory, 'src', 'main', 'config.json'))) return true;
+        if (!await requireAbsent(path.join(directory, 'src', 'main', 'config.json'))) return true;
+        // isStageApplication registers whatever it reads; probing here only decides whether it must.
+        const application = await configuration(path.join(directory, 'build-profile.json5'))
+          || await configuration(path.join(directory, 'AppScope', 'app.json5'));
+        if (application && !await isStageApplication(directory)) return true;
+        if (application) enclosingApplications.add(directory);
       }
       return false;
     }
     for (const module of checkedModules) {
-      const main = path.join(module.root, 'src', 'main');
-      const moduleProfile = await readConfig(module.root, path.join(module.root, 'build-profile.json5'), true);
-      const descriptor = await readConfig(module.root, path.join(main, 'module.json5'));
-      if (!moduleProfile || typeof moduleProfile !== 'object' || Array.isArray(moduleProfile)
-        || (moduleProfile.apiType !== undefined && moduleProfile.apiType !== 'stageMode')
-        || descriptor?.module?.name !== module.name || descriptor.module.type !== module.type
-        || !['entry', 'feature', 'har', 'shared'].includes(module.type)
-        || !await requireAbsent(path.join(main, 'config.json'))) return null;
+      if (!await isStageModule(module.root, module.name, module.type)) return null;
       if (!samePath(module.root, project.root)
         && (!await requireAbsent(path.join(module.root, 'AppScope', 'app.json5'))
           || inside(project.root, module.root) && await hasIndependentProject(path.dirname(module.root), project.root))) return null;
@@ -83,6 +104,8 @@ async function proveStageApplication(project) {
     for (const file of project.sourceFiles.filter(file => /\.(ets|ts)$/i.test(file))) {
       const physicalPath = await realpath(file);
       const owners = project.modules.filter(module => inside(module.root, physicalPath));
+      // Sources outside every registered module are never handed to DevEco and cannot report this rule.
+      if (!owners.length) continue;
       if (owners.length !== 1 || !project.selectedModules.includes(owners[0])) return null;
       if (await hasIndependentProject(path.dirname(physicalPath), owners[0].root)) return null;
     }
@@ -93,6 +116,7 @@ async function proveStageApplication(project) {
         product: project.product.name,
         modules: project.sourceScope.selectedModules,
         sourceScopeFingerprint: project.sourceScope.fingerprint,
+        enclosingApplications: [...enclosingApplications].sort(),
         configurations: [...inputs.values()].filter(input => input.snapshot).map(input => input.snapshot),
       },
     };

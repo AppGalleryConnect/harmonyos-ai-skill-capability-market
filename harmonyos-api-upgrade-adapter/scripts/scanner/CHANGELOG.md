@@ -1,5 +1,54 @@
 # 变更日志
 
+## 9.3.0 - 2026-11-30
+
+- 三方库清单跳过系统库 `@ohos/hypium`：不读取、不列入，只在 `systemLibraryCount` 记数。
+
+## 9.2.0 - 2026-11-30
+
+- 合并 API Change Assistant 清单中的推荐与可选规则，按规则 ID 和精确 SDK 版本匹配。
+- 新批次以 `LISTED` 记录清单范围及纳入的分组。空清单沿用原扫描范围。
+
+## 9.1.2 - 2026-11-30
+
+- `inspect-environment` 统一推导安装路径：`--sdk`/`--deveco-home` 优先于 `DEVECO_SDK_HOME`/`DEVECO_HOME`，只给一项时按安装布局推导另一项；两项都缺失时仅 macOS 检查 `/Applications/DevEco-Studio.app`。缺路径以退出码 1 返回 `SDK_PATH_REQUIRED`，`error.details` 附带宿主提问用的 `question` 和 `options`。SDK 目录经符号链接指向另一安装时，按输入路径所属目录定位 IDE。
+
+## 9.1.1 - 2026-11-28
+
+- 主安装锁缺失时精简模块诊断。仅对缺少锁且有待确认外部依赖的模块提示版本缺口。
+
+## 9.1.0 - 2026-11-28
+
+- 行为扫描从当前 DevEco 的 API Change Assistant JAR 识别推荐规则，保留工程适用性过滤，记录规则范围和来源哈希。
+- 官网覆盖比对采纳已确认身份的推荐和可选清单条目。
+
+## 9.0.0 - 2026-11-28
+
+- 行为扫描从锁文件采集工程模块的直接三方依赖。新清单为第 4 版，移除库 target API 与源码候选字段。
+
+## 8.3.0 - 2026-11-26
+
+- 三方库清单按实现文件识别源码形态。行为扫描新增库源码文本检索候选，校验 store 的物理范围并指纹化扫描区间、规则与已读文件。
+
+## 8.2.3 - 2026-11-24
+
+- `inspect-environment` 的提示补齐：`devecoCompatibility.status` 为 `UNRESOLVED` 时新增 `message`，写明未能读取版本号及出错的 product-info.json 路径（`scan`、`inspect-rules` 的同一错误沿用该文案）；`sdkCompatibility.status` 为 `TOO_OLD` 时新增 `installedVersion`、`requiredVersion` 和 `message`。状态判定和错误码不变。
+
+## 8.2.2 - 2026-11-24
+
+- 按工程证据排除 Stage 模型规则时，已注册模块与工程根之间的外围应用（如包着 HAR 的独立壳工程）改为按同一标准核对：`AppScope` 声明 bundleName 且全部注册模块均为 Stage 才放行，不再一律视为归属不明；证据新增 enclosingApplications，所读配置一并纳入发布前变更门禁。
+- 不属于任何已注册模块的 ets/ts 源码不交给 DevEco 扫描，不再参与归属判定；FA 配置、模块归属不明及无法证实为 Stage 的外围应用仍保留规则。
+
+## 8.2.1 - 2026-11-24
+
+- 三方库清单修正本地依赖口径：`file:` 指向工程源码范围（工程根或已登记模块目录，排除依赖与产物目录）的本地模块不再进清单，改记 localModuleCount；其余本地源码模块保留并记 readStatus SOURCE_OUTSIDE_PROJECT。
+- `file:` HAR/TGZ 按 lock `packages` 登记的 store 路径读取 ohpm 解包后的 module.json，读取状态与远端库一致；清单 schemaVersion 升为 2。
+
+## 8.2.0 - 2026-11-23
+
+- 两种模式扫描随附三方库依赖清单：解析 oh_modules/.ohpm/lock.json5 全部解析版本（同名多版本不折叠），逐库读取自带 module.json 的 API 声明，RNOH 框架包排除并计数；lock overrides 非空与依赖未安装等缺口进入 diagnostics warnings。
+- 新增 --third-party-libs auto|off（默认 auto）；清单与读取文件哈希纳入扫描输入变更门禁，不新增扫描行。
+
 ## 8.2.0 - 2026-11-12
 
 - 支持按 CLI 结构识别 C/C++ 模块超时和命令行上限，登记 26.0.1.412 实测组合，并检查 IDE 引擎的 Java 入口和依赖。

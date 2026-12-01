@@ -142,6 +142,23 @@ test('imported reduced deprecated CSV uses its registered companion JSON for ide
   assert.equal(group.identity.ruleOrSymbol, 'CH1'); assert.equal(group.rowResults.length, 5);
 });
 
+test('optional upgrade baseline and deprecated flow do not require a build receipt by default', async t => {
+  for (const mode of ['deprecated', 'upgrade']) {
+    const f = await prepared(t, mode);
+    const output = path.join(f.root, 'report.json');
+    await prepareReport({ taskFile: f.task.taskFile, mode, output });
+    const report = await renderReport({ taskFile: f.task.taskFile, mode, data: JSON.parse(await readFile(output, 'utf8')) });
+    // record-verification 只支持 upgrade：废弃流程登记不了构建回执，不能因无法登记而恒判「未执行编译构建」。
+    if (mode === 'deprecated') {
+      await assert.rejects(csv(['record-verification', '--task', f.task.taskFile, '--project', f.project, '--mode', mode, '--input', 'missing.json']), /仅支持upgrade/);
+      await assert.rejects(csv(['record-build-analysis', '--task', f.task.taskFile, '--project', f.project, '--mode', mode, '--input', 'missing.json']), /仅支持upgrade/);
+    }
+    const html = await readFile(report.output, 'utf8');
+    assert.doesNotMatch(html, /未执行编译构建/);
+    if (mode === 'upgrade') assert.match(html, /原工程编译状态未验证/);
+  }
+});
+
 test('report prepare keeps a project with missing scan output visible as partial delivery', async t => {
   const f = await prepared(t);
   await rm(f.layout.rawCsv);

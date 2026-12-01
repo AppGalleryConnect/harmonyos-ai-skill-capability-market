@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath, symlink } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, rename, writeFile, readFile, readdir, rm, realpath, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { deflateRawSync } from 'node:zlib';
@@ -12,6 +12,8 @@ import { compileRules, loadDevEcoRules } from '../core/rules.mjs';
 import { assertUpgradeRange, parseVersion } from '../../shared/platform/version.mjs';
 import { DEPRECATED_HEADERS, parseCsv, UPGRADE_HEADERS } from '../../shared/format/csv.mjs';
 import { readTask } from '../../shared/platform/task-context.mjs';
+import { main as report } from '../../report/cli.mjs';
+import { main as csvTool } from '../../csv/cli.mjs';
 
 function zip(entries) {
   const locals = [];
@@ -127,14 +129,16 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
 
   const faConfig = path.join(project, 'entry', 'src', 'main', 'config.json');
   const mutate = path.join(analyzer, 'mutate');
+  const mutateRules = path.join(analyzer, 'mutate-rules');
   await writeFile(path.join(analyzer, 'api-change-scan.js'), `
     // --startVersion --endVersion --modulePaths --sdkPath --apiModifiedPath --outputPath
-    const { existsSync, readFileSync, writeFileSync } = require('node:fs');
+    const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
     const path = require('node:path');
     const get = flag => process.argv[process.argv.indexOf(flag) + 1];
     const changes = JSON.parse(readFileSync(get('--apiModifiedPath'), 'utf8'));
     writeFileSync(${JSON.stringify(received)}, JSON.stringify(changes));
     if (existsSync(${JSON.stringify(mutate)})) writeFileSync(${JSON.stringify(faConfig)}, '{}');
+    if (existsSync(${JSON.stringify(mutateRules)})) appendFileSync(readFileSync(${JSON.stringify(mutateRules)}, 'utf8'), 'changed');
     const header = 'Api Definition,Language,Changed in SDK,Affected Versions,Title,Code Location,Fixed,Change Type,ChangeId';
     const rows = changes.map(item => 'api(): void,ArkTS,26.0.0(26),ALL,test,entry/src/main/ets/A.ets:1,Unfixed,API Behavior Change,' + item.interfaceChanges.id);
     writeFileSync(path.join(get('--outputPath'), 'report.csv'), [header, ...rows, ''].join('\\n'));
@@ -195,7 +199,6 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
   for (const [file, content] of [
     [faConfig, '{}'],
     [path.join(project, 'library', 'build-profile.json5'), '{apiType:"faMode"}'],
-    [path.join(project, 'unknown.ets'), 'api();'],
     [path.join(project, 'entry', 'src', 'main', 'ets', 'nested', 'build-profile.json5'), '{}'],
   ]) {
     await mkdir(path.dirname(file), { recursive: true });
@@ -208,6 +211,61 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
     await rm(file);
     if (nestedSource) await rm(nestedSource);
   }
+  // Sources outside every registered module never reach DevEco and do not decide the model.
+  const unknown = path.join(project, 'unknown.ets');
+  await writeFile(unknown, 'api();');
+  const unowned = await scan(await newTask());
+  assert.equal((await readJson(unowned.scanJson)).projectApplicability.excludedRuleCount, 1);
+  assert.deepEqual(await readInputNames(), ['other', 'shared']);
+  await rm(unknown);
+
+  // An enclosing application around a registered module only clears the proof when it is Stage as well.
+  const shell = path.join(project, 'shell'), shellEntry = path.join(shell, 'entry');
+  const shellProfile = path.join(shell, 'build-profile.json5'), shellApp = path.join(shell, 'AppScope', 'app.json5');
+  const rootProfile = await readFile(path.join(project, 'build-profile.json5'), 'utf8');
+  await mkdir(shell, { recursive: true });
+  await rename(path.join(project, 'library'), path.join(shell, 'library'));
+  await writeFile(path.join(project, 'build-profile.json5'), JSON.stringify({
+    app: { products: [{ name: 'default' }] }, modules: [{ name: 'entry', srcPath: 'entry' }, { name: 'library', srcPath: 'shell/library' }],
+  }));
+  const shellConfigs = new Map([
+    [shellProfile, JSON.stringify({
+      app: { products: [{ name: 'default' }] }, modules: [{ name: 'entry', srcPath: 'entry' }, { name: 'library', srcPath: 'library' }],
+    })],
+    [shellApp, '{app:{bundleName:"com.example.shell"}}'],
+    [path.join(shellEntry, 'src', 'main', 'module.json5'), JSON.stringify({ module: { name: 'entry', type: 'entry' } })],
+    [path.join(shellEntry, 'src', 'main', 'ets', 'Shell.ets'), 'api();'],
+  ]);
+  for (const [file, content] of shellConfigs) {
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, content);
+  }
+  const enclosed = (await readJson((await scan(await newTask())).scanJson)).projectApplicability.excluded[0];
+  assert.equal(enclosed.reason, 'STAGE_MODEL_CONFIRMED');
+  assert.deepEqual(enclosed.applicabilityProof.enclosingApplications, [shell]);
+  assert.deepEqual(enclosed.applicabilityProof.modules, ['entry', 'library']);
+  for (const file of [shellProfile, shellApp])
+    assert.ok(enclosed.applicabilityProof.configurations.some(input => input.file === file));
+  assert.deepEqual(await readInputNames(), ['other', 'shared']);
+  for (const [file, content] of [
+    [path.join(shellEntry, 'src', 'main', 'config.json'), '{}'],
+    [path.join(shellEntry, 'build-profile.json5'), '{apiType:"faMode"}'],
+    [path.join(shell, 'src', 'main', 'config.json'), '{}'],
+    [shellApp, null],
+    [shellApp, '{}'],
+    [shellProfile, '[]'],
+    [shellProfile, '{}'],
+  ]) {
+    await mkdir(path.dirname(file), { recursive: true });
+    if (content === null) await rm(file); else await writeFile(file, content);
+    const result = await scan(await newTask());
+    assert.equal((await readJson(result.scanJson)).projectApplicability.excludedRuleCount, 0, `${file} = ${content}`);
+    assert.deepEqual(await readInputNames(), ['other', 'shared', 'stageOnly']);
+    if (shellConfigs.has(file)) await writeFile(file, shellConfigs.get(file)); else await rm(file);
+  }
+  await writeFile(path.join(project, 'build-profile.json5'), rootProfile);
+  await rename(path.join(shell, 'library'), path.join(project, 'library'));
+  await rm(shell, { recursive: true, force: true });
   const har = await scan(await newTask(), ['--project-type', 'har', '--scan-module', 'library']);
   assert.equal((await readJson(har.scanJson)).projectApplicability.excludedRuleCount, 0);
   assert.deepEqual(await readInputNames(), ['other', 'shared', 'stageOnly']);
@@ -268,6 +326,130 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
   assert.deepEqual(rescanJson.findings, []);
   assert.deepEqual((await readJson(initial.scanJson)).codeSize, initialJson.codeSize);
   await writeFile(editedSource, 'api();');
+
+  await t.test('scans recommended and optional rules from the installed list with full coverage in delivery', async t => {
+    const archive = path.join(home, 'plugins', 'harmony', 'lib', 'project-api-change-assistant-26.1.0.223.jar');
+    const listPath = 'apiChangeRule/apiChangeRule.json';
+    const recommended = { id: 'ruleRecommend', children: [
+      { id: stageId.toLowerCase(), sdkVersion: '26.0.0 Beta1' },
+      { id: '383', sdkVersion: '6.0.0(20) Beta1' },
+    ] };
+    const optional = { id: 'ruleOptional', children: [
+      { id: stageId, sdkVersion: beta },
+      { id: 'ch2026031846233', sdkVersion: '26.0.0 Beta1' },
+      { id: 'CH2025052926026', sdkVersion: '5.0.2(14) Beta1', title: 'bindSheet半模态面板标题与关闭按钮布局变更',
+        url: 'https://developer.huawei.com/consumer/cn/doc/harmonyos-releases/changelogs-ux-b123sp16' },
+      { id: 'ch2026032368425', sdkVersion: '26.0.0 Beta1' },
+      { id: 'CH2026022422576', sdkVersion: '26.0.0 Beta2' },
+    ] };
+    const unlistedId = 'CH2026022422576';
+    const unlisted = entry(unlistedId, beta, '组件的阴影模糊半径规格变更', 'UX视觉布局变更', [api('shadow')]);
+    const betaResource = path.join(pack, 'HarmonyOS_26.0.0(26)_Beta1.json');
+    t.after(async () => {
+      for (const file of [archive, faConfig, mutateRules]) await rm(file, { force: true });
+      await writeFile(betaResource, JSON.stringify([stage, other]));
+    });
+    const writeList = value => writeFile(archive, zip([[listPath, value]]));
+    const from = '5.0.0(12) Release';
+    const csvIds = async result => parseCsv(await readFile(result.outputCsv, 'utf8')).rows.map(row => row['Rule ID']).sort();
+    await mkdir(path.dirname(archive), { recursive: true });
+    await writeFile(betaResource, JSON.stringify([stage, other, unlisted]));
+    const baseline = await scan(await newTask(), [], from);
+    assert.deepEqual(await csvIds(baseline), ['383', unlistedId, other.interfaceChanges.id]);
+    await writeList(JSON.stringify([recommended, optional]));
+    const listedTask = await newTask();
+    const taskArgs = ['--task', listedTask.taskFile, '--mode', 'upgrade'];
+    const scoped = await scan(listedTask, [], from);
+    assert.deepEqual(await readInputNames(), ['other', 'shared']);
+    assert.deepEqual(await csvIds(scoped), ['383', other.interfaceChanges.id]);
+    const evidence = await readJson(scoped.scanJson);
+    const { devecoRuleScope: scope, officialComparison } = evidence;
+    assert.equal(scope.mode, 'LISTED');
+    assert.deepEqual(scope.includedGroups, ['ruleRecommend', 'ruleOptional']);
+    assert.equal(scope.selectedRuleCount, 3);
+    assert.equal(scope.submittedRuleCount, 2);
+    assert.equal(scope.source.entry, listPath);
+    assert.match(scope.source.sha256, /^[a-f0-9]{64}$/);
+    const scopedCoverage = await readJson(scoped.coverageJson);
+    assert.deepEqual(scopedCoverage.devecoRuleScope, scope);
+    assert.deepEqual(scope.excluded.map(item => [item.ruleId, item.reason]), [[unlistedId, 'NOT_LISTED']]);
+    const official = id => officialComparison.entries.find(item => item.ruleIds.includes(id));
+    assert.equal(official(stageId).projectStatus, 'EXCLUDED_BY_PROJECT_APPLICABILITY');
+    assert.equal(official(other.interfaceChanges.id).status, 'RULE_AVAILABLE');
+    assert.equal(scopedCoverage.upgrade.entries.find(item => item.ruleIds.includes(other.interfaceChanges.id)).projectStatus, 'HIT');
+    assert.equal(official(unlistedId).projectStatus, 'EXCLUDED_BY_DEVECO_RULE_SCOPE');
+    for (const title of ['bindSheet半模态面板标题与关闭按钮布局变更', 'ArkWeb基于上游社区的Chromium内核从132升级为144版本']) {
+      const listed = officialComparison.entries.find(item => item.title === title);
+      assert.equal(listed.status, 'RULE_LISTED_NO_EXECUTABLE_MATCH', title);
+      assert.equal(listed.ruleListEvidence[0].group, 'ruleOptional');
+      assert.ok(!officialComparison.missing.some(item => item.id === listed.id));
+    }
+    const { ruleGapCount } = await csvTool(['inspect', ...taskArgs, '--project', alias]);
+    assert.equal(ruleGapCount, baseline.officialCoverage.missingRuleCount - 2);
+    await csvTool(['prepare', ...taskArgs, '--project', alias]);
+    const rendered = await report(['render', ...taskArgs]);
+    assert.equal(rendered.rowCount, 2);
+    const html = await readFile(rendered.output, 'utf8');
+    assert.match(html, /DevEco 推荐规则和可选规则 · 适用性过滤后保留 2 条。未列入清单 1 条、工程适用性排除 1 条/);
+    assert.doesNotMatch(html, /可选组未执行/);
+    assert.match(html, /DevEco 已列出但未匹配到可执行规则 2 条/);
+    assert.match(html, new RegExp(`DevEco 规则包未覆盖条目补充处理[\\s\\S]{0,110}${ruleGapCount} 项`));
+
+    await writeFile(faConfig, '{}');
+    assert.deepEqual(await csvIds(await scan(await newTask(), [], from)), ['383', stageId, stageId, other.interfaceChanges.id]);
+    assert.deepEqual(await readInputNames(), ['other', 'shared', 'stageOnly']);
+    await rm(faConfig);
+    await rm(received);
+    const empty = await scan(await newTask(), [], beta);
+    assert.deepEqual(await csvIds(empty), []);
+    const emptyScope = (await readJson(empty.scanJson)).devecoRuleScope;
+    assert.equal(emptyScope.mode, 'LISTED');
+    assert.equal(emptyScope.selectedRuleCount, 0);
+    assert.equal(emptyScope.submittedRuleCount, 0);
+    await assert.rejects(readFile(received), { code: 'ENOENT' });
+
+    await writeFile(mutateRules, archive);
+    const changedTask = await newTask();
+    await assert.rejects(scan(changedTask, [], from), { code: 'SOURCE_CHANGED_DURING_SCAN', details: [archive] });
+    assert.equal((await readTask(changedTask.taskFile)).participants[0].initialBatchId, null);
+    await rm(mutateRules);
+
+    for (const [group, label, id, listedOnlyCount] of [
+      [recommended, '推荐规则', '383', 0],
+      [optional, '可选规则', other.interfaceChanges.id, 2],
+    ]) {
+      await writeList(JSON.stringify([group]));
+      const task = await newTask();
+      const args = ['--task', task.taskFile, '--mode', 'upgrade'];
+      const singleGroup = await scan(task, [], from);
+      assert.deepEqual(await csvIds(singleGroup), [id]);
+      const singleScope = (await readJson(singleGroup.scanJson)).devecoRuleScope;
+      assert.equal(singleScope.mode, 'LISTED');
+      assert.deepEqual(singleScope.includedGroups, [group.id]);
+      assert.equal(singleScope.listedOnlyCount, listedOnlyCount);
+      assert.equal(singleGroup.officialCoverage.missingRuleCount, baseline.officialCoverage.missingRuleCount - listedOnlyCount);
+      await csvTool(['prepare', ...args, '--project', alias]);
+      const singleReport = await report(['render', ...args]);
+      assert.match(await readFile(singleReport.output, 'utf8'), new RegExp(`DevEco ${label} · 适用性过滤后保留 1 条`));
+    }
+
+    for (const [bytes, reason] of [
+      [zip([]), 'NO_RULE_LIST'],
+      [zip([[listPath, '[]']]), 'NO_LISTED_RULES'],
+      [zip([[listPath, JSON.stringify([{ ...recommended, children: [] }, { ...optional, children: [] }])]]), 'NO_LISTED_RULES'],
+      [zip([[listPath, '{broken']]), 'INVALID_RULE_LIST'],
+      [Buffer.from('not a ZIP'), 'INVALID_RULE_LIST'],
+    ]) {
+      await writeFile(archive, bytes);
+      const fallback = await scan(await newTask(), [], from);
+      assert.deepEqual(await csvIds(fallback), await csvIds(baseline));
+      const fallbackScope = (await readJson(fallback.scanJson)).devecoRuleScope;
+      assert.equal(fallbackScope.mode, 'LEGACY');
+      assert.equal(fallbackScope.reason, reason);
+      assert.equal(fallback.officialCoverage.missingRuleCount, baseline.officialCoverage.missingRuleCount);
+      if (reason === 'INVALID_RULE_LIST') assert.ok(fallback.warnings.some(warning => warning.includes(listPath)));
+    }
+  });
 
   await writeFile(mutate, '');
   const task = await newTask();
@@ -526,6 +708,8 @@ test('both scan modes and rule inspection reject old or unknown IDEs before prob
     assert.equal(directories.length,1);
     const {readTask}=await import('../../shared/platform/task-context.mjs');
     const state=await readTask(task.taskFile);
+    assert.equal(state.toolchainBlocks.length, 2);
+    await assert.rejects(report(['render', '--task', task.taskFile, '--mode', 'upgrade']), { code: 'TASK_TOOLCHAIN_BLOCKED' });
     for (const project of state.participants) {
       const diagnostics = JSON.parse(await readFile(project.attempts[0].diagnosticsPath,'utf8'));
       await assert.rejects(readdir(path.join(task.taskDirectory,project.mode,project.projectKey)), {code:'ENOENT'});
@@ -539,6 +723,50 @@ test('both scan modes and rule inspection reject old or unknown IDEs before prob
     }
     assert.equal((await readdir(path.join(home, 'plugins/harmony/arkanalyzer-apiscan'))).includes('backend-started'), false);
   }
+});
+
+test('a task precheck blocks delivery until the same project and target pass with both tools', async t => {
+  const { root, sdk, home } = await fixture({
+    ideVersion: '6.0.2.640', sdkData: { platformVersion: '6.0.2', apiVersion: '22', releaseType: 'Release' },
+  });
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const project = path.join(root, 'app'), other = path.join(root, 'other');
+  for (const directory of [project, other]) await mkdir(directory);
+  const task = await execute(['init-task', '--task-root', root, '--project', project, '--project', other]);
+  const taskArgs = ['--task', task.taskFile, '--mode', 'upgrade'];
+  const toolArgs = ['--sdk', sdk, '--deveco-home', home];
+  const inspect = (directory, target) => execute(['inspect-environment', ...taskArgs, ...toolArgs,
+    '--project', directory, '--to', target]);
+  const scan = () => execute(['scan', ...taskArgs, ...toolArgs, '--project', project, '--from', '19', '--to', '26']);
+  const blocked = { code: 'TASK_TOOLCHAIN_BLOCKED' };
+
+  const environment = await inspect(project, '26');
+  assert.equal(environment.devecoCompatibility.status, 'TOO_OLD');
+  assert.equal(environment.sdkCompatibility.status, 'TOO_OLD');
+  assert.deepEqual((await readTask(task.taskFile)).toolchainBlocks[0].failures.map(failure => failure.code),
+    ['DEVECO_TARGET_NOT_COVERED', 'SDK_TARGET_NOT_COVERED']);
+  await assert.rejects(scan(), blocked);
+  await assert.rejects(execute(['import-csv', ...taskArgs, '--project', project, '--csv', path.join(root, 'prior.csv')]), blocked);
+  await assert.rejects(report(['render', ...taskArgs]), blocked);
+  await assert.rejects(report(['prepare', ...taskArgs, '--output', path.join(root, 'report.json')]), blocked);
+  await assert.rejects(readdir(path.join(task.taskDirectory, 'upgrade')), { code: 'ENOENT' });
+  assert.ok((await readTask(task.taskFile)).participants.every(item => !item.attempts.length));
+
+  const sdkFile = path.join(sdk, 'default', 'sdk-pkg.json');
+  await writeFile(path.join(home, 'product-info.json'), JSON.stringify({ version: '26.0.0.865' }));
+  const sdkBlocked = await inspect(project, '26');
+  assert.equal(sdkBlocked.devecoCompatibility.status, 'COMPATIBLE');
+  assert.equal(sdkBlocked.sdkCompatibility.status, 'TOO_OLD');
+  await assert.rejects(inspect(project, '22'), { code: 'TASK_TOOLCHAIN_TARGET_MISMATCH' });
+
+  await writeFile(sdkFile, JSON.stringify({ data: { platformVersion: '26.0.0', apiVersion: '26', releaseType: 'Release' } }));
+  await inspect(other, '26');
+  await assert.rejects(report(['render', ...taskArgs]), blocked);
+  await inspect(project, '26.0.0(26) Release');
+  assert.deepEqual((await readTask(task.taskFile)).toolchainBlocks, []);
+  await assert.rejects(scan(), /HarmonyOS build profile not found/);
+  const result = await report(['render', ...taskArgs]);
+  assert.match(await readFile(result.output, 'utf8'), /原始扫描未取得：SCAN_FAILED/);
 });
 
 test('scanner canonicalizes default and probes an ambiguous backend only once', async t => {

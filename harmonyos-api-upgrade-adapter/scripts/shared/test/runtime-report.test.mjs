@@ -46,6 +46,15 @@ test('单阶段视觉通过但前后差异未判定时，不计已完成对比',
   const row = aggregateRows(p, {before:phase,after:phase},'COMPARE')[0];
   assert.equal(row.comparable,true); assert.equal(row.compared,false); assert.equal(row.visualDifference,'UNVERIFIED');
 });
+test('功能比较区分修复、回归、共同失败及预先声明的不同预期', () => {
+  const p = fixture();
+  const phase = state => ({ C1: { valid: true, dataVerified: true, observations: { A1: state }, visuals: {}, captures: [] } });
+  for (const [before, after, expected] of [['FAIL', 'PASS', 'FIXED'], ['PASS', 'FAIL', 'REGRESSION'], ['FAIL', 'FAIL', 'BOTH_FAIL'], ['PASS', 'PASS', 'SAME']]) {
+    assert.equal(aggregateRows(p, { before: phase(before), after: phase(after) }, 'COMPARE')[0].difference, expected);
+  }
+  p.cases.cases[0].assertions[0].afterExpected = 'new-approved-value';
+  assert.equal(aggregateRows(p, { before: phase('PASS'), after: phase('PASS') }, 'COMPARE')[0].difference, 'EXPECTED_CHANGE');
+});
 test('CSV按顺序输出评估与处理结论并保留可选截图', () => {
   const s = fixture().sources[0], bytes = Buffer.from(s.csvBase64, 'base64');
   const decisions = s.rows.map(r => ({ rowId: r.rowId, 处理结论: '无需适配', 处理说明: '正常功能', 后续事项: '' }));

@@ -8,6 +8,12 @@ function formatUpgradeMessage({ installedVersion, targetVersion, requiredVersion
     + ' https://developer.huawei.com/consumer/cn/download/';
 }
 
+function formatUnresolvedMessage(metadataPath) {
+  const cause = metadataPath ? `未能从 ${metadataPath} 读取有效的版本号。` : '未找到 product-info.json。';
+  return `无法准确识别本地 DevEco Studio 版本，已停止扫描。${cause}`
+    + '请修复本地环境或通过 --deveco-home 指定具有有效 product-info.json 的 DevEco Studio 安装后重试。';
+}
+
 export function inspectDevEcoCompatibility(productInfo, targetVersion, contentsRoot = null) {
   const target = typeof targetVersion === 'object' ? targetVersion : parseHarmonyVersion(targetVersion);
   const installedVersion = typeof productInfo?.version === 'string' ? productInfo.version : null;
@@ -21,7 +27,10 @@ export function inspectDevEcoCompatibility(productInfo, targetVersion, contentsR
     contentsRoot,
     metadataPath: productInfo?.file ?? null,
   };
-  if (!numbers?.every(Number.isSafeInteger)) return result;
+  if (!numbers?.every(Number.isSafeInteger)) {
+    result.message = formatUnresolvedMessage(result.metadataPath);
+    return result;
+  }
   const required = target.platformVersion.split('.').map(Number);
   const different = required.findIndex((value, index) => numbers[index] !== value);
   result.status = different !== -1 && numbers[different] < required[different] ? 'TOO_OLD' : 'COMPATIBLE';
@@ -37,8 +46,7 @@ export function assertDevEcoCompatibility(compatibility) {
       'DEVECO_TARGET_NOT_COVERED', compatibility,
     )
     : errorWithCode(
-      '无法准确识别本地 DevEco Studio 版本，已停止扫描。'
-      + '请修复本地环境或通过 --deveco-home 指定具有有效 product-info.json 的 DevEco Studio 安装后重试。',
+      compatibility.message ?? formatUnresolvedMessage(compatibility.metadataPath),
       'DEVECO_VERSION_UNRESOLVED', compatibility,
     );
   error.stage = 'VALIDATE_DEVECO_VERSION';

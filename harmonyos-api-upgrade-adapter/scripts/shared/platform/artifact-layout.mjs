@@ -35,6 +35,7 @@ export function batchArtifactPaths(directory, batchId, mode = 'upgrade', {projec
     batchMetadataPath: api.join(batchDirectory, 'scan-batch.json'),
     rawCsv: scanPurpose==='initial'?api.join(deliveryDirectory, `${stem}.csv`):workRawCsv,
     adaptedCsv: scanPurpose==='initial'?api.join(deliveryDirectory, `adapted-results-${batchId}.csv`):null,
+    thirdPartyCsv: scanPurpose==='initial'?api.join(deliveryDirectory, `third-party-results-${batchId}.csv`):null,
     scanJson: api.join(scannerDirectory, `${stem}.scan.json`),
     validationCsv: mode === 'deprecated' ? api.join(scannerDirectory, `${stem}.validation.csv`) : null,
     coverageJson: api.join(scannerDirectory, 'coverage.json'),

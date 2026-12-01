@@ -63,6 +63,17 @@
   details { margin-top: 14px; border-top: 1px solid var(--line); }
   summary { width: fit-content; padding: 12px 0 0; color: var(--blue); cursor: pointer; font-size: 12px; }
   details[open] > summary { padding-bottom: 12px; }
+  .third-party-note { margin-top: 12px; }
+  .third-party-libraries th:nth-child(1) { width: 18%; }
+  .third-party-libraries th:nth-child(2) { width: 13%; }
+  .third-party-libraries th:nth-child(3) { width: 12%; }
+  .third-party-libraries th:nth-child(4) { width: 11%; }
+  .third-party-libraries th:nth-child(5) { width: 9%; }
+  .third-party-modules { margin: 0; border: 0; }
+  .third-party-modules > summary { padding: 0; }
+  .third-party-modules[open] > summary { padding-bottom: 6px; }
+  .third-party-modules > .detail-body { padding: 6px 0 0 12px; background: none; border-radius: 0; }
+  .third-party-modules ul { margin: 0; padding-left: 14px; }
   .detail-body { padding: 18px; border-radius: 8px; background: var(--soft); }
   .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 28px; }
   .detail-grid > div { min-width: 0; }
@@ -233,6 +244,18 @@
 <div><dt>扫描与批准边界</dt><dd>待填写实际扫描或CSV_ONLY、扫描JSON、SDK_STATE/构建日志/DevEco等来源、SDK/IDE、coverage/diagnostics、超时/声明/依赖缺口、未扫描范围与本次授权；零命中不表示全量安全。</dd></div><div><dt>处理与工作单元统计</dt><dd>待填写原始、选中、已评估、实际修改、无需修改、待决策、证据不足、未处理与范围外行数；去重位置、唯一物理文件、SDK符号组与符号文件工作单元分别统计。保留重复行及重叠命中的独立rowId和共同修改归属。</dd></div>
 <div><dt>原有改动与交付核对</dt><dd>待填写已有用户改动保护、原始CSV与字节副本/哈希、结果CSV、内部扫描批次与实际证据路径，以及回读核对、过期状态、未处理事项和另存地址。</dd></div>
 </dl></div></details>
+    <!-- 三方库依赖与版本覆盖：仅当扫描取得三方库清单时由工具渲染在全部工程面板之后（行为报告中位于遗留事项与测试建议之前）；无清单（导入 CSV、--third-party-libs off、历史记录）时整个面板不出现。面板内容与列由工具按清单数据驱动渲染。 -->
+    <section class="panel" aria-labelledby="third-party-libs">
+      <div class="section-heading"><h2 id="third-party-libs">三方库依赖与版本覆盖</h2></div>
+      <p class="caption follow-up-note">闭源或打包产物形态的三方库无法扫描源码分析行为变更，当前仅列举依赖与版本覆盖。清单为扫描取得的确定性事实，版本覆盖按登记的工程 target 在报告生成时计算；工程内本地模块属于工程源码并随主扫描处理，不计入依赖条目。</p>
+      <section aria-labelledby="third-party-project"><h3 id="third-party-project">工程名称</h3>
+      <table class="project-table"><thead><tr><th>依赖条目</th><th>低于目标</th><th>达标</th><th>未声明 / 无法判定</th><th>RNOH 包排除</th><th>工程内本地模块</th><th>清单指纹</th></tr></thead><tbody><tr><td data-label="依赖条目">—</td><td data-label="低于目标">—</td><td data-label="达标">—</td><td data-label="未声明 / 无法判定">—</td><td data-label="RNOH 包排除">—</td><td data-label="工程内本地模块">—</td><td data-label="清单指纹">—</td></tr></tbody></table>
+      <p class="caption third-party-note">以下 — 个库声明的 target API 低于工程目标版本；建议升级库版本或联系上游确认兼容性。</p>
+      <table class="project-table third-party-libraries"><thead><tr><th>库名</th><th>安装版本</th><th>库targetAPI</th><th>规范化API级</th><th>形态</th><th>来源模块</th></tr></thead><tbody>
+      <tr><td data-label="库名">库名待填写</td><td data-label="安装版本">版本待填写</td><td data-label="库targetAPI">原样值</td><td data-label="规范化API级">API 级</td><td data-label="形态">源码 / 二进制</td><td data-label="来源模块">模块名；多个时显示「N 个模块」并展开列出</td></tr>
+      </tbody></table>
+      </section>
+    </section>
     <footer class="footer"><span>— 表示尚未填写，不代表零命中或验证通过</span><span>报告时间待填写</span></footer>
   </main>
   <!-- /adapter:report -->

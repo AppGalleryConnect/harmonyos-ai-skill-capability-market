@@ -31,6 +31,7 @@ async function main(argv) {
   const directory = await mkdtemp(path.join(root, 'windows-probe-'));
   const settings = info.processEnvironment ?? {};
   const env = prependPath({ ...process.env, PROBE_NODE: process.execPath,
+    ...(settings.DEVECO_HOME ? { DEVECO_HOME: settings.DEVECO_HOME } : {}),
     ...(settings.JAVA_HOME ? { JAVA_HOME: settings.JAVA_HOME } : {}),
     ...(settings.DEVECO_SDK_HOME ? { DEVECO_SDK_HOME: settings.DEVECO_SDK_HOME } : {}) }, settings.prependPath ?? []);
   const wrapper = path.join(directory, '离线 wrapper.cmd');

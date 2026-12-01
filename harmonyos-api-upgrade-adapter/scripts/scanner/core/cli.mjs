@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { assertBatchDirectory, ensureBatchDirectory } from '../../shared/platform/artifact-layout.mjs';
-import {initTask,beginTaskScan,completeTaskScan,importTaskCsv,registerTaskProject} from '../../shared/platform/task-context.mjs';
+import {initTask,beginTaskScan,completeTaskScan,importTaskCsv,registerTaskProject,inspectTaskToolchain} from '../../shared/platform/task-context.mjs';
 export {runTimestamp,createRunOutputDirectory} from '../../shared/platform/task-context.mjs';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, integerArg, requireString, stringList } from '../../shared/format/args.mjs';
+import { parseArgs, booleanArg, integerArg, requireString, stringList } from '../../shared/format/args.mjs';
 import { discoverDevEco, validateTargetCoverage } from './deveco.mjs';
 import { assertUpgradeRange, canonicalHarmonyVersion as canonicalVersion } from '../../shared/platform/version.mjs';
 import { auditDeprecationRules, compileRules } from './rules.mjs';
@@ -16,9 +16,10 @@ import { atomicWrite, exists, sha256 } from '../../shared/io/fs-utils.mjs';
 import { buildSdkCatalog } from './sdk-deprecations.mjs';
 import { scanArkTsDeprecations } from '../deprecated/arkts-deprecations.mjs';
 import { importDeprecatedBuildLog } from '../deprecated/build-log.mjs';
-import { serializeError } from '../../shared/platform/errors.mjs';
+import { errorWithCode, serializeError } from '../../shared/platform/errors.mjs';
 import { runtimeIdentity } from './runtime-identity.mjs';
 import { prepareOfficialComparison } from '../behavior/upgrade-coverage.mjs';
+import { applyDevEcoRuleScope, loadDevEcoRuleScope, verifyDevEcoRuleScope } from '../behavior/deveco-rule-scope.mjs';
 import { applyProjectRuleExclusions, verifyProjectRuleExclusions } from '../behavior/project-applicability.mjs';
 import { findingStatistics } from '../../shared/platform/scan-statistics.mjs';
 import { discoverScanVersions, resolveScanVersion } from '../../shared/platform/scan-versions.mjs';
@@ -33,12 +34,13 @@ export function usage() {
 
 Commands:
   inspect-environment [--sdk <path>] [--deveco-home <path>] [--project <path>] [--to <version>] [--output <environment.json>]
+       [--task <taskFile> --mode upgrade|deprecated] (requires --project and --to with --task)
   init-task --task-root <launch-directory> [--output-dir <output-root>] [--project <path>] [--mode upgrade|deprecated]
   register-project --task <taskFile> --project <path> --mode upgrade|deprecated
   scan --task <taskFile> --project <path> --sdk <path> --from <version> [--to <version>]
-       [--deveco-home <path>]
+       [--deveco-home <path>] [--summary]
        [--product <name>] [--scan-dir <path>] [--scan-module <name>] [--exclude-dir <path>] [--project-type app|har] [--native-build auto|off]
-       [--rn-js-root <RN JS 工程目录>]
+       [--third-party-libs auto|off] [--rn-js-root <RN JS 工程目录>]
        [--batch-size <count>] [--references <path>] [--output-dir <path>]
        [--cpp-module-timeout-seconds <60–1800>]
        [--build-log <path>] [--build-evidence <path>]
@@ -48,7 +50,8 @@ Commands:
        [--product <name>] [--scan-dir <path>] [--scan-module <name>] [--project-type app|har] [--scan-purpose initial|rescan] [--evidence <path>]
   inspect-rules --sdk <path> --from <version> [--to <version>]
        --mode upgrade|deprecated [--deveco-home <path>] [--references <path>] [--allow-incomplete]
-  inspect-environment uses DEVECO_SDK_HOME only when --sdk is omitted.
+  inspect-environment accepts DEVECO_SDK_HOME and DEVECO_HOME. Either path can locate a bundled installation.
+  With neither path, only macOS checks /Applications/DevEco-Studio.app. A missing location returns SDK_PATH_REQUIRED.
 `;
 }
 
@@ -72,6 +75,7 @@ function scanOptions(args) {
       .map(directory => requireString({'exclude-dir':directory},'exclude-dir')),
     projectType: args['project-type'] || 'app',
     nativeBuild: args['native-build'] ?? 'auto',
+    thirdPartyLibs: args['third-party-libs'] ?? 'auto',
     cppModuleTimeoutSeconds,
     batchSize: integerArg(args['batch-size'], 1000, 'batch-size'),
     mode,
@@ -138,8 +142,14 @@ export function selectScanRules(rules, mode) {
 }
 
 async function scan(args) {
+  const summary = booleanArg(args.summary);
   const options = scanOptions(args);
+  const requestedTarget = options.to;
   if (!['auto', 'off'].includes(options.nativeBuild)) throw new Error('--native-build must be auto or off');
+  if (!['auto', 'off'].includes(options.thirdPartyLibs)) throw new Error('--third-party-libs must be auto or off');
+  // Accept this legacy argument for callers of older scan commands.
+  if (args['third-party-usage'] !== undefined && !['auto', 'off'].includes(args['third-party-usage']))
+    throw new Error('--third-party-usage must be auto or off');
   if (options.batchSize !== 1000) {
     throw new Error('The DevEco v1 backend supports --batch-size 1000 only');
   }
@@ -156,7 +166,9 @@ async function scan(args) {
   try {
     runtime=await runtimeIdentity(path.resolve(packageRoot,'..','..'),{mode:options.mode});diagnostics.runtime=runtime;
     stage='DISCOVER_TOOLCHAIN';
-    const toolchain = await discoverDevEco(options.sdkPath, options.devecoHome, { targetVersion: options.to });
+    const toolchain = await discoverDevEco(options.sdkPath, options.devecoHome, {
+      targetVersion: options.to, allowUnreadableAssistant: options.mode === 'upgrade',
+    });
     options.sdkPath = toolchain.sdkRoot;
     const versions = await discoverScanVersions(toolchain);
     const rawInputs = {from:options.from,to:options.to};
@@ -177,15 +189,22 @@ async function scan(args) {
     const compiled = await compileRules({ toolchain, referenceRoot: options.referenceRoot, range, strict: true, mode: options.mode });
     let applicabilityInputs = [];
     if (options.mode === 'upgrade') {
+      stage = 'READ_DEVECO_RULE_SCOPE';
+      const ruleScope = await loadDevEcoRuleScope(toolchain.projectApiChangeJar);
       stage = 'COMPARE_OFFICIAL_CHANGELOG';
-      compiled.coverage.upgrade = await prepareOfficialComparison({toolchain,referenceRoot:options.referenceRoot,range,compiled});
+      compiled.coverage.upgrade = await prepareOfficialComparison({toolchain,referenceRoot:options.referenceRoot,range,compiled,ruleScope});
+      const scoped = applyDevEcoRuleScope(compiled.rules, ruleScope, compiled.coverage.upgrade);
       stage = 'CHECK_PROJECT_RULE_APPLICABILITY';
-      const applicability = await applyProjectRuleExclusions(compiled.rules, project, compiled.coverage.upgrade);
+      const applicability = await applyProjectRuleExclusions(scoped.rules, project, compiled.coverage.upgrade);
       compiled.rules = applicability.rules;
       applicabilityInputs = applicability.inputs;
       compiled.coverage.projectApplicability = applicability.audit;
+      compiled.coverage.devecoRuleScope = { ...ruleScope.audit, selectedRuleCount: scoped.rules.length,
+        submittedRuleCount: compiled.rules.length, excluded: scoped.excluded,
+        listedOnlyCount: compiled.coverage.upgrade.entries.filter(entry => entry.status === 'RULE_LISTED_NO_EXECUTABLE_MATCH').length };
       compiled.coverage.includedRuleCount = compiled.rules.length;
-      compiled.coverage.excludedRuleCount += applicability.audit.excludedRuleCount;
+      compiled.coverage.excludedRuleCount += applicability.audit.excludedRuleCount + scoped.excluded.length;
+      compiled.coverage.excluded.push(...scoped.excluded);
       compiled.coverage.excluded.push(...applicability.audit.excluded.map(({ applicabilityProof, ...entry }) => entry));
     }
     stage = 'BUILD_SDK_CATALOG';
@@ -260,10 +279,19 @@ async function scan(args) {
       cppModuleTimeoutSeconds: options.cppModuleTimeoutSeconds,
       officialComparison: compiled.coverage.upgrade ?? null,
       projectApplicability: compiled.coverage.projectApplicability,
+      devecoRuleScope: compiled.coverage.devecoRuleScope,
+      collectThirdPartyLibs: options.thirdPartyLibs !== 'off',
+      // Usage candidates only matter for behavior changes; the deprecated flow lists libraries as they are.
       verifyInputs: async (rnoh) => {
         await verifyNativeInputs();
-        for (const source of compiled.coverage.upgrade?.sources ?? [])
-          if (sha256(await readFile(source.file)) !== source.hash) throw new Error(`官方条目或规则包来源已变化：${source.file}`);
+        for (const { file, hash } of compiled.coverage.upgrade?.sources ?? []) {
+          const current = await readFile(file).then(sha256, error => {
+            if (error.code !== 'ENOENT') throw error;
+            return null;
+          });
+          if (current !== hash)
+            throw errorWithCode(`官方条目或规则包来源已变化：${file}`, 'SOURCE_CHANGED_DURING_SCAN', [file]);
+        }
         const codeSize = createCodeSize(project, catalog);
         const afterProject = await loadProject(options.projectPath, options.productName, options.scanDirs, options.scanModules, options.projectType,
           { ...exclusions, onSourceSnapshotFile: codeSize.addHarmony });
@@ -292,6 +320,7 @@ async function scan(args) {
       throw error;
     }
     const warnings = [...result.diagnostics.warnings];
+    if (compiled.coverage.devecoRuleScope?.warning) warnings.push(compiled.coverage.devecoRuleScope.warning);
     if (compiled.coverage.upgrade) {
       const hitRules = new Set(result.allFindings.map(finding => finding['Rule ID']));
       for (const entry of compiled.coverage.upgrade.entries) if (entry.status === 'RULE_AVAILABLE' && !entry.projectStatus)
@@ -344,6 +373,7 @@ async function scan(args) {
         exclusionPolicy: project.sourceScope.exclusionPolicy,
         projectType: options.projectType,
         nativeBuild: options.nativeBuild,
+        thirdPartyLibs: options.thirdPartyLibs,
         cppModuleTimeoutSeconds: options.cppModuleTimeoutSeconds,
         mode: options.mode,
         batchSize: options.batchSize,
@@ -394,7 +424,12 @@ async function scan(args) {
       },
     };
     await atomicWrite(diagnosticsJson, `${JSON.stringify(diagnostics, null, 2)}\n`);
+    stage = 'VERIFY_DEVECO_RULE_SCOPE';
+    await verifyDevEcoRuleScope(compiled.coverage.devecoRuleScope?.source);
     const publishedLayout=await completeTaskScan(options.taskFile,outputLayout.batchId);
+    if (summary) return { batchId: publishedLayout.batchId, outputCsv: publishedLayout.rawCsv, scanJson: result.scanJson,
+      coverageJson, diagnosticsJson, scanStatistics, warnings, officialCoverageStatus: compiled.coverage.upgrade?.status,
+      missingRuleCount: compiled.coverage.upgrade?.missingRuleCount };
     return {
       outputCsv: publishedLayout.rawCsv,
       outputLayout:publishedLayout, batchId: outputLayout.batchId,
@@ -431,21 +466,36 @@ async function scan(args) {
     };
     await assertBatchDirectory(outputLayout, outputLayout.scannerDirectory);
     await atomicWrite(diagnosticsJson, `${JSON.stringify(diagnostics, null, 2)}\n`);
-    try {await completeTaskScan(options.taskFile,outputLayout.batchId,{error});}
+    try {
+      await completeTaskScan(options.taskFile, outputLayout.batchId, {
+        error, scanTarget: requestedTarget ?? options.to ?? error.details?.targetVersion,
+      });
+    }
     catch(updateError){error.taskUpdateError={code:updateError.code,message:updateError.message};}
     throw error;
   }
+}
+
+async function inspectEnvironmentCommand(args) {
+  const options = {
+    sdkPath: args.sdk === undefined ? undefined : requireString(args, 'sdk'),
+    devecoHomePath: args['deveco-home'] === undefined ? null : requireString(args, 'deveco-home'),
+    projectPath: args.project === undefined && args.task === undefined ? null : requireString(args, 'project'),
+    targetVersion: args.to === undefined && args.task === undefined ? null : requireString(args, 'to'),
+    outputPath: args.output === undefined ? null : requireString(args, 'output'),
+  };
+  if (args.task === undefined) return inspectEnvironment(options);
+  const result = await inspectTaskToolchain(requireString(args, 'task'), { ...options, mode: args.mode },
+    () => inspectEnvironment({ ...options, outputPath: null }));
+  if (options.outputPath) await atomicWrite(path.resolve(options.outputPath), JSON.stringify({ ok: true, result }, null, 2) + '\n');
+  return result;
 }
 
 export async function execute(argv) {
   const [command, ...rest] = argv;
   const args = parseArgs(rest);
   switch (command) {
-    case 'inspect-environment': return inspectEnvironment({ sdkPath: args.sdk === undefined ? undefined : requireString(args, 'sdk'),
-      devecoHomePath: args['deveco-home'] === undefined ? null : requireString(args, 'deveco-home'),
-      projectPath: args.project === undefined ? null : requireString(args, 'project'),
-      targetVersion: args.to === undefined ? null : requireString(args, 'to'),
-      outputPath: args.output === undefined ? null : requireString(args, 'output') });
+    case 'inspect-environment': return inspectEnvironmentCommand(args);
     case 'init-task': return initTask(requireString(args,'task-root'),{outputRoot:args['output-dir'] ?? null,
       projects:args.project===undefined?[]:Array.isArray(args.project)?args.project:[args.project],mode:args.mode ?? 'upgrade'});
     case 'register-project': return registerTaskProject(args.task,{projectPath:path.resolve(requireString(args,'project')),mode:requireScanMode(args.mode)});

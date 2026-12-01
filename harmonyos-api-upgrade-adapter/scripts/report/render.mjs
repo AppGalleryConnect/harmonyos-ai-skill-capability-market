@@ -1,7 +1,7 @@
 import { readFile, writeFile, mkdir, open, unlink, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { readTask } from '../shared/platform/task-context.mjs';
+import { readTaskForReport } from '../shared/platform/task-context.mjs';
 import { requireScanMode } from '../shared/platform/scan-mode.mjs';
 import { readScanInput } from '../shared/format/scan-input.mjs';
 import { titleText } from '../shared/format/csv.mjs';
@@ -12,14 +12,20 @@ import { classificationMap, optionalJson, checkSnapshot, unresolvedOutcome } fro
 import { publishProgress } from './publication.mjs';
 import { ensureBatchDirectory } from '../shared/platform/artifact-layout.mjs';
 import { deliveryInputs } from '../csv/delivery.mjs';
-import { readTaskView } from '../shared/platform/task-view.mjs';
+import { readTaskView, buildProblemKey } from '../shared/platform/task-view.mjs';
 import { physicalOutput, saveGeneratedOutput } from '../shared/platform/generated-output.mjs';
 import { writeProjectCsv } from '../csv/project.mjs';
 import { activeDecision, equalData } from '../shared/platform/assessment-source.mjs';
 import { entryUrl } from '../shared/platform/document-links.mjs';
-import { compareConfigurationVersions } from '../shared/platform/version.mjs';
+import { upgradeVersionDisplay, configurationGapLabel } from '../shared/platform/configuration-versions.mjs';
 import { isRnohRuleId, RNOH_LAYERS } from '../scanner/rnoh/rnoh.mjs';
 import { rnohConclusionLabels } from '../shared/platform/rnoh-reviews.mjs';
+import { classifyThirdPartyCoverage, thirdPartyAdvice, THIRD_PARTY_FORM_LABELS, THIRD_PARTY_COVERAGE_LABELS,
+  THIRD_PARTY_REVIEW_LABELS, THIRD_PARTY_SOURCE_LABELS, THIRD_PARTY_DIRECT_SCOPE, THIRD_PARTY_DIRECT_SCOPE_NOTICE,
+  THIRD_PARTY_CONFIRM_LABEL, THIRD_PARTY_TARGET_MET_LABEL, thirdPartyDisplayVersion, thirdPartyConfirmationReason,
+  thirdPartyTargetCheckDescription } from '../shared/format/third-party-results.mjs';
+import { currentThirdPartyReviews, THIRD_PARTY_REVIEW_SOURCES, THIRD_PARTY_ROUTES } from '../shared/platform/third-party-reviews.mjs';
+import { THIRD_PARTY_MATCH } from '../shared/platform/third-party-analysis.mjs';
 import { createOfficialBehaviorReader } from './official-behavior.mjs';
 import { reportRepairDecisions } from './repair-decisions.mjs';
 
@@ -84,55 +90,11 @@ function scanDirectoryLabel(participant, scope, hasScan) {
   return `${name}（${status}）`;
 }
 
-function versionText(value) {
-  const label = typeof value === 'string' || Number.isFinite(value) ? String(value).trim() : '';
-  return ['未知', '—'].includes(label) ? '' : label;
-}
-
-function compatibleVersion(value) {
-  const label = versionText(value);
-  // Keep the recorded version and API level when a historical entry has a label or a note.
-  const match = label.match(/^(?:(?:原值|计划|目标|当前|保持)\s*[:：]?\s*)?((?:\d+\.\d+\.\d+(?:\(\d+(?:\.\d+\.\d+)?\))?|API\s*\d+|\d+)(?:\s+(?:Canary|Beta|Release)\d*)?)(?:\s*(?:（[^）]*）|\([^()]*\)))?$/iu);
-  return match?.[1] ?? '';
-}
-
-function compatibleText(value, oldValue) {
-  let old, current;
-  if (value && typeof value === 'object') {
-    old = compatibleVersion(value.old);
-    current = compatibleVersion(value.current);
-  } else {
-    const parts = versionText(value).split(/\s*(?:→|->)\s*/u);
-    if (parts.length > 2) return '';
-    current = compatibleVersion(parts.at(-1));
-    if (parts.length === 2) {
-      old = compatibleVersion(parts[0]);
-      if (!old) return '';
-    }
-  }
-  if (!current) return '';
-  old ||= compatibleVersion(oldValue);
-  if (!old || old === current) return current;
-  try {
-    if (compareConfigurationVersions(old.replace(/^API\s*/i, ''), current.replace(/^API\s*/i, '')) === 0) return current;
-  } catch {
-    // Historical API labels may lack a platform mapping; show both recorded values.
-  }
-  return `${old} → ${current}`;
-}
-
 function upgradeConfiguration(project) {
   const progress = project.progressSnapshot.value ?? {};
-  const versions = progress.versions ?? {};
   const config = project.configuration;
-  const oldTarget = versionText(config.oldTarget) || versionText(versions.oldTarget);
-  const target = versionText(config.target) || versionText(versions.target);
-  const compatible = compatibleText(config.compatible, versions.oldCompatible)
-    || compatibleText(versions.compatible, versions.oldCompatible);
-  const missing = [['原 target', oldTarget], ['目标 target', target], ['compatible', compatible]]
-    .filter(([, value]) => !value).map(([label]) => label);
-  if (missing.length) project.gaps.push(`配置记录待补齐：${missing.join('、')}`);
-  return { targetUpgrade: `${oldTarget || '未知'} → ${target || '未知'}`, compatible: compatible || '未知' };
+  const display = upgradeVersionDisplay({ versions: progress.versions ?? {}, configuration: config });
+  return { targetUpgrade: `${display.oldTarget || '未知'} → ${display.target || '未知'}`, compatible: display.compatible || '未知' };
 }
 
 function renderUpgradeSubtitles(projects) {
@@ -226,6 +188,16 @@ function upgradeMetrics(projects) {
 
 const uniqueNotes = items => [...new Set(items.map(item => item.trim()).filter(Boolean))];
 const followUpItems = project => uniqueNotes([...project.gaps, ...(project.input.nextSteps ?? [])]);
+const reportRowAnchor = (projectIndex, row) => `scan-row-${projectIndex}-${row.logicalRow}`;
+
+function rowReferenceRenderer(project, index) {
+  const rowsById = new Map(project.rows.map(row => [row.rowId, row]));
+  return item => item.split(/\b([a-f0-9]{64}:[1-9]\d*)\b/).map(part => {
+    const row = rowsById.get(part);
+    if (!row) return h(part);
+    return `${project.rawCsvLink}（<a href="#${reportRowAnchor(index, row)}">第 ${row.logicalRow} 条</a>）`;
+  }).join('');
+}
 
 function renderOverviewNotes(projects) {
   return projects.map((project, index) => {
@@ -256,7 +228,8 @@ function renderOverviewNotes(projects) {
     const name = projects.length > 1 ? `${h(project.projectKey)} · ` : '';
     const changeList = changes.length ? `<ul class="todo-list">${changes.slice(0, 5).join('')}</ul>` : '<p class="caption">当前无已记录的改动</p>';
     const remaining = changes.length > 5 ? `<details><summary>查看其余 ${changes.length - 5} 项改动</summary><ul class="todo-list">${changes.slice(5).join('')}</ul></details>` : '';
-    const pendingList = pendingPreview.length ? `<ul class="todo-list">${pendingPreview.map(item => `<li>${h(item)}</li>`).join('')}</ul>` : '';
+    const renderReference = rowReferenceRenderer(project, index);
+    const pendingList = pendingPreview.length ? `<ul class="todo-list">${pendingPreview.map(item => `<li>${renderReference(item)}</li>`).join('')}</ul>` : '';
     const pendingLabel = hasPending ? `待处理原始行 ${project.pendingCount} 条 · 遗留事项 ${notes.length} 条` : '当前无已记录的待处理事项';
     return `<div class="overview-notes"><h3>${name}实际改动 · ${changes.length} 项</h3>${changeList}${remaining}<h3>待处理事项</h3><p class="caption">${pendingLabel}</p>${pendingList}${hasPending ? `<a class="caption" href="#follow-up-issues-${index}">查看全部遗留事项</a>` : ''}</div>`;
   }).join('');
@@ -275,7 +248,8 @@ function renderFollowUp(projects) {
     const scanGaps = new Set(project.scanEvidence?.gaps.map(gap => gap.summary.trim()) ?? []);
     const links = project.scanEvidence?.links.join(' · ');
     const scanEvidence = links ? ` <span class="caption">· 扫描证据 ${links}</span>` : '';
-    const renderGap = item => h(item) + (scanGaps.has(item) ? scanEvidence : '');
+    const renderReference = rowReferenceRenderer(project, index);
+    const renderGap = item => renderReference(item) + (scanGaps.has(item) ? scanEvidence : '');
     return `<section class="follow-up-project" aria-labelledby="follow-up-${index}"><h3 id="follow-up-${index}">${h(project.projectKey)}</h3><div class="follow-up-grid">
       ${list('遗留事项',followUpItems(project), '未记录遗留事项；不代表验证通过。', renderGap, `follow-up-issues-${index}`)}
       ${list('测试建议',suggestions ?? [], '尚未提供针对性测试建议。')}
@@ -332,6 +306,9 @@ async function collectProject(participant, input, mode, reportDirectory, taskDir
     if (mode === 'upgrade') {
       model.scanDirectory = scanDirectoryLabel(participant, null, false);
       model.snapshots.push(model.progressSnapshot);
+      // 未扫描/仅导入路径不经过 readTaskView，版本缺口在此补齐，与正常路径共用同一结论。
+      const missing = upgradeVersionDisplay({ versions: model.progressSnapshot.value?.versions ?? {}, configuration: input.configuration }).missing;
+      if (missing.length) gaps.push(configurationGapLabel(missing));
     }
     return model;
   }
@@ -368,7 +345,9 @@ async function collectProject(participant, input, mode, reportDirectory, taskDir
         supplied.approval='';
       }
     }
-    if (state.progress.value?.verificationSources?.length) {
+    const decisions = state.progress.value?.decisions;
+    const skippedComparison = decisions?.runtime?.mode === 'COMPARE' && decisions.runtime.environment?.status === 'SKIPPED';
+    if (state.progress.value?.verificationSources?.length || decisions?.baselineBuild || skippedComparison) {
       for (const old of input.verification ?? []) {
         const current=authoritative.verification.find(item=>item.name===old.name);
         if (current && old.status && old.status!=='待核对' && old.status!==current.status) throw new Error('旧报告验证结论与真实证据冲突');
@@ -381,6 +360,7 @@ async function collectProject(participant, input, mode, reportDirectory, taskDir
   model.rowStates=state.canonical; model.reviewRowIds=state.reviewRowIds;
   model.ruleGaps = state.ruleGaps;
   model.rnohReviews = state.rnohReviews;
+  model.scanMetadata = state.scanMetadata;
   model.scanEvidence = { ...state.scanEvidence,
     links: await Promise.all(state.scanEvidence.sources.map(file => resource(file, path.basename(file)))) };
   model.pendingCounts=state.pendingCounts;
@@ -394,7 +374,8 @@ async function collectProject(participant, input, mode, reportDirectory, taskDir
   const projected = new Map(state.projectedRows.map(result => [result.rowId, result]));
   model.rows = inspected.rows; model.groups = inspected.groups; model.statistics = inspected.statistics;
   for (const row of inspected.rows) for (const gap of row.gaps) gaps.push(`${row.rowId}：${gap}`);
-  links.push(await resource(layout.rawCsv, '原始扫描'), await resource(repair?.plan ?? layout.specPath, '方案 spec', false));
+  model.rawCsvLink = await resource(layout.rawCsv, mode === 'upgrade' ? path.basename(layout.rawCsv) : '原始扫描');
+  links.push(model.rawCsvLink, await resource(repair?.plan ?? layout.specPath, '方案 spec', false));
   const adaptedPath=generatedCsv?.output ?? state.progress.value?.delivery?.adaptedCsv ?? layout.adaptedCsv;
   const prefix = input.resultColumnPrefix ? `${input.resultColumnPrefix} ` : '';
   let adapted = null;
@@ -417,7 +398,7 @@ async function collectProject(participant, input, mode, reportDirectory, taskDir
     }
     links.push(await resource(adaptedPath, '逐行结果'));
   } else gaps.push(`结果 CSV 缺失：${adaptedPath}`);
-  if (generatedCsv) model.generatedCsv=generatedCsv;
+  if (generatedCsv) { model.generatedCsv=generatedCsv; if (generatedCsv.thirdParty) model.generatedThirdPartyCsv=generatedCsv.thirdParty; }
   const legacy = classificationMap(input.rowClassifications ?? [], new Set(raw.rowIds), participant, '报告 JSON');
   for (const [id, category] of legacy) {
     if (model.classifications.has(id) && model.classifications.get(id) !== category)
@@ -508,6 +489,23 @@ function renderApplicabilityExclusions({ exclusions }) {
   return `<ul>${items.join('')}</ul>`;
 }
 
+function renderDevEcoRuleScope(evidence) {
+  const scope = evidence?.devecoRuleScope;
+  if (!scope) return '';
+  const historical = scope.mode === 'RECOMMENDED';
+  const fromList = scope.mode === 'LISTED';
+  const groupNames = { ruleRecommend: '推荐规则', ruleOptional: '可选规则' };
+  const range = fromList ? scope.includedGroups.map(group => groupNames[group]).join('和')
+    : historical ? '推荐规则' : '原有规则范围';
+  const details = [];
+  if (historical) details.push(`可选组未执行 ${scope.excluded.filter(item => item.reason === 'OPTIONAL').length} 条`);
+  if (historical || fromList) details.push(`未列入清单 ${scope.excluded.filter(item => item.reason === 'NOT_LISTED').length} 条`);
+  details.push(`工程适用性排除 ${evidence.exclusions.length} 条`);
+  const listed = scope.listedOnlyCount ? `。DevEco 已列出但未匹配到可执行规则 ${scope.listedOnlyCount} 条` : '';
+  const warning = scope.warning ? `<p class="caption">${h(scope.warning)}</p>` : '';
+  return `<p class="caption">${h(`DevEco ${range} · 适用性过滤后保留 ${scope.submittedRuleCount} 条。${details.join('、')}${listed}。`)}</p>${warning}`;
+}
+
 function renderCsvAssessment(project, mode, index, options = {}) {
   const key = project.projectKey, input = project.input;
   const groups = options.groups ?? project.groups, rows = options.rows ?? project.rows, idPrefix = options.idPrefix ?? 'p';
@@ -526,13 +524,16 @@ function renderCsvAssessment(project, mode, index, options = {}) {
       const state=project.rowStates.get(row.rowId);
       const summary=mode==='upgrade' && !state?.decisionOutdated && !project.reviewRowIds.has(row.rowId) ? state?.reportSummary?.trim() : '';
       const description=summary ? `<span class="row-report-summary">${h(summary)}</span><details class="row-evidence"><summary>完整依据</summary><div class="detail-body">${h(row.result['处理说明'])}</div></details>` : h(row.result['处理说明']);
-      return `<tr data-source="${h(key)}" data-row-id="${h(row.rowId)}"><td><span class="logical-row">逻辑行 ${row.logicalRow}</span><code class="full-row-id">${h(row.rowId)}</code></td><td><code class="path">${h(row.cells['Code Location'])}</code></td>${mode === 'upgrade' ? `<td>${h(assessmentLabel(project, row.rowId))}</td>` : ''}<td>${h(row.result['处理结论'])}</td><td>${description}${extra}</td><td>${h(row.result['后续事项'] || '—')}</td></tr>`;
+      const anchor = mode === 'upgrade' ? ` id="${reportRowAnchor(index, row)}" tabindex="-1"` : '';
+      const identityCell = mode === 'deprecated'
+        ? `<td><span class="logical-row">逻辑行 ${row.logicalRow}</span><code class="full-row-id">${h(row.rowId)}</code></td>` : '';
+      return `<tr data-source="${h(key)}" data-row-id="${h(row.rowId)}"${anchor}>${identityCell}<td><code class="path">${h(row.cells['Code Location'])}</code></td>${mode === 'upgrade' ? `<td>${h(assessmentLabel(project, row.rowId))}</td>` : ''}<td>${h(row.result['处理结论'])}</td><td>${description}${extra}</td><td>${h(row.result['后续事项'] || '—')}</td></tr>`;
     }).join('');
     const official = options.useOfficial ? project.officialBehavior.get(group.identity ?? group.rowIds[0]) : null;
     const summary = options.useOfficial ? renderOfficialBehavior(official)
       : `<p>变更前：${h(text(narrative.before))}</p><p>变更后：${h(text(narrative.after))}</p>${mode === 'upgrade' ? `<p>target 隔离：${h(text(narrative.targetIsolation))}</p>` : ''}`;
     const detail = `<div class="behavior-summary">${summary}</div>
-      <details${mode === 'upgrade' ? ' class="detail-fold"' : ''}><summary>逐行依据与处理明细 · ${selected.length} 行</summary><div class="detail-body"><div class="rows-table-scroll" role="region" tabindex="0" aria-labelledby="${id}"><table class="rows-table">${mode === 'upgrade' ? '<colgroup><col style="width:20%"><col style="width:18%"><col style="width:7%"><col style="width:7%"><col style="width:32%"><col style="width:16%"></colgroup>' : ''}<thead><tr><th>完整 rowId</th><th>代码位置</th>${mode === 'upgrade' ? '<th>评估分类</th>' : ''}<th>处理结论</th><th>处理说明</th><th>后续事项</th></tr></thead><tbody>${tableRows}</tbody></table></div>
+      <details${mode === 'upgrade' ? ' class="detail-fold"' : ''}><summary>逐行依据与处理明细 · ${selected.length} 行</summary><div class="detail-body"><div class="rows-table-scroll" role="region" tabindex="0" aria-labelledby="${id}"><table class="rows-table">${mode === 'upgrade' ? '<colgroup><col style="width:23%"><col style="width:8%"><col style="width:8%"><col style="width:39%"><col style="width:22%"></colgroup>' : ''}<thead><tr>${mode === 'deprecated' ? '<th>完整 rowId</th>' : ''}<th>代码位置</th>${mode === 'upgrade' ? '<th>评估分类</th>' : ''}<th>处理结论</th><th>处理说明</th><th>后续事项</th></tr></thead><tbody>${tableRows}</tbody></table></div>
       <div class="change-summary">${facts([['业务与触发', narrative.business], ...(narrative.proposal ? [['评估方案与取舍',narrative.proposal]] : []), ['批准与决定', groupApproval(project,group,narrative)], ['兼容分析', narrative.compatibility], ['缺口与下一步', narrative.gaps]])}${approvalEvidence(project,group)}</div></div></details>`;
     if (mode === 'upgrade') {
       const url = selected.find(row => row.titleUrl)?.titleUrl ?? official?.url;
@@ -642,9 +643,240 @@ function renderRnohAnalysis(project, split, index) {
   return body;
 }
 
+// 构建问题：报错位置由工具从回执日志确定性提取；原因与解决方案是模型用 record-build-analysis 登记的判断，
+// 按报错绑定展示成「位置｜错误｜原因｜解决方案」。没登记的编译错误只在标题和遗留事项里标出，不替模型补写。
+// 没有登记分析的日志行与日志文件链接默认折叠，只作证据。构建成功时不出现本区块。
+function renderBuildIssues(item) {
+  const problems = item.problems ?? [];
+  const notice = item.installFailed
+    ? `<p class="caption">依赖下载失败：ohpm install 尝试 ${h(item.installAttempts ?? '未知')} 次均未成功，本次构建未执行；等待用户决定继续下载或跳过下载直接编译。</p>`
+    : item.installSkipped
+      ? `<p class="caption">依赖下载已跳过（用户决定）：构建在现有依赖状态下执行，通过与否以构建真实退出码为准；因依赖未下载导致的编译问题见下方依赖下载相关条目。</p>` : '';
+  if (!problems.length) return notice;
+  const analysis = new Map((item.analysis ?? []).map(entry => [entry.key, entry]));
+  const has = problem => analysis.has(buildProblemKey(problem));
+  const located = problems.filter(problem => problem.location);
+  const missing = located.filter(problem => !has(problem));
+  const rows = problems.filter(has), rest = problems.filter(problem => !has(problem));
+  const loose = rest.filter(problem => !problem.location).length;
+  const title = located.length ? `构建问题 · ${located.length} 处编译错误` : `构建问题 · ${problems.length} 行日志（未定位到文件）`;
+  const notes = [missing.length ? `，其中 ${missing.length} 处未登记原因与解决方案` : '',
+    located.length && loose ? `；另有 ${loose} 行未定位到文件的日志` : ''].join('');
+  const cell = (label, body) => `<td data-label="${h(label)}">${body}</td>`;
+  const position = problem => problem.location
+    ? `<code class="path">${h(problem.location.file)}:${problem.location.line}${problem.location.column ? `:${problem.location.column}` : ''}</code>` : '未定位到文件';
+  // 错误列：原文加续行；位置已在第一列，去掉续行结尾的 At File（整行都是位置的续行不再输出）。
+  const message = problem => `${problem.dependency ? '<span class="caption">依赖下载相关</span><br>' : ''}${h(problem.text)}${
+    (problem.continuation ?? []).map(line => line.replace(/\s*At File:\s*\S+$/, '').trim()).filter(Boolean)
+      .map(line => `<br>${h(line)}`).join('')}`;
+  const table = rows.length ? `<table class="project-table" style="margin-top:8px"><colgroup><col style="width:22%"><col style="width:30%"><col style="width:24%"><col style="width:24%"></colgroup>`
+    + `<thead><tr><th scope="col">位置</th><th scope="col">错误</th><th scope="col">原因</th><th scope="col">解决方案</th></tr></thead><tbody>${
+      rows.map(problem => { const entry = analysis.get(buildProblemKey(problem));
+        return `<tr>${cell('位置', position(problem))}${cell('错误', message(problem))}${cell('原因', h(entry.cause))}${cell('解决方案', h(entry.solution))}</tr>`; }).join('')
+    }</tbody></table>` : '';
+  const line = problem => {
+    const where = [problem.stage, problem.stream && problem.stream !== 'receipt' ? problem.stream : null,
+      problem.line ? `L${problem.line}` : null].filter(Boolean).join(' · ');
+    const detail = (problem.continuation ?? []).map(item => `<br>${h(item)}`).join('');
+    return `<li>${where ? `<span class="caption">[${h(where)}]</span> ` : ''}${h(problem.text)}${detail}</li>`;
+  };
+  const group = (label, items) => items.length ? `<p class="caption">${label} · ${items.length} 条</p><ul class="todo-list">${items.map(line).join('')}</ul>` : '';
+  const restBlock = rest.length ? `<details${rows.length ? '' : ' open'}><summary>其余日志行 · ${rest.length} 条</summary><div class="detail-body">${
+    group('依赖下载相关', rest.filter(problem => problem.dependency))}${group('其他构建问题', rest.filter(problem => !problem.dependency))}</div></details>` : '';
+  return notice + `<p class="caption">${title}${notes}</p>` + table + restBlock;
+}
+
+function renderVerificationEntry(item) {
+  const foldEvidence = item.kind === 'build' || Boolean(item.problems?.length);
+  const links = item.evidence.join(' · ');
+  const logs = foldEvidence && links ? `<details><summary>完整日志文件</summary><div class="detail-body"><p class="caption">${links}</p></div></details>` : '';
+  const inlineLinks = !foldEvidence && links ? ` ${links}` : '';
+  return `<p>${h(item.name)}：${h(text(item.status))}；${h(item.details)}${inlineLinks}</p>${renderBuildIssues(item)}${logs}`;
+}
+
+// Third-party libraries are a standalone fact panel listing dependencies and their declared API
+// coverage. The behavior report also shows the analysis conclusion recorded for each library: a
+// short label in the table and the full text folded below it. Scan-time inventory states stay
+// script-side, and panel content never merges into state.gaps or the follow-up panel.
+const thirdPartyCell = (label, value) => `<td data-label="${h(label)}">${h(text(value))}</td>`;
+function thirdPartyModuleCell(row) {
+  const modules = Array.isArray(row.modules) ? row.modules.map(name => name === '.' ? '工程根目录' : name) : [];
+  if (modules.length <= 1) return thirdPartyCell('来源模块', modules[0] ?? '');
+  return `<td data-label="来源模块"><details class="third-party-modules"><summary>${modules.length} 个模块</summary><div class="detail-body"><ul>${modules.map(name => `<li>${h(name)}</li>`).join('')}</ul></div></details></td>`;
+}
+const THIRD_PARTY_LISTED_ONLY = '仅列举', THIRD_PARTY_PENDING = '待分析';
+
+// What the upgrade column says about one library: its recorded conclusion, or what it is waiting for.
+function thirdPartyImpact(lib, current) {
+  const id = `${lib.name}@${lib.version}`, review = current.reviews.get(id);
+  if (review) return { review, short: review.conclusion == null ? '未标注' : THIRD_PARTY_REVIEW_LABELS[review.conclusion] ?? review.conclusion,
+    source: THIRD_PARTY_SOURCE_LABELS[review.source] ?? review.source, rank: review.conclusion === 'AFFECTED' ? 0 : 1 };
+  const route = Object.hasOwn(current.routes, id) ? current.routes[id] : null;
+  // Without a recorded lookup, a package that ships source is still waiting to be analyzed.
+  if (route === THIRD_PARTY_ROUTES.SOURCE_SCAN || (route === null && lib.form === 'SOURCE')) return { short: THIRD_PARTY_PENDING, rank: 2 };
+  return { short: THIRD_PARTY_LISTED_ONLY, rank: 3 };
+}
+
+const thirdPartyImpactLabel = impact => `<strong>${h(impact.short)}</strong>${
+  impact.source ? `<span class="caption"> · ${h(impact.source)}</span>` : ''}`;
+const thirdPartyImpactCell = impact => `<td data-label="升级影响">${thirdPartyImpactLabel(impact)}</td>`;
+
+// The full text of one review. A table review quotes the spreadsheet and names the SDK and library
+// versions it applies to; a scan review quotes the model's summary with its advice and evidence.
+function thirdPartyAnalysisEntry(lib, review) {
+  const table = review.source === THIRD_PARTY_REVIEW_SOURCES.TABLE;
+  const heading = `<p><code>${h(`${lib.name}@${lib.version}`)}</code> <strong>${h(THIRD_PARTY_REVIEW_LABELS[review.conclusion] ?? '未标注')}</strong>`
+    + ` · ${h(THIRD_PARTY_SOURCE_LABELS[review.source] ?? review.source)}${table
+      ? `<span class="caption">（目标 SDK ${h(review.targetSdk)}，分析对应版本 ${h((review.analysisVersions ?? []).join(' / '))}）</span>` : ''}</p>`;
+  const note = (label, value) => `<p class="third-party-analysis-text"><span class="caption">${label}：</span>${h(value)}</p>`;
+  const text = table ? review.evaluation : review.summary;
+  const notes = table ? (review.remarks?.trim() ? note('备注', review.remarks) : '')
+    : [review.proposal?.trim() ? note('建议', review.proposal) : '',
+      review.evidence?.length ? note('证据', review.evidence.join('；')) : ''].join('');
+  return `<div class="third-party-analysis">${heading}<p class="third-party-analysis-text">${h(text)}</p>${notes}</div>`;
+}
+
+function thirdPartyVersionHints(rows, current) {
+  if (!current?.upgradeHints.size) return '';
+  const items = rows.flatMap(row => {
+    const id = `${row.name}@${row.version}`, hint = current.upgradeHints.get(id);
+    if (!hint) return [];
+    const conclusion = current.reviews.get(id)?.conclusion;
+    const pending = conclusion === 'AFFECTED' || conclusion === 'NOT_AFFECTED' ? '' : '当前安装版本的影响待确认。';
+    return [`<li><code>${h(row.name)}</code> 当前安装 <code>${h(row.version)}</code>。内置分析表中 <code>${h(hint.version)}</code> 经评估在目标 SDK ${h(hint.targetSdk)} 下无影响，可作为升级候选。${pending}</li>`];
+  });
+  return items.length ? `<h4>可参考的库版本</h4><ul class="todo-list">${items.join('')}</ul>` : '';
+}
+
+function directThirdPartyDescription(lib, review, match, check, hint) {
+  if (review?.conclusion === 'NOT_AFFECTED')
+    return '当前库版本经评估，在目标 SDK 下不受影响，可保留当前库版本并升级工程 targetSdkVersion。';
+  if (review?.conclusion === 'AFFECTED')
+    return '当前库版本经评估，在目标 SDK 下存在影响，具体影响见评估意见。';
+  const target = thirdPartyTargetCheckDescription(check);
+  let lookup = '';
+  if (match === THIRD_PARTY_MATCH.LIB_NOT_FOUND)
+    lookup = check?.coverage === 'MEETS_TARGET' ? '该库在目标 SDK 下暂无评估结论' : '该库在目标 SDK 下暂无评估结论，需自行确认';
+  else if (match === THIRD_PARTY_MATCH.ANALYSIS_UNBOUND)
+    lookup = '已找到相关评估意见，但缺少适用于当前库版本的核实依据';
+  else if (match === THIRD_PARTY_MATCH.VERSION_MISMATCH)
+    lookup = '缺少当前库版本可复用的评估依据';
+  const summary = lookup ? [lookup, target].filter(Boolean).join('。') : thirdPartyConfirmationReason(lib, review, match, check);
+  const candidate = hint ? `${hint.version} 版本经评估在目标 SDK 下无影响，可作为升级候选` : '';
+  return [summary, candidate].filter(Boolean).map(part => `${part}。`).join('');
+}
+
+function renderDirectThirdPartyLibs(inventory, current) {
+  const rows = (inventory.libs ?? []).map(lib => {
+    const id = `${lib.name}@${lib.version}`, review = current.reviews.get(id);
+    const check = current.targetChecks.get(id), meetsTarget = check?.coverage === 'MEETS_TARGET';
+    const match = Object.hasOwn(current.matches, id) ? current.matches[id] : null;
+    const pending = !meetsTarget && !review?.conclusion;
+    const description = directThirdPartyDescription(lib, review, match, check, current.upgradeHints.get(id));
+    return { lib, review, meetsTarget, pending, description };
+  });
+  const pending = rows.filter(row => row.pending);
+  const targetMet = rows.filter(row => row.meetsTarget);
+  const confirmed = rows.filter(row => !row.pending && !row.meetsTarget)
+    .sort((left, right) => Number(right.review.conclusion === 'AFFECTED') - Number(left.review.conclusion === 'AFFECTED'));
+  const targetSummary = targetMet.length ? `，${THIRD_PARTY_TARGET_MET_LABEL} ${targetMet.length} 个` : '';
+  const scope = `<p class="caption">${THIRD_PARTY_DIRECT_SCOPE_NOTICE} 直接依赖 ${rows.length} 个，已有适用结论 ${confirmed.length} 个${targetSummary}，需自行确认 ${pending.length} 个。</p>`;
+  const unresolved = pending.filter(row => row.lib.versionResolved === false).length;
+  const lockNotice = inventory.status === 'MODULE_LOCK_FALLBACK'
+    ? '<p class="caption">扫描时未找到主工程的 ohpm 锁文件，清单来自工程模块声明及可读的模块锁文件。可在工程根目录执行 <code>ohpm install</code> 后重新扫描；若安装已完成，直接重新扫描即可。</p>' : '';
+  const gaps = (inventory.gaps ?? []).filter(gap => !gap.startsWith('未找到主工程的 ohpm lock'))
+    .map(gap => gap.replace(/^\. 的/, '工程根目录的'));
+  const gapDetails = gaps.length ? `<details><summary>依赖清单缺口 · ${gaps.length} 条</summary><div class="detail-body"><ul class="todo-list">${gaps.map(gap => `<li>${h(gap)}</li>`).join('')}</ul></div></details>` : '';
+  const headers = ['库名', '安装版本', '来源模块', '核对结果', '说明'];
+  const table = entries => `<table class="project-table third-party-direct"><thead><tr>${headers.map(label => `<th scope="col">${h(label)}</th>`).join('')}</tr></thead><tbody>${entries.map(({ lib, review, meetsTarget, pending, description }) => {
+    const result = meetsTarget ? THIRD_PARTY_TARGET_MET_LABEL : pending ? THIRD_PARTY_CONFIRM_LABEL : THIRD_PARTY_REVIEW_LABELS[review.conclusion];
+    return `<tr>${thirdPartyCell('库名', lib.name)}${thirdPartyCell('安装版本', thirdPartyDisplayVersion(lib))}${thirdPartyModuleCell(lib)}${thirdPartyCell('核对结果', result)}${thirdPartyCell('说明', description)}</tr>`;
+  }).join('')}</tbody></table>`;
+  const pendingDetails = pending.length ? `<details><summary>需自行确认 · ${pending.length} 个${unresolved ? `（版本待确认 ${unresolved} 个）` : ''}</summary><div class="detail-body">${table(pending)}</div></details>` : '';
+  const details = [...confirmed, ...pending].filter(row => row.review).map(({ lib, review }) => thirdPartyAnalysisEntry(lib, review));
+  const analysis = details.length ? `<details><summary>评估意见 · ${details.length} 条</summary><div class="detail-body">${details.join('')}</div></details>` : '';
+  return scope + lockNotice + (confirmed.length || targetMet.length ? table([...confirmed, ...targetMet]) : '') + pendingDetails + analysis + gapDetails;
+}
+
+function renderThirdPartyLibs(views, mode) {
+  const sections = [];
+  let hasLegacy = false;
+  for (const [key, view] of views) {
+    const inventory = view.scanEvidence?.thirdPartyLibs;
+    if (!inventory) continue;
+    if (mode === 'upgrade' && inventory.scope === THIRD_PARTY_DIRECT_SCOPE) {
+      const current = currentThirdPartyReviews(view.scanMetadata ?? { thirdPartyLibs: inventory }, view.progress?.value ?? {});
+      const ordinal = sections.length;
+      sections.push(`<section aria-labelledby="third-party-${ordinal}"><h3 id="third-party-${ordinal}">${h(key)}</h3>${renderDirectThirdPartyLibs(inventory, current)}</section>`);
+      continue;
+    }
+    hasLegacy = true;
+    const { rows, targetLevel } = classifyThirdPartyCoverage(inventory.libs ?? [], view.reportData?.configuration?.target ?? null);
+    const below = rows.filter(row => row.coverage === 'BELOW_TARGET');
+    const undeclared = rows.filter(row => row.coverage === 'UNDECLARED');
+    const meets = rows.length - below.length - undeclared.length;
+    // Only the behavior report analyzes libraries; the deprecated report lists them as they are.
+    const analyze = mode === 'upgrade';
+    const current = analyze ? currentThirdPartyReviews(view.scanMetadata ?? { thirdPartyLibs: inventory }, view.progress?.value ?? {}) : null;
+    const mainRow = (row, impact = null) => `<tr>${[['库名', row.name], ['安装版本', row.version],
+      ['库targetAPI', row.apiVersions?.targetAPIVersion ?? ''],
+      ['规范化API级', row.targetApiLevel ?? '' ], ['形态', THIRD_PARTY_FORM_LABELS[row.form] ?? row.form ?? '']]
+      .map(([label, value]) => thirdPartyCell(label, value)).join('')}${thirdPartyModuleCell(row)}${impact ? thirdPartyImpactCell(impact) : ''}</tr>`;
+    // One-row summary table: labels in the header, figures underneath, so the panel stays compact.
+    const stats = [['依赖条目', rows.length], ['低于目标', below.length], ['达标', meets], ['未声明 / 无法判定', undeclared.length],
+      ['RNOH 包排除', inventory.excludedCount ?? 0],
+      ...(Number.isInteger(inventory.localModuleCount) ? [['工程内本地模块', inventory.localModuleCount]] : []),
+      ['清单指纹', inventory.fingerprint ? String(inventory.fingerprint).slice(0, 12) : '未提供']];
+    let body = `<table class="project-table"><thead><tr>${stats.map(([label]) => `<th>${h(label)}</th>`).join('')}</tr></thead>`
+      + `<tbody><tr>${stats.map(([label, value]) => thirdPartyCell(label, value)).join('')}</tr></tbody></table>`
+      + (targetLevel === null ? '<p class="caption">target 未登记或无法解析，无法比较版本覆盖</p>' : '');
+    if (inventory.gaps?.length) body += `<ul class="todo-list">${inventory.gaps.map(gap => `<li>${h(gap)}</li>`).join('')}</ul>`;
+    const impacts = new Map((analyze ? [...below, ...undeclared] : []).map(row => [row, thirdPartyImpact(row, current)]));
+    // Libraries the table marks as affected come first; the rest keep inventory order.
+    const orderedBelow = analyze ? below.map(row => [row, impacts.get(row)]).sort((left, right) => left[1].rank - right[1].rank)
+      .map(([row]) => row) : below;
+    if (below.length) {
+      body += `<p class="caption third-party-note">以下 ${below.length} 个${h(thirdPartyAdvice(below[0]))}。`;
+      // The same analysis figures describe every below-target row, so they are stated once above the table.
+      if (current?.routed || current?.reviews.size) {
+        const count = predicate => below.filter(row => predicate(impacts.get(row))).length;
+        const table = impact => impact.source === THIRD_PARTY_SOURCE_LABELS.BUILTIN_TABLE;
+        const scan = impact => impact.source === THIRD_PARTY_SOURCE_LABELS.SOURCE_SCAN;
+        body += `其中 ${count(table)} 个取自内置分析表（受影响 ${count(impact => table(impact) && impact.review.conclusion === 'AFFECTED')} 个），`
+          + `${count(scan)} 个已按库源码分析，${count(impact => impact.short === THIRD_PARTY_PENDING)} 个待分析，`
+          + `${count(impact => impact.short === THIRD_PARTY_LISTED_ONLY)} 个仅列举。`;
+      }
+      body += '</p>'
+        + `<table class="project-table third-party-libraries"><thead><tr><th>库名</th><th>安装版本</th><th>库targetAPI</th><th>规范化API级</th><th>形态</th><th>来源模块</th>${analyze ? '<th>升级影响</th>' : ''}</tr></thead><tbody>${orderedBelow.map(row => mainRow(row, analyze ? impacts.get(row) : null)).join('')}</tbody></table>`;
+    }
+    if (current?.stale) body += `<p class="caption">有 ${current.stale} 条分析结论需按当前扫描区间和依据重新核对。请重新查表并登记。</p>`;
+    // Full texts stay folded: the table only carries the short label.
+    const reviewed = (analyze ? [...below, ...undeclared] : []).map(row => [row, impacts.get(row)]).filter(([, impact]) => impact.review)
+      .sort((left, right) => left[1].rank - right[1].rank).map(([row]) => row);
+    if (reviewed.length) body += `<details><summary>分析详情 · ${reviewed.length} 条</summary><div class="detail-body">${
+      reviewed.map(row => thirdPartyAnalysisEntry(row, impacts.get(row).review)).join('')}</div></details>`;
+    body += thirdPartyVersionHints([...below, ...undeclared], current);
+    if (undeclared.length) body += `<details><summary>未声明或无法判定的依赖 · ${undeclared.length} 条</summary><div class="detail-body"><ul>${undeclared.map(row => {
+      const impact = analyze ? impacts.get(row) : null;
+      return `<li><code>${h(row.name)}</code> ${h(row.version)} · ${impact?.review ? thirdPartyImpactLabel(impact) : h(thirdPartyAdvice(row))}</li>`;
+    }).join('')}</ul></div></details>`;
+    if (rows.length) body += `<details><summary>完整清单 · ${rows.length} 条</summary><div class="detail-body"><table class="project-table"><thead><tr><th>库名</th><th>安装版本</th><th>覆盖分类</th>${analyze ? '<th>升级影响</th>' : ''}</tr></thead><tbody>${rows.map(row =>
+      `<tr>${[['库名', row.name], ['安装版本', row.version], ['覆盖分类', THIRD_PARTY_COVERAGE_LABELS[row.coverage] ?? '']]
+        .map(([label, value]) => thirdPartyCell(label, value)).join('')}${analyze ? thirdPartyImpactCell(thirdPartyImpact(row, current)) : ''}</tr>`).join('')}</tbody></table></div></details>`;
+    const ordinal = sections.length;
+    sections.push(`<section aria-labelledby="third-party-${ordinal}"><h3 id="third-party-${ordinal}">${h(key)}</h3>${body}</section>`);
+  }
+  if (!sections.length) return '';
+  const caption = mode === 'upgrade'
+    ? '库名、安装版本与升级区间均符合内置分析表的记录时，报告引用该表的结论并标注来源。未命中的源码库按检索候选评估，未命中的闭源或打包产物仅列举。清单为扫描取得的确定性事实，版本覆盖按登记的工程 target 在报告生成时计算；工程内本地模块属于工程源码并随主扫描处理，不计入依赖条目。'
+    : '闭源或打包产物形态的三方库无法扫描源码分析行为变更，当前仅列举依赖与版本覆盖。清单为扫描取得的确定性事实，版本覆盖按登记的工程 target 在报告生成时计算；工程内本地模块属于工程源码并随主扫描处理，不计入依赖条目。';
+  const title = hasLegacy ? '三方库依赖与版本覆盖' : '三方库直接依赖与升级影响';
+  return panel('third-party-libs', title, (hasLegacy ? `<p class="caption follow-up-note">${caption}</p>` : '') + sections.join(''));
+}
+
 function renderProject(project, mode, index) {
   const key = project.projectKey, input = project.input, config = project.configuration;
-  const verification = project.verification.map(item => `<p>${h(item.name)}：${h(text(item.status))}；${h(item.details)} ${item.evidence.join(' · ')}</p>`).join('')
+  const verification = project.verification.map(renderVerificationEntry).join('')
     || '<p>未提供当前验证事实，不能推断通过。</p>';
   const split = mode === 'upgrade' ? splitRnoh(project) : null;
   const csv = renderCsvAssessment(project, mode, index, {
@@ -657,7 +889,7 @@ function renderProject(project, mode, index) {
       chapters.push([`applicability-${index}`, '按工程适用性排除', `${project.scanEvidence.exclusions.length} 项`, renderApplicabilityExclusions(project.scanEvidence)]);
     const csvTitle = project.csvOnly ? 'CSV 导入条目' : 'DevEco 规则包覆盖条目';
     const csvSummary = project.statistics ? `${(split?.mainGroups ?? project.groups).length} 项 · ${(split?.mainRows ?? project.rows).length} 行` : '未取得扫描结果';
-    chapters.push([`csv-assessment-${index}`, csvTitle, csvSummary, csv
+    chapters.push([`csv-assessment-${index}`, csvTitle, csvSummary, renderDevEcoRuleScope(project.scanEvidence) + csv
       + renderCppTextCandidates(project.scanEvidence?.textCandidates)]);
     if (split || project.scanEvidence?.rnoh)
       chapters.push([`rnoh-${index}`, 'RNOH 业务影响分析', `业务位置 ${split?.rows.length ?? 0} 行`, renderRnohAnalysis(project, split, index)]);
@@ -670,7 +902,19 @@ function renderProject(project, mode, index) {
       chapters.push([`rule-gap-${index}`, 'DevEco 规则包未覆盖条目补充处理', `${counts.ruleGapCount} 项 · ${status}`, renderRuleGapAssessment(project.ruleGaps)]);
     }
     const statuses = uniqueNotes(project.verification.map(item => String(item.status ?? '')));
-    chapters.push([`verification-${index}`, '独立验证', statuses.join(' · ') || '未提供证据', verification]);
+    // 章节摘要按带文件位置的编译错误计数；没登记原因与解决方案的另行标出，未定位到文件的日志行不占摘要。
+    const buildProblems = project.verification.flatMap(item => (item.problems ?? []).map(problem => ({ problem,
+      analyzed: (item.analysis ?? []).some(entry => entry.key === buildProblemKey(problem)) })));
+    const errorCount = buildProblems.filter(({ problem }) => problem.location).length;
+    const missingCount = buildProblems.filter(({ problem, analyzed }) => problem.location && !analyzed).length;
+    const dependencyNote = project.verification.some(item => item.installFailed) ? '依赖下载失败'
+      : project.verification.some(item => item.installSkipped) ? '依赖下载已跳过' : '';
+    const problemNote = errorCount ? `编译错误 ${errorCount} 处` : buildProblems.length ? `构建问题 ${buildProblems.length} 行` : '';
+    const verificationSummary = [statuses.join(' · '), problemNote, missingCount ? `${missingCount} 处未登记分析` : '', dependencyNote]
+      .filter(Boolean).join(' · ') || '未提供证据';
+    const configurationOnly = project.statistics && !project.rows.length && project.approvedSharedItems.length && config.implementation;
+    const configurationNote = configurationOnly ? `<p>配置实施：${h(config.implementation)}</p>` : '';
+    chapters.push([`verification-${index}`, '独立验证', verificationSummary, configurationNote + verification]);
     const body = chapters.map(([id, title, status, content], number) =>
       `<section class="project-chapter" aria-labelledby="${id}"><details class="report-fold"><summary><h3 id="${id}">${number + 1}. ${title} <span class="caption">· ${h(status)}</span></h3></summary>${content}</details></section>`).join('');
     return panel(`project-${index}`, `${key} · 评估与修复`, body);
@@ -699,7 +943,7 @@ export async function renderReport({ taskFile, mode, data, output = null, dataSn
       throw new Error('报告输入数据与来源JSON不一致');
   }
   const taskSnapshot={file:path.resolve(taskFile),hash:sha256(await readFile(path.resolve(taskFile)))};
-  const task = await readTask(path.resolve(taskFile));
+  const task = await readTaskForReport(taskFile, mode);
   await checkSnapshot(taskSnapshot);
   const participants = task.participants.filter(item => item.mode === mode);
   if (!participants.length) throw new Error('任务中没有该功能的参与工程');
@@ -711,7 +955,7 @@ export async function renderReport({ taskFile, mode, data, output = null, dataSn
         // Prepare only the missing progress record for an unstarted participant.
         const file=participant.outputLayout?.progressPath ?? path.join(task.taskDirectory,mode,participant.projectKey,'progress.json');
         const snapshot=await optionalJson(file);
-        if (!snapshot.value) { await mkdir(path.dirname(file),{recursive:true}); await writeFile(file,JSON.stringify({groups:[],delivery:{},decisions:{}}),{flag:'wx'}); }
+        if (!snapshot.value) { await mkdir(path.dirname(file),{recursive:true}); await writeFile(file,JSON.stringify({groups:[],delivery:{},decisions:mode==='upgrade'?{baselineBuild:{action:'SKIP'}}:{}}),{flag:'wx'}); }
         data.projects.push({projectKey:participant.projectKey}); continue;
       }
       const view=await readTaskView(participant,mode,{strict:true});
@@ -719,6 +963,7 @@ export async function renderReport({ taskFile, mode, data, output = null, dataSn
       views.set(participant.projectKey,view); data.projects.push(view.reportData);
     }
     await io.beforeWrite?.();
+    await checkSnapshot(taskSnapshot);
     for (const view of views.values()) for (const snapshot of view.snapshots) await checkSnapshot(snapshot);
     for (const [key,view] of views) generated.set(key,await writeProjectCsv(view,{track:false}));
   }
@@ -759,23 +1004,31 @@ export async function renderReport({ taskFile, mode, data, output = null, dataSn
   const unknownProjects = projects.filter(p => !p.statistics).length;
   const subtitle = mode === 'upgrade' ? renderUpgradeSubtitles(projects)
     : `<p class="hero-note">参与工程 ${projects.length} · 已取得原始逻辑行 ${rowCount} · 验证状态见各工程实际证据</p>`;
-  let body = `<main class="report"><header class="hero"><div class="hero-top"><h1>${h(title)}</h1><span class="hero-status">${gapCount ? '部分完成 · 存在证据缺口' : h(data.status ?? '逐行结果已整理')}</span></div>${subtitle}</header>
+  const assessmentOnly = mode === 'upgrade' && projects.every(project => project.pendingCount === 0
+    && project.verification.some(item => item.status === '原工程编译状态未验证'));
+  const deliveryStatus = data.status ?? (assessmentOnly ? 'API 影响评估已完成' : '逐行结果已整理');
+  let body = `<main class="report"><header class="hero"><div class="hero-top"><h1>${h(title)}</h1><span class="hero-status">${gapCount ? '部分完成 · 存在证据缺口' : h(deliveryStatus)}</span></div>${subtitle}</header>
     <dl class="metrics${mode === 'deprecated' ? ' six' : ''}">${metricValues.map(([label, value, decisions]) => `<div class="metric"><dt>${h(label)}${decisions?.length ? `<span class="metric-decisions">${h(decisions.join(' · '))}</span>` : ''}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
   if (mode === 'deprecated') body += `\n    <div class="supplement"><span>统计仅包含已取得的 CSV；${unknownProjects ? `${unknownProjects} 个工程的原始行数未知` : '全部工程原始行数已核对'}。</span></div>`;
   body += panel('projects-title', '工程总览', `<table class="project-table"><thead><tr><th>工程</th><th>target升级</th><th>compatible</th><th>原始扫描结果</th><th>适配情况</th><th>编译构建</th><th>运行情况</th></tr></thead><tbody>${projects.map(p => {
     const config = p.configuration, build = p.verification.filter(v => /编译|构建/.test(v.name)).map(v => v.status).join('；'), runtime = p.verification.filter(v => /运行|设备/.test(v.name)).map(v => v.status).join('；');
+    const dependencyNote = p.verification.some(v => v.installFailed) ? '依赖下载失败' : p.verification.some(v => v.installSkipped) ? '依赖下载已跳过' : '';
+    const buildCell = [build, dependencyNote].filter(Boolean).join('；') || '未提供证据';
     const target = p.versionDisplay
       ? h(p.versionDisplay.targetUpgrade)
       : `${h(text(config.oldTarget))} → ${h(text(config.target))}`;
     const cells = [['工程', h(p.projectKey)], ['target升级', target], ['compatible', h(p.versionDisplay?.compatible ?? text(config.compatible))],
       ['原始扫描结果', p.statistics ? `${p.rows.length} 行 / ${p.statistics.physicalFileCount ?? '未知'} 文件 / ${p.statistics.workUnitCount ?? '未知'} 单元` : mode === 'upgrade' ? `原始行数未知（${h(p.status)}）` : h(p.status)],
-      ['适配情况', p.statistics ? h(countText(p.rows.map(r => r.result['处理结论']))) : '尚无可统计的原始行'], ['编译构建', h(build || '未提供证据')], ['运行情况', h(runtime || '未提供证据')]];
+      ['适配情况', p.statistics ? h(countText(p.rows.map(r => r.result['处理结论']))) : '尚无可统计的原始行'], ['编译构建', h(buildCell)], ['运行情况', h(runtime || '未提供证据')]];
     return `<tr>${cells.map(([label, value]) => `<td data-label="${h(label)}">${value}</td>`).join('')}</tr>`;
   }).join('')}</tbody></table>${mode === 'upgrade' ? renderOverviewNotes(projects) : ''}`);
   if (mode === 'upgrade') body += renderKeyDecisions(projects);
   body += projects.map((project, index) => renderProject(project, mode, index)).join('');
   const fingerprint = mode === 'upgrade' ? reportFingerprint : undefined;
-  if (mode === 'upgrade') body += renderFollowUp(projects) + reportTimeFooter(io.now?.() ?? new Date());
+  // The third-party inventory panel sits between the per-project panels and the follow-up card.
+  body += renderThirdPartyLibs(views, mode);
+  if (mode === 'upgrade') body += renderFollowUp(projects);
+  if (mode === 'upgrade') body += reportTimeFooter(io.now?.() ?? new Date());
   body += '</main>';
   const template = await readFile(path.join(skillRoot, 'templates', mode === 'upgrade' ? 'upgrade-report.html' : 'deprecated-report.html'), 'utf8');
   const start = '<!-- adapter:report -->', end = '<!-- /adapter:report -->';
@@ -784,6 +1037,7 @@ export async function renderReport({ taskFile, mode, data, output = null, dataSn
     .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${h(title)}</title>`);
   const expectedRows = projects.flatMap(project => project.rows.map(row => ({ projectKey: project.projectKey, rowId: row.rowId })));
   validateReportHtml(html, expectedRows);
+  await checkSnapshot(taskSnapshot);
   for (const project of projects) for (const snapshot of project.snapshots) await checkSnapshot(snapshot);
   await mkdir(path.dirname(target), { recursive: true });
   const prior=projects.find(project=>project.progressSnapshot.value?.delivery?.report)?.progressSnapshot.value.delivery;

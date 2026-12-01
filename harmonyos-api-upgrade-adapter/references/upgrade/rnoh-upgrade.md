@@ -127,9 +127,10 @@ node "<skill-root>/scripts/csv/cli.mjs" record-rnoh-review --task "<绝对taskFi
 
 ## 构建与验证
 
-- JS 修改后清理 Metro 缓存并重新生成 bundle（含 HBC），再按主流程完整构建 harmony 工程；构建证据只对当前 bundle 与 HAR 有效。生成命令以工程 package.json 的脚本为准，没有现成脚本或环境无法执行时向用户说明，不自行拼凑命令。
-- Hvigor 只把 rawfile 里现有的 bundle 打进包，不编译业务 JS。内置构建入口在构建成功后把 rawfile 中的 bundle（路径、大小、SHA-256、修改时间）记入回执的 `rnBundle`，并与业务 JS、`patches/*.patch` 的修改时间比较：`FRESH` 表示 bundle 晚于全部源码；`STALE`、`PARTIALLY_STALE` 表示有源码在 bundle 之后改过，`newerSources` 列出这些文件；`MISSING` 表示包内没有 bundle（由 Metro 或外部下发加载）；`JS_PROJECT_NOT_FOUND` 表示找不到 JS 工程。只有 `FRESH` 时 JS 修改行才能引用本次构建作为验证。
-- 这项比较依据文件修改时间，只是提示：刚检出的代码可能误报过期，手工改过 bundle 时间也会漏报。有疑问时以重新生成 bundle 为准。
+- JS 修改后使用工程已确认的 Metro 打包脚本清理缓存并生成实际 bundle（含 HBC）。在构建入口的 `--` 前传 `--rn-bundle <配置JSON>`、`--inputs <构建输入数组JSON>` 和 `--artifacts <构建产物数组JSON>`。命令必须来自实际工程配置，缺少命令或依赖时记录缺口。
+- RN 配置写入 `jsRoot`（JS 工程绝对目录）、`command`（可执行文件绝对路径）、`args`（项目打包命令的独立参数数组）及 `outputs`（逐 bundle 填写 `{file, hap}`，分别为生成到 HarmonyOS 工程 rawfile 的文件和实际消费它的 HAP 的绝对路径）。输入至少列出 JS 工程 package.json、获批修改的 JS/补丁、相关 Metro 配置和锁文件、实际运行入口及本次 HarmonyOS 构建输入。分包时列全本次需要验证的输出及各自的包；HAP 同时列入 --artifacts。
+- 工具依次执行 ohpm install、项目打包命令和 Hvigor。保存打包命令、目录、日志和退出码，检查声明的 bundle 和 HAP 由本次命令生成，并核对 HAP 中对应 rawfile 条目的字节哈希。回执的 `rnBundle.status=VERIFIED` 且当前 JS 文件在构建输入内时，相关行才可记构建验证通过；实际运行仍另行取证。
+- 省略 RN 配置时，`FRESH`、`STALE`、`PARTIALLY_STALE` 是 rawfile 时间戳提示；`MISSING` 或 `JS_PROJECT_NOT_FOUND` 分别表示未找到 rawfile bundle 或 JS 工程。无产物映射或核对失败时，业务 JS 行保留未验证；同一构建回执的宿主原生行按原生构建结果判断。
 - ohpm install 前核对 oh-package.json5 中 `@rnoh/react-native-openharmony` 的指向（版本号，或 `file:` 指向 npm 包内的 HAR，并在工程级 overrides 统一）。仓库中不存在该版本时 ohpm 报 00617101，改用 npm 包内同版本 HAR，不自行更换版本。
 - RN 页面以 JS 驱动，设备用例按页面操作与预期结果组织。混合架构返回动画、横屏状态栏、点击状态栏回顶、属性能否传到原生等须真机验证。
 

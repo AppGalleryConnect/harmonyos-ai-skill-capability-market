@@ -237,6 +237,7 @@ export async function discoverDevEco(sdkPath, devecoHomePath = null, {
   platform = process.platform,
   env = process.env,
   targetVersion = null,
+  allowUnreadableAssistant = false,
 } = {}) {
   const sdkLocation = await resolveSdkRoot(sdkPath);
   const { root: sdkRoot, packagePath: sdkPackage } = sdkLocation;
@@ -266,7 +267,12 @@ export async function discoverDevEco(sdkPath, devecoHomePath = null, {
     apiChangeScan: await sha256File(components.apiChangeScan),
     sdkPackage: await sha256File(sdkPackage),
   };
-  if (components.projectApiChangeJar) hashes.projectApiChangeJar = await sha256File(components.projectApiChangeJar);
+  if (components.projectApiChangeJar) {
+    try { hashes.projectApiChangeJar = await sha256File(components.projectApiChangeJar); }
+    catch (error) {
+      if (!allowUnreadableAssistant || components.apiChangeResourceArchive) throw error;
+    }
+  }
   if (components.cApiScanJar) hashes.cApiScanJar = await sha256File(components.cApiScanJar);
   return {
     sdkRoot,

@@ -25,4 +25,4 @@ node "<skill-root>/scripts/changelog/cli.mjs" query --version 18 --kit "UX 视�
 
 用户进一步要求工程适配时，按对应完整流程初始化任务、扫描或导入原 CSV，逐调用读取完整官方章节和工程；查询结果不能转成原始扫描行。
 
-行为扫描使用本任务冻结的精确(from,to]查询并与实际DevEco同区间规则包条目比对，结果保存在扫描JSON的officialComparison。规则包已有条目但无affected APIs与确实缺规则分开，不能按CSV是否命中判定覆盖。主 CSV 阶段结束后，用户决定是否对确认未覆盖的条目做[补充评估](../upgrade/rule-gap-review.md)。
+行为扫描使用本任务冻结的精确(from,to]查询并与实际DevEco同区间规则包条目比对，结果保存在扫描JSON的officialComparison。规则包已有条目但无affected APIs与确实缺规则分开，不能按CSV是否命中判定覆盖。主 CSV 只读评估结束后、展示方案前，用户决定是否对确认未覆盖的条目做[补充评估](../upgrade/rule-gap-review.md)。

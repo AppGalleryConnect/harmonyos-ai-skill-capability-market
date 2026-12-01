@@ -92,6 +92,10 @@
   .evidence-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; margin-top: 16px; }
   .evidence-grid figure { min-width: 0; margin: 0; }
   .evidence-image { display: block; max-width: 100%; height: auto; margin-bottom: 6px; }
+  .page-comparison-images { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 14px; }
+  .page-image { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); }
+  .page-image figure { margin: 0; }
+  .page-image .evidence-image { max-width: 60%; }
   .detail-body > p, .detail-body > details, .detail-body > div + div { margin-top: 12px; }
   @media (max-width: 900px) { .metrics.six { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @media (max-width: 640px) {
@@ -108,6 +112,7 @@
     .result-heading { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
     .result-copy { grid-column: 1 / -1; grid-row: 2; }
     .result-heading > .state { grid-column: 2; grid-row: 1; }
+    .page-comparison-images { grid-template-columns: 1fr; }
     .resources { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .detail-body { padding: 14px; }
     summary { min-height: 44px; padding-top: 13px; }
@@ -179,6 +184,11 @@
           </tbody></table>
         </div></details>
       </article>
+    </section>
+    <section class="panel" aria-labelledby="page-comparison-title">
+      <div class="section-heading"><h2 id="page-comparison-title">页面前后对比</h2><span class="caption">仅展示U05授权行对应的页面与有效阶段证据</span></div>
+      <article class="result"><div class="result-heading"><div class="result-copy"><h3>目标页待填写</h3><p class="summary-text">路线与完整 rowId 待填写</p></div><span class="state">未验证</span></div>
+        <p>填写页面差异与依据；无法确认动态路由、页面不适用或缺少采集时保留分类原因。</p><div class="page-comparison-images"><div class="page-image"><p class="caption">修改前截图待关联</p></div><div class="page-image"><p class="caption">修改后截图待关联</p></div></div></article>
     </section>
     <section class="panel" aria-labelledby="coverage-title">
       <div class="section-heading"><h2 id="coverage-title">覆盖与未完成项</h2><span class="caption">全部原始行与已选择范围分别记录</span></div>

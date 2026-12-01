@@ -65,6 +65,38 @@ test('HTML保留重复行、失败断言与两阶段事实，并转义不可信�
   assert.equal((html.match(/class="result"/g) ?? []).length, 2);
 });
 
+test('多路线用例按行展示对应源码，正式执行耗时只取回执起止时间', async t => {
+  const { root, plan, summary } = await setup(t);
+  const [c] = plan.cases.cases;
+  const [firstRoute] = plan.routeMap.routes, [firstPoint] = plan.spec.points;
+  const [firstRow, secondRow] = firstPoint.rowRefs;
+  const secondRoute = { ...firstRoute, id: 'other-route', rowRefs: [secondRow], targetPage: 'SecondPage.ets' };
+  firstRoute.rowRefs = [firstRow];
+  firstRoute.targetPage = 'FirstPage.ets';
+  const secondPoint = { ...firstPoint, id: 'other-point', rowRefs: [secondRow], routeId: secondRoute.id };
+  firstPoint.rowRefs = [firstRow];
+  plan.routeMap.routes.push(secondRoute);
+  plan.spec.points.push(secondPoint);
+  c.routeIds = [firstRoute.id, secondRoute.id];
+  c.assertions[0].rowRefs = [firstRow];
+  c.assertions.push({ ...c.assertions[0], id: 'A2', pointId: secondPoint.id, rowRefs: [secondRow] });
+  summary.rows = aggregateRows(plan, summary.phases, summary.mode);
+  summary.executionProgress = { attemptedCases: 2, plannedCases: 2 };
+  await writeFile(path.join(root, 'inputs', 'plan.json'), JSON.stringify(plan));
+  assert.doesNotMatch(await renderTestReport(root, summary), /正式运行耗时/);
+  await writeFile(path.join(root, 'execution.json'), JSON.stringify({
+    startedAt: '2026-11-20T15:00:00.000Z', finishedAt: '2026-11-20T15:00:02.500Z',
+  }));
+  const html = await renderTestReport(root, summary);
+  assert.match(html, /正式运行耗时 2\.5 秒/);
+  const rows = [...html.matchAll(/<article class="result" id="row-\d+">([\s\S]*?)<\/article>/g)];
+  assert.equal(rows.length, 2);
+  assert.match(rows[0][1], /FirstPage\.ets/);
+  assert.doesNotMatch(rows[0][1], /SecondPage\.ets/);
+  assert.match(rows[1][1], /SecondPage\.ets/);
+  assert.doesNotMatch(rows[1][1], /FirstPage\.ets/);
+});
+
 test('仅修改后验证不产生before或比较字段，完整覆盖才能显示通过', async t => {
   const { root, summary } = await setup(t, 'AFTER_ONLY', false);
   let html = await renderTestReport(root, summary);

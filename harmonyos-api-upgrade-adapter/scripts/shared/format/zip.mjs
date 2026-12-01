@@ -15,7 +15,7 @@ function endOfCentralDirectory(buffer) {
   if (buffer.length < 22) throw new Error('ZIP archive is truncated');
   const minimum = Math.max(0, buffer.length - 65_557);
   for (let offset = buffer.length - 22; offset >= minimum; offset -= 1) {
-    if (buffer.readUInt32LE(offset) === END_SIGNATURE) return offset;
+    if (buffer.readUInt32LE(offset) === END_SIGNATURE && offset + 22 + buffer.readUInt16LE(offset + 20) === buffer.length) return offset;
   }
   throw new Error('ZIP end of central directory not found');
 }
@@ -61,7 +61,7 @@ function entryContent(buffer, entry, maxEntrySize) {
   assertRange(buffer, dataOffset, entry.compressedSize, 'entry data');
   const compressed = buffer.subarray(dataOffset, dataOffset + entry.compressedSize);
   const content = entry.method === 0 ? Buffer.from(compressed)
-    : entry.method === 8 ? inflateRawSync(compressed)
+    : entry.method === 8 ? inflateRawSync(compressed, { maxOutputLength: Math.max(1, entry.uncompressedSize) })
       : null;
   if (!content) throw new Error(`Unsupported ZIP compression method ${entry.method}: ${entry.name}`);
   if (content.length !== entry.uncompressedSize) throw new Error(`ZIP entry size mismatch: ${entry.name}`);
@@ -76,12 +76,28 @@ export async function readZipTextEntries(archivePath, predicate = () => true, {
   maxEntrySize = 16 * 1024 * 1024,
   maxTotalSize = 64 * 1024 * 1024,
 } = {}) {
-  const buffer = await readFile(archivePath);
+  return zipEntries(await readFile(archivePath), predicate, { maxEntrySize, maxTotalSize })
+    .map(({ name, bytes }) => ({ name, text: bytes.toString('utf8') }));
+}
+
+export function zipEntries(buffer, predicate, { maxEntrySize, maxTotalSize }) {
   const selected = centralEntries(buffer).filter(entry => predicate(entry.name));
   const total = selected.reduce((sum, entry) => sum + entry.uncompressedSize, 0);
   if (total > maxTotalSize) throw new Error('Selected ZIP entries exceed the allowed total size');
   return selected.map(entry => ({
     name: entry.name,
-    text: entryContent(buffer, entry, maxEntrySize).toString('utf8'),
+    bytes: entryContent(buffer, entry, maxEntrySize),
   }));
+}
+
+// A HAP signature block ends immediately before the ZIP central directory.
+export async function hasHapSignatureBlock(archivePath) {
+  const buffer = await readFile(archivePath);
+  const directory = buffer.readUInt32LE(endOfCentralDirectory(buffer) + 16);
+  if (directory < 32 || directory > buffer.length) return false;
+  const footer = buffer.subarray(directory - 32, directory);
+  const count = footer.readUInt32LE(0), size = footer.readBigUInt64LE(4);
+  const version = footer.readUInt32LE(28), magic = footer.toString('ascii', 12, 28);
+  return count > 0 && size > BigInt(32 + count * 12) && size <= BigInt(directory) &&
+    ((version === 2 && magic === 'HAP Sig Block 42') || (version === 3 && magic === '<hap sign block>'));
 }

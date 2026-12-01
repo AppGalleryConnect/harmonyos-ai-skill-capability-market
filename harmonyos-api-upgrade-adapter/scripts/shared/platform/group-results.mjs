@@ -265,6 +265,9 @@ export async function diagnoseProjectGroups(options, { details = false } = {}) {
   const result = { validationScope: 'STRUCTURE_ONLY', projectKey: participant.projectKey, rowCount: state.raw.rows.length, pendingCount: state.pendingCount, ...state.pendingCounts,
     groupCount: state.records.length, gapCount: state.gaps.length + state.inspected.statistics.unresolvedRowCount, pendingGroups,
     ...(state.ruleGaps?.counts ?? {}), ...(state.rnohReviews?.counts ?? {}) };
+  // 版本缺项显式列出，模型在生成报告前可按 U09 用 record-versions 补齐有依据的字段。
+  if (state.runtimeScope) result.runtimeScope = state.runtimeScope;
+  if (options.mode === 'upgrade' && state.versionPending?.length) result.versionPending = state.versionPending;
   if (details) result.pendingRows = state.raw.rowIds.flatMap(rowId => {
     const row = state.canonical.get(rowId), pending = fields(row);
     return pending.length ? [{ rowId, ...owners.get(rowId), category: row.category ?? null, outcome: row.outcome,
@@ -335,7 +338,7 @@ export async function prepareProjectGroups(options) {
   const { task, participant } = await taskProject(options), mode = options.mode, layout = participant.outputLayout;
   const scan = await readProjectScan(participant, mode), progress = await optionalJson(layout.progressPath);
   const value = progress.value ?? { mode, taskFile: task.taskFile, projectKey: participant.projectKey, project: participant.projectRoot,
-    batchId: participant.initialBatchId, versions: {}, decisions: {}, delivery: { directory: layout.deliveryDirectory, adaptedCsv: layout.adaptedCsv },
+    batchId: participant.initialBatchId, versions: {}, decisions: mode === 'upgrade' ? { baselineBuild: { action: 'SKIP' } } : {}, delivery: { directory: layout.deliveryDirectory, adaptedCsv: layout.adaptedCsv },
     source: { copyPath: layout.rawCsv, sha256: scan.raw.sha256, inputRows: scan.raw.rows.length }, groups: [], next: '完成分组评估与逐行判断' };
   if (value.source?.sha256 && value.source.sha256 !== scan.raw.sha256) throw new Error('进度原始扫描身份与当前输入不一致');
   if (!Array.isArray(value.groups)) throw new Error('进度 groups 必须为数组');

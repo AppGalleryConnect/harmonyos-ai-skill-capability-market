@@ -11,8 +11,8 @@ export const caseSnapshot = JSON.stringify({
   verify_target: [{ op: 'require_visible', args: [{ text: '1234' }], save: 'target' }],
   scenarios: [{ op: 'check', args: ['A1', { $ref: ['target', 'attributes', 'text'] }] }],
 });
-export function fixture() {
-  const source = createSource(bytes, 'app', 'all');
+export function fixture(csv = bytes) {
+  const source = createSource(csv, 'app', 'all');
   const refs = source.rows.map(r => ({ sourceId: source.sourceId, rowId: r.rowId }));
   return { schemaVersion: 1, sources: [source],
     routeMap: { schemaVersion: 1, routes: [{ id: 'home', rowRefs: refs,

@@ -6,6 +6,7 @@ import { hyperlink } from '../../shared/format/csv.mjs';
 import { canonicalHarmonyVersion } from '../../shared/platform/version.mjs';
 import { sha256 } from '../../shared/io/fs-utils.mjs';
 import { inside } from '../../shared/platform/source-scope.mjs';
+import { codeLines } from '../core/text-lines.mjs';
 
 export const RNOH_RULE_PREFIX = 'RNOH-';
 export const RNOH_LAYERS = Object.freeze({ native: 'RNOH 原生框架', rnohJs: 'RNOH JS 层', business: 'RN 业务 JS', host: '宿主 ArkTS' });
@@ -189,20 +190,7 @@ export function bindRnohRules(rules, officialEntries = []) {
   return { bound, unbound };
 }
 
-// Blank comments while keeping line numbers, so commented-out code is not reported as an impact.
-export function codeLines(text) {
-  let block = false;
-  return text.replace(/\r\n?/g, '\n').split('\n').map(raw => {
-    let line = '', i = 0;
-    while (i < raw.length) {
-      if (block) { const end = raw.indexOf('*/', i); if (end < 0) { i = raw.length; break; } block = false; i = end + 2; continue; }
-      const start = raw.indexOf('/*', i);
-      if (start < 0) { line += raw.slice(i); break; }
-      line += raw.slice(i, start); block = true; i = start + 2;
-    }
-    return /^\s*\/\//.test(line) ? '' : line;
-  });
-}
+export { codeLines };
 
 /** RN business JS that ships in the bundle: same file set for impact scanning and bundle freshness checks. */
 export function rnBusinessSources(jsRoot, harmonyRoot) {

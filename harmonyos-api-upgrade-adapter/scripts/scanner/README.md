@@ -6,6 +6,8 @@
 
 配套 Adapter 的 `--mode upgrade` 仅扫描 DevEco 插件的四类非废弃变更，保留逐位置与列信息；单独报告官方文档的规则缺失、无变更版本及工程相关性。两个模式均使用实际编译 SDK 声明，允许 compile SDK 高于 target；deprecated 保留既有报告与范围协议。
 
+行为扫描从所选安装的 API Change Assistant JAR 读取 `apiChangeRule/apiChangeRule.json`。任一组有条目时，合并 `ruleRecommend` 和 `ruleOptional`，按规则 ID 与精确 SDK 版本匹配本轮区间内的候选规则，并应用工程适用性过滤。两组均无条目或清单缺失时沿用原范围，读取失败或清单损坏时同时给出警告。扫描 JSON 和 coverage 的 `devecoRuleScope` 以 `LISTED` 记录清单范围和 `includedGroups`，同时保留来源哈希与排除明细。完整规则包及确认身份的推荐、可选清单条目参与官网覆盖比对。
+
 版本变更查询和 `upgrade` 使用 `references/changelogs/` 中的官方正文和 `changelogs-index.json`。索引登记相对路径、正文哈希和官方总览条目。自定义行为资料通过 `--references` 指定，索引与正文一起放在该目录内。
 
 `deprecated` 的规则检查、扫描和复扫从目标 SDK 与 DevEco 废弃规则包取证。ArkTS 命中保留 SDK 声明和可关联的公开 API 参考页，C/C++ 命中记录规则包来源。废弃命中逐位置进入主 CSV，Title 为纯文本。
@@ -17,11 +19,13 @@
 - 原生模块需要构建时，每次真实重建前，扫描器都会调用发现的 `ohpm` 执行 `ohpm install`（即使 `oh_modules` 已存在）（10 分钟超时）；`ohpm` 不可用时以 `OHPM_UNAVAILABLE` 失败。
 - 显式 `--to` 时要求编译 SDK ≥ 该目标；省略 `--to` 时使用所选 SDK `sdk-pkg.json` 的版本。SDK26/target20 报告 compileSdk=26、targetSdk=20，声明来源与哈希均属于真实 SDK26；废弃项过滤上限为目标 API20。
 
-`inspect-environment [--sdk <SDK>] [--deveco-home <IDE>] [--project <工程>] [--to <版本>] [--output <环境JSON>]` 为只读环境入口：省略--sdk时读取DEVECO_SDK_HOME，显式路径优先且无效不回退，两者都缺失返回SDK_PATH_REQUIRED。SDK 接受根或 default，IDE 接受 macOS .app/Contents 或 Windows 安装根；一次返回元数据、覆盖状态、工具路径及版本探测结果，sdkRoot/sdkDefaultRoot/sdkPackagePath分别给出SDK根、default目录和元数据文件，后续直接复用，不手动拼层级。Node/Java/ohpm/Hvigor 并行查询，每项10秒超时，返回独立缺失/失败/超时，不扫描源码、不读取规则、不安装依赖。--output自动创建父目录并保存与stdout兼容的完整JSON，空版本保留null；Windows受控探测不分离启动，进程诊断区分退出与管道关闭。显式 IDE 无效时不切换到其他安装；未传 IDE 时使用 DEVECO_HOME 或 SDK 所属安装。
+`inspect-environment [--sdk <SDK>] [--deveco-home <IDE>] [--project <工程>] [--to <版本>] [--output <环境JSON>]` 为只读环境入口：显式参数优先于对应的 DEVECO_SDK_HOME 或 DEVECO_HOME。只给一项时按安装布局推导另一项。两项都缺失时仅 macOS 检查 `/Applications/DevEco-Studio.app`，该目录不存在或 Windows 缺路径时以退出码 1 返回 SDK_PATH_REQUIRED，stderr 的 error.details 含宿主 ask 使用的 question 和 options。SDK 接受根或 default，IDE 接受 macOS .app/Contents 或 Windows 安装根；一次返回元数据、覆盖状态、工具路径及版本探测结果，sdkRoot/sdkDefaultRoot/sdkPackagePath分别给出SDK根、default目录和元数据文件，后续直接复用，不手动拼层级。Node/Java/ohpm/Hvigor 并行查询，每项10秒超时，返回独立缺失/失败/超时，不扫描源码、不读取规则、不安装依赖。--output自动创建父目录并保存与stdout兼容的完整JSON，空版本保留null；Windows受控探测不分离启动，进程诊断区分退出与管道关闭。显式 IDE 无效时不切换到其他安装；未传 IDE 时使用 DEVECO_HOME 或 SDK 所属安装。
 
 `scan` 和 `inspect-rules` 必须显式传入 `--mode upgrade` 或 `--mode deprecated`；缺失模式、full 或未知模式以 `SCAN_MODE_INVALID` 拒绝，且不读取 SDK、不创建输出目录。有效请求在启动扫描后端前读取所选 IDE 的 `product-info.json`，按三段／四段数字版本的前三段比较最低门槛并保留完整版本。元数据缺失、损坏或版本无法识别时返回 `DEVECO_VERSION_UNRESOLVED`，请修复本地环境或通过 `--deveco-home` 指定有效安装。不能从 SDK 或目录名猜测 IDE 版本，命令行工具包中的 SDK 不替代 IDE 扫描组件。
 
-IDE 过低时，`inspect-environment` 在 `devecoCompatibility.message` 返回升级指引，`scan` 和 `inspect-rules` 通过 `DEVECO_TARGET_NOT_COVERED` 返回同一提示。按提示下载满足最低要求的 DevEco Studio，安装覆盖目标的 SDK 后重新检查环境。[华为官方下载中心](https://developer.huawei.com/consumer/cn/download/)
+IDE 过低时，`inspect-environment` 在 `devecoCompatibility.message` 返回升级指引，`scan` 和 `inspect-rules` 通过 `DEVECO_TARGET_NOT_COVERED` 返回同一提示；IDE 版本无法识别时，`inspect-environment` 同样在 `devecoCompatibility.message` 说明原因，`scan` 和 `inspect-rules` 通过 `DEVECO_VERSION_UNRESOLVED` 返回同一提示。SDK 低于 `--to` 目标时，`inspect-environment` 的 `sdkCompatibility` 为 `TOO_OLD`，并在 `message` 写明已装 SDK 和目标。之后是指定其他安装重新检查还是停止本次任务，由 Adapter 的两条流程向用户提问决定。[华为官方下载中心](https://developer.huawei.com/consumer/cn/download/)
+
+任务预检追加 `--task <taskFile> --mode upgrade|deprecated`，并传已登记的 `--project` 和原目标 `--to`。预检或扫描确认覆盖不足时，任务索引会阻止该功能的扫描、导入和报告交付，返回 `TASK_TOOLCHAIN_BLOCKED`。同一工程和目标复检通过后可继续。
 
 ## 执行扫描
 
@@ -71,6 +75,8 @@ Windows 的 `.cmd`/`.bat`、超时进程树和含空格或中文的路径由共�
 
 行为／UX 变更区间为 `(from, to]`，但 API 12 固定作为已适配基线，其规则不进入扫描后端并在 `coverage.json` 中记录排除原因。官方正文在哈希校验前将 CRLF／CR 统一为 LF。SDK 声明索引与 ArkTS compiler host 使用相同的平台文件身份，兼容 Windows 的分隔符和大小写差异。`index` 后端保留所选模块解析上下文；限定范围时使用 `--scanFilePaths`，按模块分组并按命令行长度分批。当 DevEco 入口请求缺失的 `ApiScan.worker.ts` 时，仅在子进程内将它定向同目录已安装的 `worker.js`。API 定义变更仍按 `(from, to]`；废弃 API 按目标 SDK 全量状态检测。可重复传入 `--scan-module <根配置模块名>` 或 `--scan-dir <目录>`。同类选择取并集，两类同时指定取交集；已注册的工程外模块受支持。模块扫描使用所选模块路径，目录扫描使用所选文件集合，不支持准确范围时返回 `SCAN_SCOPE_UNSUPPORTED`，不扩大到整个工程。目录内未被当前构建引用的源码也会报告；最终报告再次校验实际文件集合；`oh_modules`、`node_modules`、构建目录、`.hvigor`、测试目录及 Hvigor 构建脚本不作为应用扫描源码；依赖声明仅供类型解析。
 
+`--third-party-libs auto|off` 默认为 `auto`。行为扫描从 ohpm 锁文件采集工程各模块直接声明的三方库。主锁缺失时从模块声明和模块锁取得可核实的解析版本。废弃扫描附带各库的 `module.json` 与版本覆盖事实。清单写入扫描 JSON 的 `thirdPartyLibs`。系统库 `@ohos/hypium` 由系统侧保证，不进清单也不读取，只在 `systemLibraryCount` 记数。
+
 SDK 声明无法解析、系统模块／接口未解析，或源码、构建配置、已分析依赖、SDK／解析器在发布前发生变化时，严格扫描失败。失败原因保存到 diagnostics／完整扫描 JSON，不得声称 `COMPLETE`。无关非系统模块的缺失导出记录为显式类型证据警告；不会按工程名绕过。C++ 超时仍为非阻断异常，明确标记结果可能不完整并允许后续流程继续。
 
 C/C++ 增强扫描按三档启用，`diagnostics.warnings` 写明当前构建所处的档位：
@@ -93,7 +99,7 @@ Windows C/C++ 扫描明确遇到系统内存提交错误 1455，且调用环境�
 
 默认保持工程根目录扫描，自动剪枝 .opencode、.claude、.agents、.codex 等工具目录并保护注册模块；不按备份后缀、old、copy或日期猜测排除。scan可重复传入 --exclude-dir "<目录>"，相对路径基于工程根，按物理目录排除且不支持glob。排除集合写入范围证据；复扫沿用基线策略，不允许改变排除目录缩小范围。排除涉及模块内部时必须使用后端准确文件范围，不支持则失败，不撤销排除扩大扫描。
 
-行为扫描复用版本变更查询，按冻结的精确(from,to]与原始规则包条目比对，扫描JSON附加officialComparison。规则包中有条目但无affected APIs不等于缺规则。主 CSV 阶段结束后，用户决定是否对确认未覆盖项进行[补充评估](../../references/upgrade/rule-gap-review.md)。
+行为扫描复用版本变更查询，按冻结的精确(from,to]与原始规则包条目比对，扫描JSON附加officialComparison。规则包中有条目但无affected APIs不等于缺规则。主 CSV 只读评估结束后、展示方案前，用户决定是否对确认未覆盖项进行[补充评估](../../references/upgrade/rule-gap-review.md)。
 
 SDK 内部缺失导出会按工程实际使用的声明和公开导出分析影响；证明无关时记为 `UNUSED_SDK_IMPORT_NOT_RESOLVED` 并保留证明，相关缺失仍阻断。不按模块名硬编码豁免。API Level 简写如 `--from 13` 由与 Adapter 共用的版本入口解析。
 废弃分析从 SDK 的 ets-loader 配置继承 lib、types、typeRoots 和 noLib，使用 SDK 自带解析器转换，避免意外加载 DOM 声明；配置及继承来源纳入 SDK 快照。缺少明确的标准库选择、配置非法或指定库不可读时返回 SDK_COMPILER_OPTIONS_INVALID，不静默使用 TypeScript 默认库。路径匹配按工程快照建立规范路径索引和物理身份缓存，避免每条命中遍历全部源文件；报告仍保留原登记路径及全部行身份。
@@ -139,7 +145,7 @@ SDK 内部缺失导出会按工程实际使用的声明和公开导出分析影�
 
 ## 行为规则的工程适用性
 
-`upgrade` 根据工程配置确认本次应用及扫描范围采用 Stage 模型后，从本轮 DevEco 后端输入中排除 `CH2026010615012`。遇到 FA 配置、归属不明或独立 HAR 时保留该规则。扫描 JSON 和 coverage 的 `projectApplicability` 记录规则、原因、产品、模块及配置哈希。官方比对继续保留规则包覆盖结论，工程状态为 `EXCLUDED_BY_PROJECT_APPLICABILITY`。Resource 类型扩展（`383`）以及其他插件实际命中继续交由模型结合原文和工程评估。
+`upgrade` 根据工程配置确认本次应用及扫描范围采用 Stage 模型后，从本轮 DevEco 后端输入中排除 `CH2026010615012`。已注册模块与工程根之间的外围应用（如包着 HAR 的独立壳工程）按同一标准核对：`AppScope` 声明 bundleName 且其全部注册模块均为 Stage 才计入证明，否则视为归属不明。不属于任何已注册模块的源码不交给 DevEco 扫描，不参与归属判定。遇到 FA 配置、归属不明或独立 HAR 时保留该规则。扫描 JSON 和 coverage 的 `projectApplicability` 记录规则、原因、产品、模块、外围应用及配置哈希。官方比对继续保留规则包覆盖结论，工程状态为 `EXCLUDED_BY_PROJECT_APPLICABILITY`。Resource 类型扩展（`383`）以及其他插件实际命中继续交由模型结合原文和工程评估。
 
 废弃 API 的 `Replacement API` 提供替代提示，准确的 `Replacement Source` 和目标 SDK `@useinstead` 证据从完整 JSON 读取，供后续 skill 完成代码迁移和验证。
 

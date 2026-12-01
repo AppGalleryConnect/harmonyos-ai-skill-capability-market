@@ -7,6 +7,7 @@ import { skillFrontmatter } from './skill-frontmatter.mjs';
 import { validateEvaluations, validateGuideLinks, validateReportTemplates } from './skill-content.mjs';
 import { bundledScanVersions, scanVersionCatalogSource } from '../../shared/platform/scan-versions.mjs';
 import { loadQueryCatalog } from '../../shared/platform/changelog-catalog.mjs';
+import { loadThirdPartyAnalysis } from '../../shared/platform/third-party-analysis.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const skillFile = path.join(skillRoot, 'SKILL.md');
@@ -41,26 +42,42 @@ for (const resource of ['harmony-api-scan.mjs', 'deveco-worker-compat.cjs']) {
     throw new Error(`Bundled scanner runtime is missing: ${resource}`);
   }
 }
-for (const resource of ['process.mjs', 'fs.mjs', 'paths.mjs', 'deveco-home.mjs', 'deveco-version.mjs','version.mjs','source-types.mjs','scan-versions.mjs','scan-version-catalog.json','sdk-layout.mjs','artifact-layout.mjs','task-context.mjs','changelog-index.mjs','scan-mode.mjs','scan-inspection.mjs']) {
+for (const resource of ['process.mjs', 'fs.mjs', 'paths.mjs', 'deveco-home.mjs', 'deveco-version.mjs','version.mjs','source-types.mjs','scan-versions.mjs','scan-version-catalog.json','sdk-layout.mjs','artifact-layout.mjs','task-context.mjs','changelog-index.mjs','scan-mode.mjs','scan-inspection.mjs','third-party-analysis.mjs','third-party-reviews.mjs']) {
   if (!(await pathExists(path.join(skillRoot, 'scripts', 'shared', 'platform', resource)))) {
     throw new Error(`Shared platform resource is missing: ${resource}`);
   }
 }
 if (!(await pathExists(path.join(skillRoot, 'scripts', 'shared', 'format', 'upgrade-results.mjs'))))
   throw new Error('Shared upgrade result formatter is missing');
+if (!(await pathExists(path.join(skillRoot, 'scripts', 'shared', 'format', 'third-party-results.mjs'))))
+  throw new Error('Shared third-party result formatter is missing');
+if (!(await pathExists(path.join(skillRoot, 'scripts', 'scanner', 'third-party', 'libs.mjs'))))
+  throw new Error('Bundled third-party inventory scanner is missing');
+if (!(await pathExists(path.join(skillRoot, 'references', 'common', 'third-party-libs.md'))))
+  throw new Error('Third-party dependency guide is missing');
+for (const resource of ['scripts/maintenance/third-party-table.mjs', 'scripts/maintenance/references/xlsx.mjs'])
+  if (!await pathExists(path.join(skillRoot, resource))) throw new Error(`Bundled third-party analysis table tool is missing: ${resource}`);
+// The landed third-party analysis table goes through the same loader the lookup uses, so a broken
+// index, hash, column mapping or versions file fails validation exactly where the flow would.
+const thirdPartyAnalysis = await loadThirdPartyAnalysis();
 for (const resource of ['scripts/csv/cli.mjs', 'scripts/changelog/cli.mjs', 'scripts/shared/platform/changelog-catalog.mjs', 'scripts/shared/format/scan-input.mjs', 'scripts/shared/format/deprecated-results.mjs', 'scripts/scanner/core/environment.mjs'])
   if (!await pathExists(path.join(skillRoot, resource))) throw new Error(`Bundled deterministic tool is missing: ${resource}`);
 for (const resource of ['scripts/shared/platform/entrypoint.mjs', 'scripts/report/cli.mjs', 'scripts/report/render.mjs', 'scripts/toolchain/cli.mjs', 'scripts/toolchain/build.mjs', 'templates/adapt-report-data.json'])
   if (!await pathExists(path.join(skillRoot, resource))) throw new Error(`Bundled delivery tool is missing: ${resource}`);
-for (const resource of ['scripts/shared/platform/group-results.mjs', 'scripts/report/prepare.mjs', 'scripts/report/publication.mjs'])
+for (const resource of ['scripts/shared/platform/group-results.mjs', 'scripts/shared/platform/input-basis.mjs', 'scripts/shared/platform/runtime-verdict.mjs', 'scripts/report/prepare.mjs', 'scripts/report/publication.mjs'])
   if (!await pathExists(path.join(skillRoot, resource))) throw new Error(`Bundled row projection resource is missing: ${resource}`);
 for(const resource of ['agents/upgrade-assess-change.md','agents/upgrade-fix-file.md','templates/upgrade-spec.md','templates/upgrade-test-report.html','references/upgrade/upgrade-workflow.md','references/deprecated/deprecated-api-adaptation.md','references/common/verification.md','references/common/troubleshooting.md','templates/progress.md','templates/results.md','templates/upgrade-report.html','templates/deprecated-report.html','references/common/arkts-coding-standards.md'])
   if(!await pathExists(path.join(skillRoot,resource)))throw new Error(`Document-driven Skill resource is missing: ${resource}`);
-for (const resource of ['cli.mjs', 'contracts.mjs', 'runs.mjs', 'io.mjs', 'generate.mjs', 'execute.mjs', 'report.mjs', 'report-html.mjs', 'package-identity.mjs',
-  'python/runtime.py', 'python/worker.py', 'python/case_data.py', 'requirements.txt', 'requirements-lock.txt']) {
+for (const resource of ['cli.mjs', 'contracts.mjs', 'runs.mjs', 'io.mjs', 'generate.mjs', 'execute.mjs', 'report.mjs', 'report-html.mjs', 'package-identity.mjs', 'check-scripts.mjs', 'judgments.mjs', 'visual-review.mjs',
+  'semantic-baseline.mjs', 'smoke-scope.mjs', 'preflight.mjs', 'environment.mjs', 'environment-profile.mjs', 'regression.mjs', 'page-scope.mjs', 'page-cases.mjs', 'page-audit.mjs', 'page-model.mjs', 'page-source.mjs', 'page-graph.mjs', 'page-trace.mjs',
+  'python/runtime.py', 'python/worker.py', 'python/case_data.py', 'python/environment.py', 'requirements.txt', 'requirements-lock.txt', 'requirements-macos-x64.txt']) {
   if (!await pathExists(path.join(skillRoot, 'scripts', 'runtime', resource))) throw new Error(`Runtime resource is missing: ${resource}`);
 }
 const evaluations = await validateEvaluations(skillRoot, name);
 const guideLinks = await validateGuideLinks(skillRoot);
 const reportTemplates = await validateReportTemplates(skillRoot);
-process.stdout.write(`${JSON.stringify({ valid: true, name, evaluations, guideLinks, reportTemplates }, null, 2)}\n`);
+process.stdout.write(`${JSON.stringify({ valid: true, name, evaluations, guideLinks, reportTemplates,
+  thirdPartyAnalysis: { datasets: thirdPartyAnalysis.datasets.map(dataset => ({ target: dataset.name, rows: dataset.rows.length,
+    analyzed: dataset.rows.filter(row => row.analyzed).length, tableSha256: dataset.table.sha256 })),
+    versions: thirdPartyAnalysis.versions ? { checkedAt: thirdPartyAnalysis.versions.checkedAt, packages: thirdPartyAnalysis.versions.packages.size } : null } },
+  null, 2)}\n`);

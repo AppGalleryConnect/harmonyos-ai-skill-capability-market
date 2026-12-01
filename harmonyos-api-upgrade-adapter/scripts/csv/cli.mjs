@@ -17,11 +17,16 @@ import { readTaskView } from '../shared/platform/task-view.mjs';
 import { writeProjectCsv } from './project.mjs';
 import { decodeCsvBuffer } from '../shared/format/scan-input.mjs';
 import { recordVerification } from './verification.mjs';
+import { recordBuildAnalysis } from './build-analysis.mjs';
+import { recordVersions } from './versions.mjs';
 import { prepareRuleGapReviews, recordRuleGapDecision, recordRuleGapReview } from './rule-gaps.mjs';
 import { recordRnohReview } from './rnoh-review.mjs';
+import { lookupThirdParty, recordThirdPartyReview } from './third-party.mjs';
 import { withReceiptOutput } from './storage.mjs';
 
 const help = `固定 CSV 工具（只读取、统计和格式化，不判断适配语义）
+  third-party-lookup --task <taskFile> --project <工程> --mode upgrade [--output <只读查表JSON>] [--record]
+  record-third-party-review --task <taskFile> --project <工程> --mode upgrade --input <三方库源码分析JSON>
   record-rule-gap-decision --task <taskFile> --project <工程> --mode upgrade --input <补充评估决定JSON>
   prepare-rule-gaps --task <taskFile> --project <工程> --mode upgrade
   record-rule-gap-review --task <taskFile> --project <工程> --mode upgrade --input <独立补充评估JSON>
@@ -32,21 +37,24 @@ const help = `固定 CSV 工具（只读取、统计和格式化，不判断适�
   prepare-spec --task <taskFile> --project <工程> --mode upgrade --input <方案JSON> --output <spec.md>
   record-approval --task <taskFile> --project <工程> --mode upgrade --input <明确批准JSON>
   record-decision --task <taskFile> --project <工程> --mode upgrade --input <批准或不实施决定JSON>
+  record-versions --task <taskFile> --project <工程> --mode upgrade --input <版本与配置实施事实JSON>
   record-verification --task <taskFile> --project <工程> --mode upgrade --input <真实验证引用JSON>
+  record-build-analysis --task <taskFile> --project <工程> --mode upgrade --input <构建报错的原因与解决方案JSON>
   draft-resolution --task <taskFile> --project <工程> --mode upgrade --group <ID> --output <处理草稿JSON> [--approval <批准ID>] [--review] [--row-id <完整rowId> ...]
   update-resolution --task <taskFile> --project <工程> --mode upgrade --group <ID> --input <处理更新JSON>
   verify --task <taskFile> --project <工程> --mode upgrade [--adapted <结果CSV>] [--report <报告HTML>]
   prepare --task <taskFile> --project <工程> --mode upgrade|deprecated
-  validate --task <taskFile> --project <工程> --mode upgrade|deprecated [--details] [--output <只读诊断JSON>]
-  inspect --task <taskFile> --project <工程> --mode upgrade|deprecated [--group <分组ID>] [--output <只读输入JSON>]
+  validate --task <taskFile> --project <工程> --mode upgrade|deprecated [--details | --summary] [--output <只读诊断JSON>]
+  inspect --task <taskFile> --project <工程> --mode upgrade|deprecated [--summary | --group <分组ID>] [--output <只读输入JSON>]
   write --task <taskFile> --project <工程> --mode upgrade|deprecated [--output <另存CSV>] [--column-prefix <废弃本轮ID>]
   inspect --mode upgrade|deprecated --scan <原CSV> --project <工程> [--scan-json <同批JSON>]
   write --mode upgrade|deprecated --scan <原CSV> --results <逐行JSON> --output <结果CSV> [--column-prefix <废弃本轮ID>]
 独立 inspect/write 可追加 --encoding auto|utf-8|gb18030（默认 utf-8）；任务模式复用导入编码。
-import-assessment、record-approval、record-decision、record-rule-gap-decision、record-rnoh-review、update-resolution、verify 可追加 --receipt-output <新回执JSON>。
+import-assessment、record-approval、record-decision、record-rule-gap-decision、record-rnoh-review、record-third-party-review、record-versions、update-resolution、verify 可追加 --receipt-output <新回执JSON>。
+third-party-lookup 先匹配内置分析表，再对未命中的直接依赖核对已安装库的 target API。--output 另存完整结果，--record 登记查表和核对结果。
 截图列使用 runtime csv 命令重新审计后输出。`;
 const readJson = async file => JSON.parse((await readFile(file, 'utf8')).replace(/^\ufeff/, ''));
-const receiptCommands = new Set(['import-assessment', 'record-approval', 'record-decision', 'record-rule-gap-decision', 'record-rnoh-review', 'update-resolution', 'verify']);
+const receiptCommands = new Set(['import-assessment', 'record-approval', 'record-decision', 'record-rule-gap-decision', 'record-rnoh-review', 'record-third-party-review', 'record-versions', 'update-resolution', 'verify']);
 
 async function physical(file) {
   let current = path.resolve(file), tail = [];
@@ -74,7 +82,8 @@ async function saveTaskJson({ result, state }, options, outputPath) {
     if (error.code !== 'EEXIST') throw error;
     if (await readFile(output, 'utf8') !== bytes) throw new Error(`输出已存在且内容不同，请另存：${output}`);
   }
-  return { output, projectKey: result.projectKey, rowCount: result.rowCount ?? result.group?.rowCount ?? result.statistics.rowCount,
+  // Not every saved result carries row statistics (the third-party lookup does not).
+  return { output, projectKey: result.projectKey, rowCount: result.rowCount ?? result.group?.rowCount ?? result.statistics?.rowCount ?? null,
     ...(result.statistics ? { groupId: result.group?.id ?? null } : {}),
     ...(typeof result.pendingCount === 'number' ? { pendingCount: result.pendingCount } : {}) };
 }
@@ -99,7 +108,7 @@ export async function writeResults({ mode, scan, results, output, columnPrefix =
 export async function main(argv) {
   const [command, ...rest] = argv;
   if (!command || ['help', '--help', '-h'].includes(command)) return { usage: help };
-  const operations={'prepare-rule-gaps':prepareRuleGapReviews,'record-rule-gap-decision':recordRuleGapDecision,'record-rule-gap-review':recordRuleGapReview,'record-rnoh-review':recordRnohReview,'draft-assessment':draftAssessment,'check-assessment':checkAssessment,'import-assessment':importAssessment,'prepare-spec':prepareSpec,'record-approval':recordApproval,'record-decision':recordApproval,'record-verification':recordVerification,'draft-resolution':draftResolution,'update-resolution':updateResolution,verify:verifyDelivery};
+  const operations={'prepare-rule-gaps':prepareRuleGapReviews,'record-rule-gap-decision':recordRuleGapDecision,'record-rule-gap-review':recordRuleGapReview,'record-rnoh-review':recordRnohReview,'third-party-lookup':lookupThirdParty,'record-third-party-review':recordThirdPartyReview,'record-versions':recordVersions,'draft-assessment':draftAssessment,'check-assessment':checkAssessment,'import-assessment':importAssessment,'prepare-spec':prepareSpec,'record-approval':recordApproval,'record-decision':recordApproval,'record-verification':recordVerification,'record-build-analysis':recordBuildAnalysis,'draft-resolution':draftResolution,'update-resolution':updateResolution,verify:verifyDelivery};
   if (!Object.hasOwn(operations, command) && !['inspect', 'write', 'prepare', 'validate'].includes(command)) throw new Error(command === 'report'
     ? '未知命令: report。报告由独立入口生成：node "<skill-root>/scripts/report/cli.mjs" render --task <taskFile> --mode upgrade|deprecated'
     : `未知命令: ${command}`);
@@ -114,7 +123,7 @@ export async function main(argv) {
     const options={taskFile:requireString(args,'task'),projectPath:requireString(args,'project'),mode};
     if (['draft-assessment','check-assessment','import-assessment','draft-resolution','update-resolution'].includes(command)) options.groupId=requireString(args,'group');
     if (['draft-assessment','prepare-spec','draft-resolution'].includes(command)) options.output=requireString(args,'output');
-    if (['record-rule-gap-decision','record-rule-gap-review','record-rnoh-review','check-assessment','import-assessment','prepare-spec','record-approval','record-decision','record-verification','update-resolution'].includes(command)) options.input=requireString(args,'input');
+    if (['record-rule-gap-decision','record-rule-gap-review','record-rnoh-review','record-third-party-review','record-versions','check-assessment','import-assessment','prepare-spec','record-approval','record-decision','record-verification','record-build-analysis','update-resolution'].includes(command)) options.input=requireString(args,'input');
     if (command==='import-assessment') { options.reassess=booleanArg(args.reassess); options.reason=args.reason===undefined?'':requireString(args,'reason'); }
     if (command==='draft-resolution') {
       const supported = ['_', 'task', 'project', 'mode', 'group', 'output', 'approval', 'review', 'row-id'];
@@ -125,6 +134,14 @@ export async function main(argv) {
       if (args['row-id'] !== undefined) options.rowIds = [args['row-id']].flat();
     }
     if (command==='verify') { options.adapted=args.adapted===undefined?undefined:requireString(args,'adapted');options.report=args.report===undefined?undefined:requireString(args,'report'); }
+    if (command==='third-party-lookup') {
+      if (args.input!==undefined || args['receipt-output']!==undefined) throw new Error('third-party-lookup 不接受 --input 与 --receipt-output；用 --output 另存完整结果，用 --record 写入进度');
+      // The lookup result can be long (table analyses and usage candidates), so it may be saved as a read-only JSON.
+      const lookup = await lookupThirdParty({...options,record:booleanArg(args.record)});
+      if (args.output === undefined) return lookup.result;
+      return { ...await saveTaskJson(lookup, options, requireString(args, 'output')), status: lookup.result.status,
+        ...(lookup.result.counts ? { counts: lookup.result.counts } : {}) };
+    }
     const run = () => operations[command](options);
     return args['receipt-output'] === undefined ? run() : withReceiptOutput(command, requireString(args, 'receipt-output'), run);
   }
@@ -133,11 +150,23 @@ export async function main(argv) {
     const options = { taskFile: requireString(args, 'task'), projectPath: requireString(args, 'project'), mode };
     if (command === 'prepare') return prepareProjectGroups(options);
     if (command === 'validate') {
+      if (args.summary !== undefined && (args.details !== undefined || args.output !== undefined))
+        throw new Error('--summary 单独输出摘要；完整诊断可使用 --details 或 --output');
       const diagnostic = await diagnoseProjectGroups(options, { details: booleanArg(args.details) });
+      if (booleanArg(args.summary)) {
+        const { rowCount, pendingCount, runtimeScope, validationScope, gapCount } = diagnostic.result;
+        return { validationScope, rowCount, pendingCount, gapCount, runtimeScope };
+      }
       return args.output === undefined ? diagnostic.result : saveTaskJson(diagnostic, options, requireString(args, 'output'));
     }
     if (command === 'inspect') {
       const { result, state } = await inspectProjectGroups(options, args.group === undefined ? null : requireString(args, 'group'));
+      if (booleanArg(args.summary)) {
+        if (args.group !== undefined || args.output !== undefined) throw new Error('inspect --summary 用于查看分组索引；单组详情使用 --group');
+        return { projectKey: result.projectKey, sourceSha256: result.sourceSha256, statistics: result.statistics,
+          ruleGapDecisionRequired: result.ruleGapDecisionRequired,
+          groups: result.groups.map(({ id, ruleId, version, titles, rowCount }) => ({ id, ruleId, version, titles, rowCount })) };
+      }
       if (args.output === undefined) return result;
       return saveTaskJson({ result, state }, options, requireString(args, 'output'));
     }

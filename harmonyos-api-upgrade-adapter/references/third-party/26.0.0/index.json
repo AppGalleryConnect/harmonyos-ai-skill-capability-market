@@ -1,0 +1,538 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "title": "三方库API升级分析",
+    "url": "https://docs.qq.com/sheet/DVUd1TXB1SHJWVFdO?tab=BB08J2",
+    "exportedAt": "2026-11-25",
+    "sha256": "0cba5972e805e8c1565ea74dd674a5e4172804078203cef9a7efa39c65d6cccd"
+  },
+  "table": {
+    "path": "analysis.csv",
+    "sha256": "db221e02703525cc15552258cbb66352333d52d85b5cc9e1c2a642b20883666c",
+    "rows": 142,
+    "columns": {
+      "name": "SDK名称",
+      "scanned": "是否扫描",
+      "affected": "是否受升级影响",
+      "evaluation": "评估意见",
+      "version": "分析版本"
+    }
+  },
+  "targetSdk": {
+    "version": "26.0.0(26) Release",
+    "apiLevel": 26
+  },
+  "aliases": {
+    "aki": "@ohos/aki",
+    "@types/pako": "pako"
+  },
+  "analysisBindings": {
+    "@ohos/crypto-js": {
+      "version": "2.0.6",
+      "rowSha256": "50f87ab960f8ef81eb7532a82f1ea0dc5f0bc5d51c83865540c74cb8c6cd5c2b"
+    },
+    "@ohos/axios": {
+      "version": "2.2.15",
+      "rowSha256": "6e33bbbebf7b79b0fb1ac1cd4716d3c2d9c5c4415cc3b0805c8b18180ec1626a"
+    },
+    "@ohos/lottie": {
+      "version": "2.0.38",
+      "rowSha256": "f27a9e127b7a21765d8954cba35a4bbb73ab601ae3f983381871199a7ab35e64"
+    },
+    "@ohos/hamock": {
+      "version": "1.0.0",
+      "rowSha256": "9ed16409965ccb2bede57439464cfcce62eb92dff139decda162e717062ec905"
+    },
+    "reflect-metadata": {
+      "version": "0.2.2",
+      "from": "5.0.0(12) Release",
+      "rowSha256": "4ece7dd9040d315a75bfc6cd416e29d08a09b02fab771c756495ca5c7be3dc96"
+    },
+    "class-transformer": {
+      "version": "0.5.1",
+      "rowSha256": "3ab63ec8785b0292629eaab8cf0dd9dc3a1ad9ccdc47da271acfad501567f0c2"
+    },
+    "@ohos/gpu_transform": {
+      "version": "1.0.4",
+      "rowSha256": "69ed43a1509b0fbe647c96330f859681a2aaf9741269dc763467125f06fd5f45"
+    },
+    "@ohos/imageknife": {
+      "version": "3.2.10",
+      "rowSha256": "fcfd1493b4e42ee4497d589f3b879d0d948af1617c5643cf9098db41aa3ed7c1"
+    },
+    "@ohos/protobufjs": {
+      "version": "3.0.2",
+      "rowSha256": "a8eddfe4cb37ccb95456632362eadb2c2d62a4936214a85c738aaf59ea614b0d"
+    },
+    "@ohos/pulltorefresh": {
+      "version": "3.0.3",
+      "rowSha256": "852224bd64961cc3b36ab4aa320dc5fe184fd21b682ca13107221ee0049b8e99"
+    },
+    "base64-js": {
+      "version": "1.5.1",
+      "rowSha256": "62161e123950c3b8e664c1929b8896ec12c07f42aec30c30c6dcc1d28cdddf97"
+    },
+    "@pura/harmony-utils": {
+      "version": "1.4.2",
+      "rowSha256": "f1749ed4f3d45f256219c891fecaf4d56b86928c7a2fde3ab0e274db8c83c01c"
+    },
+    "@ohos/pinyin4js": {
+      "version": "2.0.4",
+      "rowSha256": "b2b2d9d9a5334f446c0ae4c41dbe09805905228ca80a8a104a34a91ae1956a8b"
+    },
+    "@ohos/zxing": {
+      "version": "2.1.6",
+      "rowSha256": "a1fc22592901360954063d3da4ec2a05f8d5b4da0449eabd2c2ebca15dd1498a"
+    },
+    "@zxing/text-encoding": {
+      "version": "0.9.0",
+      "rowSha256": "d0e0c7bf0144b68d751fb728241f3d818f1355ca977ff7c50d0dc31fa65b5559"
+    },
+    "buffer": {
+      "version": "6.0.3",
+      "rowSha256": "e01b81f304705122c6e6ed0a867415a2f4ad4eee409a75a27f3fcb3807747fd0"
+    },
+    "ieee754": {
+      "version": "1.2.1",
+      "rowSha256": "8f423e9c29681b4dbfdd9655364a997d128c84d028a9fdb366a9fc9311978ffe"
+    },
+    "@ohos/node-polyfill": {
+      "version": "1.0.1",
+      "rowSha256": "f6af1ef79d9d202d515a0477bd3ec2289905b84e432d29ba0bddc5810d51a7f3"
+    },
+    "@ohos/aki": {
+      "version": "1.3.3",
+      "rowSha256": "c759f5d9abc93a7c88e0771b58971a08f158f3648894a25739e9bda06fede317"
+    },
+    "@ohos/dataorm": {
+      "version": "2.3.10",
+      "rowSha256": "8ebcee80fff307f45d622a7772f3d558d59f42dc7788474366001ac060138ef0"
+    },
+    "@ohos/videocompressor": {
+      "version": "1.0.8",
+      "rowSha256": "7bc68b5de4c52cabb629648206d62512b63d95d2c9566c022cf78f3908de1ce3"
+    },
+    "@hadss/hmrouter": {
+      "version": "1.2.4",
+      "rowSha256": "b720ded3255407a2d901724885a061e233003c45c3745ae0c8e60b84da86b704"
+    },
+    "@ohos/disklrucache": {
+      "version": "2.0.4",
+      "rowSha256": "63a422c54e9d0ae9b8dcb6fc3a6da63d8d4626d9f9de303ddc851f69986d1e9d"
+    },
+    "json-bigint": {
+      "version": "1.0.0",
+      "rowSha256": "d720a50027f9f8a08f0c8041a4ef211a759897c921d2128c7935f8976fd84af3"
+    },
+    "@ohos/xml_js": {
+      "version": "1.0.3",
+      "rowSha256": "8c1f5ea57abc4ef4fd508c2ae4d1d48aa965925354b5df2b78527dcaee54455a"
+    },
+    "rxjs": {
+      "version": "7.8.2",
+      "rowSha256": "0745918b86b8019fa00b2d776caf4f990132e9f066e50de47fd1d0ca3070d8ea"
+    },
+    "@ohos/ijkplayer": {
+      "version": "2.0.13",
+      "rowSha256": "e726028d5a8b32d519c12b30c5e557af7f496e2f2cef21a5e4ce734e87e795e1"
+    },
+    "@ohos/liveeventbus": {
+      "version": "2.1.5",
+      "rowSha256": "0b9f0c040e22254ddb4dffa0fae11db9191f6a15d98934ca32b49b6b011b6b7c"
+    },
+    "@ohos/mpchart": {
+      "version": "3.0.31",
+      "rowSha256": "f8bd98192a298b1b55c50d27e79ed8779256a9ead9defac890e9e2b4707d3662"
+    },
+    "@ohasasugar/hp-richtext": {
+      "version": "3.1.0",
+      "rowSha256": "c3a548a10d05ee0cdebba6a3e8f8a289e0c38d0f709bda530b731f776f4f4502"
+    },
+    "@ohos/httpclient": {
+      "version": "2.0.6",
+      "rowSha256": "ecd63a9a96ff8b34bc7a07a7e63b307883729eb9906b690c614457fa191d78ee"
+    },
+    "@ohos/video-cache": {
+      "version": "1.0.10",
+      "rowSha256": "34dbb4f9249f0aa1706ff66fd1d68a7901609938535f23850a0e73d20490b5b5"
+    },
+    "@pura/spinkit": {
+      "version": "1.0.6",
+      "rowSha256": "d6103d88008000391a9df57cad8ac1708f7cb5877c4d8430a52a88d49b5296b7"
+    },
+    "@types/lodash": {
+      "version": "4.17.9999",
+      "from": "5.0.0(12) Release",
+      "rowSha256": "234310249f92d17fbcc673305e7d4dbf012505616a6a428f8e5c4fc3c0025373"
+    },
+    "lodash": {
+      "version": "4.18.1",
+      "from": "5.0.0(12) Release",
+      "rowSha256": "90f57d3360dcf0007423cf575e226a136c2bca0682136d8caf78e83b947bf94a"
+    },
+    "@ohmos/json-bigint": {
+      "version": "1.0.0",
+      "rowSha256": "f38b77149805eb4a777a279992db58488bf36b79c7212f3bb1f9019a2a3e853d"
+    },
+    "@ohos/gif-drawable": {
+      "version": "2.1.3",
+      "rowSha256": "d0844a099053e31cf87a47fe7c696c571751271ac73cd57336a71d9ebccc06a3"
+    },
+    "@ohos/lottie-turbo": {
+      "version": "1.0.21",
+      "rowSha256": "848b0eb6155316a0987a207814bec117a4a8a5785aadaee684f836e7ce4f5399"
+    },
+    "@ohos/mp4parser": {
+      "version": "2.0.9",
+      "rowSha256": "6ccc0dcf4d56773cd1adbc48e82735f6276c7616f2a3b3056271621b8308867d"
+    },
+    "@pura/harmony-dialog": {
+      "version": "1.1.8",
+      "rowSha256": "0497c8962a2ba4ac33dd99dbb14600b87ee4663140a90011642a5536991bca2d"
+    },
+    "@ohos/apng": {
+      "version": "1.1.7",
+      "rowSha256": "18b911ffb02f8b5a4de54035eafe34ae7e57acf85d72e63ea4b0eefcc6e03884"
+    },
+    "@ohos/mmkv": {
+      "version": "2.0.4",
+      "rowSha256": "9a913b669ac070cac4f9b76bbb6ffa40c0538cc05de3324f56dd330c65ce3556"
+    },
+    "eventemitter3": {
+      "version": "5.0.4",
+      "rowSha256": "e76cfeb07b14c19b81d2d98ddcd8dd2cce20e8b603e4e6a1fbaae7d1889ff199"
+    },
+    "@pura/picker_utils": {
+      "version": "1.0.2",
+      "rowSha256": "4bfa3840f83961a5507d930044d775b50ad2f1322d4ae9b965b32a0af88b20d7"
+    },
+    "@wolfx/lodash": {
+      "version": "4.17.21-rc.3",
+      "rowSha256": "dfb028a08e0c30b75a50508cbddb6ab6c8b5f61d11b698c086946a13be4f7dfe"
+    },
+    "@yunkss/ef_core": {
+      "version": "1.0.3",
+      "rowSha256": "5cd4be1445f93c6afb3ad379b60b3eb1a657aa2d3c9453e6143aebca5bcfacf7"
+    },
+    "@yunkss/eftool": {
+      "version": "2.0.3",
+      "rowSha256": "8cabeda093eda596896b7c4b2168c16e76da25f3a789817a8ae8a568b9453657"
+    },
+    "fflate": {
+      "version": "0.8.3",
+      "rowSha256": "0d6180b8bdc75a6403fcb740168011907edf6709fee0414035476798e00cfead"
+    },
+    "@candies/image_cropper": {
+      "version": "1.1.1",
+      "rowSha256": "40ea28e48ac74aba1222f5d9d1cdc565298fa818dae1293dce3ec4f26d868ab4"
+    },
+    "@luvi/html2md": {
+      "version": "1.0.3",
+      "from": "5.0.0(12) Release",
+      "rowSha256": "fb1b52849db4f6816b4be030b40c910213c72421f2495090168dd2b6b25fa6b8"
+    },
+    "@ohos/base64": {
+      "version": "2.0.4",
+      "rowSha256": "8005f9b03caf8959b5fb861833c3243aaf50c46d2ba80d094f7ea33a442aecd1"
+    },
+    "@ohos/imageknifepro": {
+      "version": "1.0.19",
+      "rowSha256": "27a09916e8ec286f787489eee1e083768475dc254cfb161a9c7a1ac593bba1ab"
+    },
+    "@ohos/minizip": {
+      "version": "1.0.6",
+      "rowSha256": "41b4d8563a39592892664f4c9cdac516e363e43d90fe6010ed79221c02eb1075"
+    },
+    "@ppd/ffrt": {
+      "version": "1.1.11",
+      "from": "6.0.0(20) Release",
+      "rowSha256": "5fe7e548c5f0790b2b5b34ea2aac95133b92df3a807a5c1eea3dd67249464090"
+    },
+    "@yunkss/ef_crypto": {
+      "version": "1.0.2",
+      "rowSha256": "eff47488e819101830dfeb1e2e8fcaed730f683c2cd18f301615f6d3ad97726c"
+    },
+    "@candies/image_editor": {
+      "version": "1.0.0",
+      "rowSha256": "1f312771331d7f3f20b473a9d2c1027c5214c5ab47ffe58d45c4eddafd42934f"
+    },
+    "@cangjie-tpc/formula_hybrid": {
+      "version": "1.4.0",
+      "rowSha256": "fcc819624cf8ceed5d60a6b66ae0b64d073be4d368b3e63403a80a06c12ea6e6"
+    },
+    "@lynx/lynx": {
+      "version": "4.2.0",
+      "rowSha256": "186cbedf1a961832e0664eac6dceee051032d8925c5be6c0463ab55891da60b8"
+    },
+    "@lynx/servalsvg": {
+      "version": "0.1.1",
+      "rowSha256": "81e17e805d39ea0b7ea20b8f0879c717a3a3e269d69cca3ddc392384f3d9cd82"
+    },
+    "@xinyansoft/oh-crop": {
+      "version": "1.0.4",
+      "rowSha256": "e9c919935f15b870313fe244ce45fee9ac5c908140a3d61edf0c2ea2e0f46507"
+    },
+    "@yunkss/ef_json": {
+      "version": "1.0.3",
+      "rowSha256": "ece5f1216ac9f12331eda123e41a6eec0ab5853d1d6139463e8311a2be1f3080"
+    },
+    "@luvi/lv-markdown-in": {
+      "version": "3.4.7",
+      "rowSha256": "614595ff67f2c7cc04ee01fff23315b9c08122fe8059a2f3f318cef5d416a2dd"
+    },
+    "@lynx/lynx_base": {
+      "version": "4.2.0",
+      "rowSha256": "0cc3a889d49a7ff82f28a605d735e34103a0b22f9dc2ce92e7dea3bbaa894442"
+    },
+    "@lynx/lynx_devtool_service": {
+      "version": "4.2.0",
+      "rowSha256": "4e4545a86fa5a1d928c79f035d722da031dfd71a15f8d58ed2d1ddad7844dc82"
+    },
+    "@lynx/lynx_http_service": {
+      "version": "4.2.0",
+      "rowSha256": "261147a9c74db986661b1e220bdc63d32b3455fc18603f11ef310577fd72999e"
+    },
+    "@lynx/lynx_log_service": {
+      "version": "4.2.0",
+      "rowSha256": "9bbf970ac3f5adebb0ea778260fd064c631e85cf22be9cb6f30d11e033047c84"
+    },
+    "@ohos/polka": {
+      "version": "1.0.5",
+      "rowSha256": "fa11ae9e5bcdc131d07fd132fa28175d025307ddfeb110bded96f495d0bde865"
+    },
+    "@pie/log4a": {
+      "version": "1.6.1",
+      "rowSha256": "c48a797229acb39ffccf72c76a8d79307ac9153c17bdf749d819a07a26602dc8"
+    },
+    "snappyjs": {
+      "version": "0.7.0",
+      "from": "5.0.0(12) Release",
+      "rowSha256": "8ae5e5b63ea76861c70c4b29a2f46de30609f5ff3f055fea0c3f5ba2c6ef1053"
+    },
+    "@hadss/dialoghub": {
+      "version": "1.1.6",
+      "rowSha256": "8fdad98837f9966d3d6544d8ea5200cbc7b0c124faeff6bddbb92adb1c81c5c0"
+    },
+    "@hzw/ohos-dsbridge": {
+      "version": "1.8.1",
+      "rowSha256": "3a27419162e64abb72d0e477a201ef333d53a6d8ff5bc115645e48dd51cfe977"
+    },
+    "@ohos/htmlparser2": {
+      "version": "1.0.5",
+      "rowSha256": "8bef33161cb6ab35cbc1db46ff61d3bd32594a137f095e886b27924229174ad7"
+    },
+    "@ohos/jszip": {
+      "version": "1.0.2",
+      "rowSha256": "dfff7604cde6e976168892d1136fc25a77d43af8ca6b94f350c3dca1788819e3"
+    },
+    "@ohos/vap": {
+      "version": "1.1.12",
+      "rowSha256": "c421236e84af6209e004b5094c0bed3da2852ef787fb759e461560df7e87d4e1"
+    },
+    "@sj/ffmpeg": {
+      "version": "2.0.2",
+      "rowSha256": "06f13ed600fc53a86c390c648917e829682265a56aa9146550d390eb3256d8f9"
+    },
+    "@tb-open/svga": {
+      "version": "1.4.6",
+      "rowSha256": "bff587eca1959b17c8aa8b42d004f87ed2bf316fc2bf636f56b8dbe167fdcbb3"
+    },
+    "@yunkss/ef_axios": {
+      "version": "1.0.6",
+      "rowSha256": "61ba23f9abd837647e625fdb0ec786a5af9623c92948aa190d93e7fa295554e9"
+    },
+    "@yunkss/ef_rcp": {
+      "version": "1.0.12",
+      "rowSha256": "564bc53515399daab380393a9e4c21189b71c6777a6b8e535784f9f01b1940ed"
+    },
+    "@yunkss/ef_ui": {
+      "version": "1.0.0",
+      "rowSha256": "8a000518b6e5e962186458dc85b6837d52480dd019db42182f6565f5469b9df7"
+    },
+    "@yyz116/jsbn": {
+      "version": "1.0.2",
+      "rowSha256": "eb9d4aa7aa1f8a4c37ca06fcd8569bf781ad2ef9da7e1d4039338010eb34557d"
+    },
+    "domelementtype": {
+      "version": "3.0.0",
+      "rowSha256": "834828a85b94425ca282e77601ef5bec93724220f0aa5f4b1f045ebcd023681b"
+    },
+    "domhandler": {
+      "version": "6.0.1",
+      "rowSha256": "d38cbd4b4973b0f8dee3f4ad29d628a3a86a94f48b427f1e32d400df33879993"
+    },
+    "domutils": {
+      "version": "4.0.2",
+      "rowSha256": "6c9fc88d3922830e2643e81255aa3089bfb49bdaba8160ab529fe9d2a77f91d7"
+    },
+    "entities": {
+      "version": "9.0.0",
+      "rowSha256": "9740ae84374b26c8a9841887569866577a81c0a6292e17001b40f3aadf219607"
+    },
+    "text-encoding": {
+      "version": "0.7.0",
+      "rowSha256": "2d45aabbc1792e1db8d7ef0fe3db988dc8abb6418adc6483f3ff3e4bd4f3e525"
+    },
+    "@devzeng/xlog": {
+      "version": "0.2.0",
+      "rowSha256": "ba7c79a63926d2d6bd5fbcb2de01250ba4525bb76fc6b900638fac00140889a5"
+    },
+    "@hadss/debug-db": {
+      "version": "1.0.0-rc.11",
+      "rowSha256": "c6866e2064fe9cf679a7afba8bf75835c39c3c1048caeb63afcecc72d9a422e2"
+    },
+    "@mcui/mccharts": {
+      "version": "3.0.0",
+      "rowSha256": "31cff96aad9c71abfd837e7eba0567425c6b5fbad72488acb2725eaaa5856579"
+    },
+    "@ohos/commons-compress": {
+      "version": "2.0.10",
+      "rowSha256": "3cfdf1cadc69722050f76079294bf1a22ae1daa97e433368c3ebe0d255c235c1"
+    },
+    "@ohos/danmakuflamemaster": {
+      "version": "2.1.3",
+      "rowSha256": "b99702d9370bd013224c1cf823fad38aa7e19407bf68f129b5bdcf244815fa5a"
+    },
+    "@ohos/svg": {
+      "version": "2.2.6",
+      "rowSha256": "94f738cf66ea27c2efb55d13fb32841262c9bc49a76590a55344fecd9f2189b7"
+    },
+    "@ohos/xmldom": {
+      "version": "2.0.2",
+      "rowSha256": "c012590537026d7846933c15ebdce4b9a9047a24afe03288fc8e46d68117f833"
+    },
+    "@cangjie-tpc/markdown_hybrid": {
+      "version": "1.3.6",
+      "rowSha256": "1552b97e90cff20074e39a74455b8914e0eafe421f25137ce43de37cd869e787"
+    },
+    "@lyb/loading-dialog": {
+      "version": "2.1.7",
+      "rowSha256": "3880473cd2918b1a854e58bfe1480dd0f35fb9a52c8612d3944e7b3a79f47e43"
+    },
+    "@lynx/xelement_svg": {
+      "version": "4.2.0",
+      "rowSha256": "740ae9788225a12ad84a707e6a1c61accca788d6be164364a88b40f3ce5aa689"
+    },
+    "@mumu/crop": {
+      "version": "1.0.3",
+      "rowSha256": "04c65ebe3d3d3d22c1c1c4afc6f33c2f0bffe0cb8fd98409d6d0a1f7ad67f926"
+    },
+    "@ohos/multinavigation": {
+      "version": "1.0.4",
+      "rowSha256": "4fedd88bdfda4e320e16291d0a6172d6c5b1aad4b732ea432dee4a5d7f5382e8"
+    },
+    "@ohos-rs/ping": {
+      "version": "0.0.2",
+      "rowSha256": "0d9a7a21bf1764e61b3df9690a6b7b84ae692f27b84412e172230403ebba715a"
+    },
+    "@rv/image-preview": {
+      "version": "2.1.3",
+      "rowSha256": "b03587a1e222e8e4b4b625405f55e509cf14097e61883b9af6988d2353cfbe20"
+    },
+    "@zhongrui/pull_to_refresh": {
+      "version": "1.1.7",
+      "rowSha256": "9e8236b8b67351d0139ed1b66e7360041a4d24e1b9405694774a680f3be6b13f"
+    },
+    "@abner/dialog": {
+      "version": "1.2.6",
+      "rowSha256": "83ef2d033955041919a53e1209ae79254337b9b5505efb53baf24e30ddc61b3f"
+    },
+    "@cangjie/cjhybridview": {
+      "version": "1.0.10",
+      "from": "5.0.0(12) Release",
+      "rowSha256": "d72f20651da35687dd8951ecbcdb8ff1385424f8eee29aa15d6a4fe10e3eeb98"
+    },
+    "@charles/amrnbconverter": {
+      "version": "1.0.0",
+      "rowSha256": "b0eb960ec3443665d50cc47e86f64e510c4fea2aba79277b724d8da7e5be6aac"
+    },
+    "@hadss/hmrouter-transitions": {
+      "version": "1.2.4",
+      "rowSha256": "850a536ea92f11ccddb81efe7c8c845ac12a11c56855c64978e3d22236f64ee4"
+    },
+    "@hadss/nodepool": {
+      "version": "1.0.1",
+      "rowSha256": "8da9780e703b84ed85dd61e96528e3c45154f659a4b8f615ca93aa994c50a6a5"
+    },
+    "@liushengyi/smartdb": {
+      "version": "4.0.1",
+      "rowSha256": "4d7c534b450bcd8f63af390e02d639ad9fce4ab23994d5bd02d90475c4a2d5e5"
+    },
+    "@lyb/media-preview": {
+      "version": "1.3.6",
+      "rowSha256": "a3b3a09d88fdb1162ea85e88f547b9c224d24839e7ea05a01513f787875ac9b6"
+    },
+    "@nutpi/mime-types": {
+      "version": "1.0.3",
+      "rowSha256": "a740d27c5879d56be6bd12f9dd1b1abcf2f60416356db05f508ae1cee3575836"
+    },
+    "@nzy/logger": {
+      "version": "1.0.7",
+      "rowSha256": "42944df660f08cdf09913a048ce4aedaf88105face1215ebe8891215d4bc0fdc"
+    },
+    "@ohos/fileio-extra": {
+      "version": "2.0.5",
+      "rowSha256": "af8c335c0acabc0363e50cc389ba2b3d8974c2125d994d07216ace8008b37fb9"
+    },
+    "@ohos/high_light_guide": {
+      "version": "1.0.7",
+      "rowSha256": "0ba81ab0e3267d6cde413831be22d3073184265a865c1c2b9455e1996c956a8b"
+    },
+    "@ohos/jsonschema": {
+      "version": "2.0.2",
+      "rowSha256": "a666c7a1e89263de0cfbc7f8c572779d1eb6f848bd6e64d313e7d84fb4b35408"
+    },
+    "@ohos/juniversalchardet": {
+      "version": "2.0.3",
+      "rowSha256": "f16fbe48fac29c7f6219d447fc407b2e322ebb343361ed2838bf4afaf7edb1b8"
+    },
+    "@ohos/materialprogressbar": {
+      "version": "2.1.3",
+      "rowSha256": "6ccd9fcace30ab2528d0a30f23b895dd5afaa1030470e0b71d270420c474971f"
+    },
+    "@ohos/photoview": {
+      "version": "2.1.3",
+      "rowSha256": "a14fbf33f95002cff7c39ac40ee4cfba4f7eb7fb42d5a7a1683399fe10ee9948"
+    },
+    "@ohos/textlayoutbuilder": {
+      "version": "2.0.5",
+      "rowSha256": "02a5d9353a73da023ba56e598abd3d858b6fb9b4549cbb4dca96c386cccab9d1"
+    },
+    "@ohos-port/xlog": {
+      "version": "1.2.0",
+      "rowSha256": "d59b669c016f9b28156a957ffa5aa96ccd343132bf03ffc289d4ffd4ddc525d8"
+    },
+    "@ohos-rs/crc32": {
+      "version": "0.0.4",
+      "rowSha256": "a671edbaa2b304c7556053ff58392e5311e12c0c4163c241f30c8e7dca7392c4"
+    },
+    "@shijing/taoyao": {
+      "version": "1.1.1",
+      "rowSha256": "347f4d0350b39197443f7b8d93d27de17345b42244b750b5a25ade6de5a1c71f"
+    },
+    "@zyl/qqcommonlibhar": {
+      "version": "1.1.2",
+      "rowSha256": "9e1aa4445ff5126d3b1138f3b646450202d9afe66837f99dbda9d3b7eaa7b9b1"
+    },
+    "@zztsdk/sharesdk": {
+      "version": "2.0.9",
+      "rowSha256": "69d9aca50ecbf182ccd9a91181b30236e409df2751607265ec840bc421e95a41"
+    },
+    "@zztsdk/zztcore": {
+      "version": "2026.9.22",
+      "rowSha256": "26dcd1f3599c04629cd282065966208d998a4baef55dcdf21508b4b0d7459e63"
+    },
+    "cjcalendar": {
+      "version": "2.3.5",
+      "rowSha256": "57f6f15912c9398a353223bccde77eeeb19481b44d89d0aa3b53f1478a549a85"
+    },
+    "@abner/banner": {
+      "version": "1.0.7",
+      "rowSha256": "d5653ee449b35a6c8373a1eea749ed305b9651b204d1e1bc36b618520a6beb75"
+    },
+    "@abner/log": {
+      "version": "1.0.5",
+      "rowSha256": "bf356ed73d965f96c37239ca12ef49c2a6c37d6ebf47d19ebc9830e423f0fbcf"
+    }
+  }
+}

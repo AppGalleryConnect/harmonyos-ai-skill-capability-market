@@ -12,8 +12,14 @@
 
 同一文件不等于同一触发路径。例如showToast位于完整对话框确定回调、取消回调、防连点和普通清空时，分别保留触发条件。某个分支没有额外扫描行，也不能在它是所选调用的必要验证条件时被省略。
 
+可用 runtime 子命令 `trace-page <工程根目录> <相对源码路径:行号>` 反查代码行所属函数/struct、已解析本地 import 的递归调用链、页面及逆向入口路径；局部变量不会改变所属声明，注释和字符串不作为调用证据。输出是静态候选，不构成路由事实；逐项核对 routerMap、main_pages、NavDestination、push/replace/embed 的真实连接。多个候选或动态路由写入 route-map 顶层 `unresolved`，不得择一臆造。页面目标只在唯一确认实际消费关系后写入 `targetPage`。
+
+批量调用使用 `trace-pages <工程根目录> <sources.json> --output <白盒事实JSON>`，同轮复用源码图和相同位置的分析结果，但每个原始 sourceId/rowId 单独输出。缺文件、不支持语言或未找到页面均保留事实/原因，不删除候选。该结果是模型编写 route-map 的依据，不是可执行导航清单。动态数据入口须记录具体业务对象、登录/数据前置和唯一定位方法；“第一项”“有则跳过”或纯描述定位尚未核实，不能把 unresolved 清空后称为可执行。
+
 ## 输出
 
-按[契约](runtime-contracts.md)生成route-map.json。每条路径保留原始行引用、真实源码相对路径、读取起止行和实际片段，从launch开始逐步到达业务操作入口；多个入口分开记录。动态路径未核实、组件没有被宿主消费时使用blockedReason和空steps，并在规格中保留对应缺口。
+按[契约](runtime-contracts.md)生成route-map.json。每条路径保留原始行引用、真实源码相对路径、读取起止行和实际片段，从launch开始逐步到达业务操作入口；多个入口分开记录。步骤可增加 `desc` 与 `expectPage`，路线可增加 `targetPage` 和 `codeAnchors`（rowRefs、文件、行号、组件链）。顶层 `unresolved` 记录无法确认的页面或动态路由及完整 rowRefs。动态路径未核实、组件没有被宿主消费时使用blockedReason和空steps，并在规格中保留对应缺口。
 
 同一条访问路径可以服务多个测试点，但必须说明这些行实际如何到达。路径只解决到哪里、如何到达；进入页面后的分支触发和业务断言交给[用例设计](runtime-case-generation.md)。保存真实读取的源码内容；不得用修改后的实现或README页面清单替代原始调用链。
+
+U05 登记测试行后先运行 trace-pages，检查退出码和输出文件。sourceErrors 列出无法读取原始调用文件的行；退出码 2 时，先核对 build-profile.json5 的 modules.name/srcPath 和原始文件，再继续设计。保留 CSV 身份，不改 sources.json、不在工程根创建模块别名。文件可读但没有静态页面候选时，继续按行核查业务入口。codeAnchors.path 使用原 CSV 路径，源码片段、组件链与 targetPage 使用工程相对路径。

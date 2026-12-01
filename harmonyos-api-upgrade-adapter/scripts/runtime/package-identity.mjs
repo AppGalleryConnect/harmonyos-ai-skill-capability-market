@@ -18,8 +18,9 @@ export async function packageIdentity(file, moduleName) {
     primary: module.name === moduleName };
 }
 export function checkDeclaration(identity, input) {
-  if (identity.targetApi !== null) requireValue(identity.targetApi === parseVersion(input.target).apiLevel &&
-    identity.compatibleApi === parseVersion(input.compatible).apiLevel, '包内API与构建声明target/compatible不一致');
+  const target = parseVersion(input.target), compatible = parseVersion(input.compatible);
+  if (identity.targetApi !== null) requireValue(identity.targetApi === target.apiLevel &&
+    identity.compatibleApi === compatible.apiLevel, '包内API与构建声明target/compatible不一致');
 }
 export function checkInstalled(info, expected) {
   const start = info.indexOf('{'); requireValue(start >= 0, '设备未返回包JSON');

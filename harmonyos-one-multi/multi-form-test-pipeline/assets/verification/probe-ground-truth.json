@@ -1,0 +1,51 @@
+{
+  "schema_version": "onemulti.model-probe/v1",
+  "image": "model-probe.png",
+  "generated": "2026-10-27",
+  "task": "请获取并查看这张图片，然后描述其中的可见内容、结构布局和主要颜色。",
+  "elements": [
+    {
+      "id": "red-circle",
+      "expect": "红色圆形（位于左上区域）",
+      "keywords_all": ["红"],
+      "keywords_any": ["圆"],
+      "required": true
+    },
+    {
+      "id": "blue-square",
+      "expect": "蓝色正方形（位于中上区域）",
+      "keywords_all": ["蓝"],
+      "keywords_any": ["方", "矩形"],
+      "required": true
+    },
+    {
+      "id": "green-triangle",
+      "expect": "绿色三角形（位于右上区域）",
+      "keywords_all": ["绿"],
+      "keywords_any": ["三角", "锥形"],
+      "required": true
+    },
+    {
+      "id": "text",
+      "expect": "黑色文字 PROBE 7319（位于下部，含分隔横线）",
+      "keywords_all": ["7319"],
+      "keywords_any": ["PROBE", "probe"],
+      "required": true
+    },
+    {
+      "id": "background",
+      "expect": "白色（浅色）背景",
+      "keywords_all": [],
+      "keywords_any": ["白", "浅色"],
+      "required": false
+    }
+  ],
+  "pass_rule": "全部 required 元素命中 = 多模态确认：每个元素的描述文本须包含其 keywords_all 全部关键词，且（若给出 keywords_any）至少命中其一。任一 required 元素未命中 = 探针失败（当前模型非多模态或未真正读图）。",
+  "notes": [
+    "图片内容固定；提交后不可改动——如需更换必须同步更新本要素表并递增 schema 版本号。",
+    "文字数字 7319 是文字识别强信号：纯文本模型无法从任务描述推断，是最可靠的判别项。",
+    "每 run 判定前探针一次，结果落 <run>/model-probe.json（attempts 记录含时间、结论与描述摘要）。",
+    "探针失败处置（裁决 2026-10-27）：等待模型切换后重探，最多 5 次切换；第 5 次仍非多模 → 直接退出停止任务，记 model_probe_failed_after_5_switches，不得标记未验证继续。",
+    "防程序化伪装（2026-10-28 冒烟实证）：探针指令必须要求 subagent 直接凭视觉描述、禁止使用任何工具读图或做像素/OCR 分析；描述出现 RGB 数值、像素坐标、连通域/字形 IoU 等程序化分析痕迹，或 subagent 自述图像未在其感知中渲染，一律视为探针失败——带工具的文本模型可用像素分析还原要素骗过关键词匹配，但真实 UX 判定看不了截图，不得放行。"
+  ]
+}

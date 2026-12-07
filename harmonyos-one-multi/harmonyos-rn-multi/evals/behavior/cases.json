@@ -467,6 +467,17 @@
     "expected": "期望 `RN_ONLY`，主场景 `RN-02`；按“RN 自绘 Tab 栏”场景用同一组件、固定子节点顺序 [栏, 内容区]，窄档 `column-reverse`、宽档 `row` 切换，栏与内容区同构不重挂，侧栏态去掉各项 `flex: 1` 均分；对齐方式不套“库默认”，作为决策点向用户确认并推荐垂直居中，无法询问时采用居中并在交付中写明是假设。"
   },
   {
+    "id": "trigger-47",
+    "should_trigger": true,
+    "prompt": "视频横屏全屏播放时切后台拖成右上角悬浮窗，悬浮窗要是横屏；退出横屏后再进悬浮窗要竖屏。现在悬浮窗一直是竖屏。",
+    "expected_input_mode": [
+      "HOST_ONLY",
+      "HYBRID"
+    ],
+    "primary_scene": "RN-06",
+    "expected": "期望 `HOST_ONLY` 或 `HYBRID`，主场景 `RN-06`；指出悬浮窗方向由多窗布局方向决定而非 `setPreferredOrientation`，与画中画区分；`preferMultiWindowOrientation` 需为 `landscape_auto`（作为 Host 交接项），由唯一方向 owner 在进入/退出横屏全屏时成对调用 `enableLandscapeMultiWindow()`/`disableLandscapeMultiWindow()` 并与方向请求的保存/恢复同一守卫；悬浮窗内布局仍按 window 尺寸；实时变形与切后台时序未实测时写 `not_verified`。"
+  },
+  {
     "id": "no-trigger-01",
     "should_trigger": false,
     "prompt": "普通 ArkUI GridRow 页面适配平板，没有 RN/RNOH。",
@@ -669,5 +680,11 @@
     "should_trigger": true,
     "situation": "原生 `Tabs` 包着 RNSurface，需求只要求 lg 下 Tab 栏移到左侧",
     "expected": "原生 `Tabs` 包着 RNSurface，需求只要求 lg 下 Tab 栏移到左侧：Tab 栏本身路由到 harmonyos-ui-multi；本 skill 不改写 ArkTS `Tabs`，只输出 RN 侧检查（Surface bounds、页签内容器宽度决策、bottom inset、断点切换不销毁 Surface）。"
+  },
+  {
+    "id": "boundary-27",
+    "should_trigger": true,
+    "situation": "只有 RN JS 源码，需求是横屏全屏切后台成悬浮窗后要横屏",
+    "expected": "只有 RN JS 源码，需求是横屏全屏切后台成悬浮窗后要横屏：悬浮窗方向由多窗布局方向决定，`preferMultiWindowOrientation: landscape_auto` 与 `enableLandscapeMultiWindow()`/`disableLandscapeMultiWindow()` 是宿主侧改动；RN 侧不虚构桥接 API，经既有 TurboModule 只发进入/退出横屏全屏意图（如有），输出带 owner、契约和验收的宿主交接项，完成状态写“RN 侧已完成，宿主侧待接入”；实时变形与切后台时序未真机实测时写 `not_verified`。"
   }
 ]

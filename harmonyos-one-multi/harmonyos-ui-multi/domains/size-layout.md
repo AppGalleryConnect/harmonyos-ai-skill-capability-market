@@ -27,7 +27,7 @@
 | 大屏文字异常放大 | 静态规则 S16 会拦，按规则给的建议改 |
 | 分屏不生效 / 悬浮窗控制条遮挡 / 窗口拖不动 | 形态问题，走 `window-form.md` |
 
-根因案例查 `../references/root-causes.md` 的 **RC-size** 段。
+本域优先沿场景文档核实根因与方案；只有现有场景和分析无法满足用户目标、且用户需要历史根因说明时，才按命中 ID 补充读取 `../references/root-causes.md` 的 **RC-size** 段。
 
 ---
 
@@ -253,7 +253,7 @@ GridRow({
 | 占比 | 百分比宽高 | 父容器必须有确定宽度 |
 | 缩放 | `aspectRatio` | 各断点应给**不同**值（sm 4:3 / lg 16:9），全断点同值是错的 |
 | 延伸 | `List` / `Scroll` | — |
-| 隐藏 | `displayPriority` | 只对 `Row`/`Column` 的**直接子节点**生效；且**只在 Flex 单行模式下生效**，`Column` 与多行换行模式下无效 |
+| 隐藏 | `displayPriority` | 只对 `Row`/`Column`/`Flex` 单行模式的**直接子节点**生效；`Flex` 多行换行模式下无效 |
 | 折行 | `FlexWrap` | — |
 
 ### 均分布局优先 SpaceEvenly
@@ -273,7 +273,7 @@ Row() {
 
 ### `displayPriority` 独占可见数量决策
 
-已经为单行 `Row` / `Flex` 的直接子节点设置 `displayPriority` 时，必须把完整数据集交给
+已经为单行 `Row` / `Column` / `Flex` 的直接子节点设置 `displayPriority` 时，必须把完整数据集交给
 `ForEach`，由布局引擎根据每个子节点的实际测量尺寸和优先级决定显示或隐藏。容器只需提供明确的
 主轴约束（例如 `.width('100%')`）；**不要**再监听窗口或组件宽度，不要计算
 `availableWidth / itemWidth`、`visibleCount` / `maxVisibleCount`，也不要用 `slice` / `filter`
@@ -380,6 +380,16 @@ Blank().layoutWeight(1).constraintSize({ minHeight: 16, maxHeight: 96 })
 `maxWidth` 完全不起作用。弹窗与浮层的根组件（`@CustomDialog`、`bindContentCover`
 的 `@Builder`、`promptAction.openCustomDialog`）正是这种情况。
 
+这条规律对**高度同样成立**：`maxHeight` 需要高度基准（自身 `.height()`、父容器
+有界高度约束或 `layoutWeight`），且宽度与高度各自独立判断。基准缺失时父子约束
+关系反转——**子组件不被父组件约束，反而把父组件撑开**，页面布局随之错乱；
+无界环境中的组件宽高两个方向通常同时无基准。判断标准是"该方向有没有基准"，
+不是"有没有写 width/height"：有界容器链中不写尺寸，max 约束也生效，先辨析再
+补基准（根因 size-39，正反例 SIZE-39）。
+`layoutWeight` 作为基准有条件链：仅 `Row`/`Column` 生效（`Flex`/`Stack`/`Grid`
+不生效），只在父容器**主轴**方向提供基准（Column 给高度、Row 给宽度，交叉轴
+不算），且父容器主轴有界才有剩余空间可分，无界环境中静默失效。
+
 ### 高度参照系连环坑
 
 `height('100%')`、`constraintSize({ minHeight })`、`layoutWeight` 三者的参照基准都是
@@ -442,6 +452,12 @@ Blank().layoutWeight(1).constraintSize({ minHeight: 16, maxHeight: 96 })
 - `width('100%') + height('100%') + ImageFit.Cover` 且容器高度是固定像素算出来的，
   会被 Cover 强行拉伸裁剪
 - `ImageFit.Fill` 在任何多设备场景下都是错的，换 `Cover` 或 `Contain`
+
+### 启动页、圆角屏与启动视频
+
+- 简易启动页的 `startWindowIcon` 按实际尺寸居中，不随窗口缩放；包含整屏插画或底部文字时使用 API 19 起的增强 `startWindow` 配置。字段、展示区域和窗口高度不足时的品牌图行为见 [`startup-media.md`](../references/startup-media.md)。
+- 应用自绘视频出现两侧留白时，只有在产品明确要求铺满窗口时，才在前景视频下增加同源的模糊背景层；背景层用窗口尺寸和 `Cover` 填充，不改变前景播放器状态。
+- 圆角屏关键控件需要真实圆角几何时，API 23 起读取 `display.getDefaultDisplaySync().getRoundedCorner()`，按 `radius` 和 `position` 转换为 vp 计算安全边距；接口不可用时回退已有避让区或经过设计确认的固定边距。
 
 ---
 
@@ -571,26 +587,25 @@ Blank().layoutWeight(1).constraintSize({ minHeight: 16, maxHeight: 96 })
 
 - 只能配在 **entry 模块**，配置后应用级生效。
 - `routerSplitOptions` 与 `navigationSplitOptions` **不能同时存在**于同一配置块（静态规则 S13）。
-- 开启后不能混用 Router 与 Navigation 两种路由框架。
+- 开启后混用 Router 与 Navigation 会导致部分行为异常，应统一路由框架。
 - `relatedPage` 只支持静态页面，不能传动态参数。
 - 自由多窗模式下平行视界不生效。
 - `NavDestination.preferredOrientation` 在平行视界下失效，改用 `window.setPreferredOrientation`。
 
 ### 四个高频配置错误
 
-1. **展开态不分栏**：折叠展开后屏幕接近方形，只配 `wideWindowMode`（要求高/宽 ≤ 1.2）
+1. **展开态不分栏**：折叠展开后屏幕接近方形，只配 `wideWindowMode`（要求宽度 ≥600vp 且宽/高 >1.2）
    命中不了，**必须同时配 `squareWindowMode`**。这是"配了但不生效"的头号原因。
 2. **分屏后丢分栏**：`navigationSplitOptions`/`routerSplitOptions` 必须带
    `"enableInSplitScreen": true`（API 26），否则分屏后回退成 Stack 全屏。
 3. **比例字符串格式**：`wideSplit`/`squareSplit` 的 `ratio` 写作 `"2 | 1"`，
    **竖线前后各要一个空格**，少一个就不生效。
-4. **多个 Navigation 时不绑定**：模块内有多个 `Navigation` 时必须用
-   `homeNavigationId` + `Navigation.id()` 显式绑定，否则系统不知道该对谁分栏。
+4. **绑定了错误的 Navigation**：不配置 `homeNavigationId` 时系统使用最外层 Navigation。多个 Navigation 或最外层不是业务主路由时，用 `homeNavigationId` 与全局 Navigation 的 `.id()` 显式对应，避免对局部组件分栏。
 
-标 API 26 的字段在低版本设备上配置后不生效且系统会报错，注意目标 API 版本。
+标 API 26 的字段只用于 API 26+ 目标系统；低版本保留 API 23 的基线配置。
 
 分栏后 UI 截断：开 `enableReducedContainerSize`（lpx 基准、断点、windowRect 三者同时减半），
-或按自适应布局改造。该开关在退出分栏时自动失效。
+或按自适应布局改造。默认 1:1 时相当于减半；API 26 起配置不等比例时按右侧页面尺寸缩放，不能固定除以二。该开关在退出分栏时自动失效。
 
 ### 两种分栏模式：`mode`
 
@@ -603,7 +618,7 @@ Blank().layoutWeight(1).constraintSize({ minHeight: 16, maxHeight: 96 })
 
 两个模式各有一个"开小口子"的字段，**互为反向、不能配反**：
 
-- `pagePairs`（仅 `mode: 1`）：在导航模式里指定若干页面对走购物行为。
+- `pagePairs`（仅 `mode: 1`）：在导航模式里指定 from → to 跳转时触发分栏，from 页在左、to 页在右。
   `[{ "from": "Index", "to": "DetailPage" }]`，`"*"` 表示任意页面。
 - `transPages`（仅 `mode: 0`）：在购物模式里指定若干页面走导航行为（新页直接替换右侧）。
   `["ProfilePage"]`。
@@ -665,3 +680,5 @@ Blank().layoutWeight(1).constraintSize({ minHeight: 16, maxHeight: 96 })
 ## 完整案例
 
 需要看可落地的修复代码时：`../references/cases/bug-fix-size-layout.md`（18 案例，按 SIZE/LAYOUT 分类带 ID：内容截断(SIZE-01~09)、列表项最小高度失控(SIZE-10)、layoutWeight 参照系(SIZE-11)、挤压、GridRow 降列(LAYOUT-01)、Stack 遮挡(LAYOUT-02)、分屏图片截断(LAYOUT-03)、Flex 小屏重叠(LAYOUT-04)、Navigation 路由空白(LAYOUT-05/06)、侧边 Tabs 间距(LAYOUT-07)，每个含根因分析与多方案对照）。
+
+相关问题与配置正反例：[平行视界问题修复案例](../references/cases/bug-fix-easygo-parallel.md)。

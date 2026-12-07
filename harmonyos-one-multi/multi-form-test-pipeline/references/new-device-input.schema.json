@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "新增设备断点补测请求",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mode", "sourceRun", "deviceSns"],
+  "properties": {
+    "mode": {"const": "new_device"},
+    "sourceRun": {"type": "string", "minLength": 1, "description": "具有完整覆盖目标和对应 Adapt Case 定义的历史 run 绝对路径"},
+    "historyRuns": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "description": "可选，额外计入覆盖的历史 run；默认仅读取 sourceRun，不自动扫描"
+    },
+    "deviceSns": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+  }
+}

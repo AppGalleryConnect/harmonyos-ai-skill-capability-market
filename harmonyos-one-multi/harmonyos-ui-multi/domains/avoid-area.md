@@ -14,7 +14,7 @@
 | 用了 `KeyboardAvoidMode.PAN`（静态规则 S5 会拦） | [两种模式，行为完全不同](#两种模式行为完全不同) |
 | 偶发拿到过期避让区数值 | [别在任何其它回调里主动查](#别在任何其它回调里主动查) |
 
-根因案例查 `../references/root-causes.md` 的 **RC-avoid** 段。
+本域优先沿场景文档核实根因与方案；只有现有场景和分析无法满足用户目标、且用户需要历史根因说明时，才按命中 ID 补充读取 `../references/root-causes.md` 的 **RC-avoid** 段。
 
 ---
 
@@ -215,7 +215,7 @@ RESIZE 模式下完全无效。
 - 面板宽度 = 根组件 `width('100%')`，展开态可达 ~711vp；内部内容也必须自适应或居中，否则宽屏右侧必然留白
 - 屏高是 **px**，参与 vp 运算前先 `px2vp()`；比例由产品定（屏高 / 2、/ 3 等）
 - `aboutToAppear` 取一次不随折展更新；要实时跟随需挂 `windowSizeChange` 重算
-- 完整正反例见 `cases/bug-fix-avoid-areas.md` 场景13；根因索引见 `root-causes.md` 的 avoid-12
+- 完整正反例见 `cases/bug-fix-avoid-areas.md` 场景13；`avoid-12` 仅作为需要时补充历史解释的索引
 
 ---
 

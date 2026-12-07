@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从 decisions.json 与 evidence/index.json 生成批次或最终 HTML 报告。"""
+"""读取账本、evidence 及已绑定的外部测试报告，生成批次或最终 HTML 报告。"""
 
 from __future__ import annotations
 
@@ -51,6 +51,13 @@ def main() -> int:
     args = build_parser().parse_args()
     om_root = Path(args.om_root).resolve()
     try:
+        # Recover incremental test progress even after the executor was stopped.
+        from onemulti.pipeline_sync import sync_project
+        from onemulti.test_backend import BackendError
+        try:
+            sync_project(om_root)
+        except BackendError as error:
+            raise ReportError(str(error)) from error
         ledger, index = load_inputs(om_root)
         template = (om_root / "assets" / "report" / "report-template.html").read_text(
             encoding="utf-8"
@@ -79,6 +86,9 @@ def main() -> int:
     }
     if model["kind"] == "batch":
         result["batchId"] = model["batch"]["batchId"]
+    result["multimodal"] = {
+        key: value for key, value in model["multimodal"].items() if key != "items"
+    }
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0
 

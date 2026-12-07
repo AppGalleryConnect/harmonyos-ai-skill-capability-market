@@ -1,5 +1,6 @@
 /* 新页面骨架：保持浏览器默认根字号，rem 即用户可预期的文字基准。
-   不要把本文件套进动态 REM 或 px→rem/vw 构建插件的工程；那里的结构尺寸规则见 responsive-layout.md。 */
+   不要把本文件套进动态 REM 或 px→rem/vw 构建插件的工程；那里的结构尺寸规则见 responsive-layout.md。
+   存量页面不要整体套用：本文件的 clamp()/vw 间距会改变原有视觉，只借用其中的布局写法（Grid、Flex、限宽居中、container query）。 */
 
 :root {
   color-scheme: light dark;

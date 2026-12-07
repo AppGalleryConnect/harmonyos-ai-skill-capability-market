@@ -17,6 +17,6 @@
 13. 热重载边界：只改 Dart 布局多数可用 `r`/`R`；原生 Ability / `module.json5` / 窗口模式必须重装验证。
 14. 断点优先（xs/sm/md/lg/xl），忌硬编码机型名；同工程统一矮高判据（如 500 与 700 两档），勿对同一控件混用两套标准。
 15. 多卡轮播勿用首部空白占位实现露出（用 `viewportFraction`）；`viewportFraction` 随断点变化必须换新 `PageController`，占位结构须 `itemCount = length + 2` 且映射跳过占位。
-16. `viewportFraction < 1` 的多卡轮播必须显式 `padEnds: false`（默认 `true` 经 `SliverFillViewport` 两端各加 `(1-fraction)/2` 视口宽 padding，首/末页居中、两端留空，"铺满"从未成立）；`itemCount` 用数据条数（每条一页），滚动范围由内容长度自然截到 `条数 - 同屏数 + 1` 个吸附位——误用吸附页数作 `itemCount` 时，同屏数 > 页数（条数 < 2×同屏数 − 1）视口右端必现空白；指示器圆点数与自动播放取模才用吸附页数。
+16. `viewportFraction < 1` 的多卡轮播必须显式 `padEnds: false`（默认 `true` 经 `SliverFillViewport` 两端各加 `(1-fraction)/2` 视口宽 padding，首/末页居中、两端留空，"铺满"从未成立）；`itemCount` 用数据条数（每条一页），滚动范围由内容长度自然截到`条数 - 同屏数 + 1` 个吸附位——误用吸附页数作 `itemCount` 时，同屏数 > 页数（条数 < 2×同屏数 - 1）视口右端必现空白；指示器圆点数与自动播放取模才用吸附页数。
 
 各模式完整代码见 [../references/pura-x-patterns.md](../references/pura-x-patterns.md)。

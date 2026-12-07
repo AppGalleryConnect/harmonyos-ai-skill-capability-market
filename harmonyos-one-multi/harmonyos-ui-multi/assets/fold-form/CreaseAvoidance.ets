@@ -1,173 +1,119 @@
-import display from '@ohos.display';
+import { window } from '@kit.ArkUI';
+import { HoverLayoutState, HoverPhase, HoverPolicy, HoverStateListener, HoverViewport } from './HoverStateUtil';
 
 /**
- * CreaseAvoidance.ets —— 按真实折痕几何做上下分区
- *
- * 官方 API 模板：
- * - display.getCurrentFoldCreaseRegion()
- * - display.convertGlobalToRelativeCoordinate(...)
- * - display.on/off('foldStatusChange', ...)
- *
- * 用法说明：
- * - rootGlobalYVp 需要接入页面根容器的全局 Y 偏移，避免分界线整体偏移。
- * - 只处理**横折痕**（上下分区）。竖折痕设备与近方形设备的方向判定见
- *   domains/fold-form.md「折痕方向要三级判定」，本模板不含方向检测。
- *
- * 相对参考实现补齐的三处（均对应 domains/fold-form.md 里已写明的约束）：
- * 1. 坐标换算用 uiContext.px2vp()，不是全局 px2vp()——折痕坐标属于窗口坐标系，
- *    全局函数在多窗口/分屏下换算基准不对。
- * 2. 折痕厚度按屏幕对应维度的 35% 钳位，超限回退 8vp。少这道保险时，
- *    一次几何误算就会让折痕带吃掉整个内容区，表现为悬停态黑屏。
- * 3. 上下分区各留内容保护间距（上 16vp / 下 40vp）。这两个值加在分区**内部**，
- *    分界线仍以折痕真实边界为准——把它们当分界线偏移量是最高频的理解错误。
+ * 自定义上下分区的通用接入参考，Stage / API 20+。
+ * displayBuilder/actionBuilder 提供业务内容；enterOrientation 指定进入方向；两个 GapVp 参数为内部 padding。
+ * enterOrientation=undefined 时沿用现有方向；主动转向由调用方显式指定，见场景4。
+ * 已有窗口/方向管理模块时，将必要的监听和恢复方法合并进去，不并存第二套监听器。
+ * 两个区域 Stack 始终存在；根尺寸/折痕尚不可用时，按普通 Stack 布局。
+ * Builder 内若另写条件分支，仍可能重建有状态组件；List/播放器等状态由原页面或服务保存。
+ * GapVp 只在区域内部增加 padding；导航条避让、主要操作尺寸和次要内容滚动由业务内容处理。
  */
-@Entry
 @Component
-struct CreaseAvoidanceExample {
-  // 折痕带占屏幕对应维度的上限；超过判定为几何数据异常。
-  private static readonly MAX_CREASE_RATIO: number = 0.35;
-  // 异常时回退用的折痕物理短边估算值（vp）。
-  private static readonly FALLBACK_CREASE_VP: number = 8;
-  // 内容保护间距：加在分区**内部**，不移动分界线。
-  private static readonly UPPER_CONTENT_GAP_VP: number = 16;
-  private static readonly LOWER_CONTENT_GAP_VP: number = 40;
+export struct CreaseAvoidance {
+  @BuilderParam displayBuilder: (state: HoverLayoutState) => void;
+  @BuilderParam actionBuilder: (state: HoverLayoutState) => void;
+  @Prop @Watch('onConfigurationChange') sessionActive: boolean = true;
+  @Prop @Watch('onConfigurationChange') enterOrientation: window.Orientation | undefined = undefined;
+  @Prop displayBottomGapVp: number = 0;
+  @Prop actionTopGapVp: number = 0;
+  @State private layout: HoverLayoutState = new HoverLayoutState();
+  private viewport: HoverViewport = new HoverViewport();
+  private listener: HoverStateListener | undefined = undefined;
+  private alive: boolean = false;
+  private connectionRevision: number = 0;
+  private releaseTask: Promise<void> = Promise.resolve();
 
-  @State private rootHeightVp: number = 0;
-  @State private splitLineVp: number = 0;
-  @State private creaseHeightVp: number = 0;
-  @State private hasCrease: boolean = false;
-
-  // 页面根容器在全局坐标中的 Y 偏移（单位 vp）。
-  // 实际接入时请在容器挂载后按工程方式更新该值。
-  private rootGlobalYVp: number = 0;
-  private foldStatusCallback?: (status: display.FoldStatus) => void;
-
-  aboutToAppear() {
-    this.recalculateCreaseBand();
-    this.foldStatusCallback = () => {
-      this.recalculateCreaseBand();
-    };
-    display.on('foldStatusChange', this.foldStatusCallback);
+  aboutToAppear(): void {
+    this.alive = true;
+    this.onConfigurationChange();
   }
 
-  aboutToDisappear() {
-    if (this.foldStatusCallback) {
-      display.off('foldStatusChange', this.foldStatusCallback);
-    }
-  }
-
-  private recalculateCreaseBand(): void {
-    const region = display.getCurrentFoldCreaseRegion();
-    if (!region || !region.creaseRects || region.creaseRects.length === 0) {
-      // 拿不到折痕数据时按窗口中线兜底，并把 hasCrease 置为 false，
-      // 供上层在需要时标注“未按真实折痕”。
-      this.hasCrease = false;
-      this.creaseHeightVp = 0;
-      this.splitLineVp = this.rootHeightVp > 0 ? this.rootHeightVp * 0.5 : 0;
+  // NavDestination/Tabs 仅隐藏时不会必然销毁组件；由实际显示/隐藏或激活事件传入 sessionActive。
+  private onConfigurationChange(): void {
+    if (!this.alive) {
       return;
     }
-
-    const rect = region.creaseRects[0];
-    const p1 = display.convertGlobalToRelativeCoordinate({ x: rect.left, y: rect.top }, region.displayId);
-    const p2 = display.convertGlobalToRelativeCoordinate(
-      { x: rect.left + rect.width, y: rect.top + rect.height },
-      region.displayId
-    );
-
-    // 折痕坐标是 px 且属于窗口坐标系，必须走 UIContext 的 px2vp。
-    const uiContext = this.getUIContext();
-    const mappedTopVp = uiContext.px2vp(Math.min(p1.position.y, p2.position.y));
-    const mappedBottomVp = uiContext.px2vp(Math.max(p1.position.y, p2.position.y));
-    const topInRootVp = mappedTopVp - this.rootGlobalYVp;
-
-    const rawHeightVp = Math.max(0, mappedBottomVp - mappedTopVp);
-    this.creaseHeightVp = this.clampCreaseThickness(rawHeightVp, this.rootHeightVp);
-    this.splitLineVp = topInRootVp + this.creaseHeightVp * 0.5;
-    this.hasCrease = true;
-  }
-
-  /**
-   * 折痕厚度安全钳位：折痕带不应超过屏幕对应维度的 35%。
-   * 超限说明几何数据异常，回退到折痕物理短边的估算值 8vp。
-   */
-  private clampCreaseThickness(creaseHeightVp: number, screenDimensionVp: number): number {
-    if (screenDimensionVp <= 0) {
-      return creaseHeightVp;
+    this.disconnectWindow();
+    this.layout = new HoverLayoutState();
+    if (this.sessionActive) {
+      this.connectWindow(this.connectionRevision);
     }
-    const maxThickness = screenDimensionVp * CreaseAvoidanceExample.MAX_CREASE_RATIO;
-    if (creaseHeightVp > maxThickness) {
-      return Math.min(creaseHeightVp, CreaseAvoidanceExample.FALLBACK_CREASE_VP);
+  }
+
+  private disconnectWindow(): void {
+    this.connectionRevision += 1;
+    if (this.listener) {
+      this.releaseTask = this.listener.dispose();
+      this.listener = undefined;
     }
-    return creaseHeightVp;
   }
 
-  @Builder
-  private topArea() {
-    Column() {
-      Text('Upper Content')
+  private async connectWindow(revision: number): Promise<void> {
+    try {
+      await this.releaseTask;
+      if (!this.alive || !this.sessionActive || revision !== this.connectionRevision) {
+        return;
+      }
+      // 取组件实际绑定的窗口；getLastWindow 可能返回正在显示的子窗口。
+      const name: string | undefined = this.getUIContext().getWindowName();
+      if (!name) {
+        return;
+      }
+      const mainWindow: window.Window = window.findWindow(name);
+      const policy: HoverPolicy = {
+        enterOrientation: this.enterOrientation,
+        isWindowSupported: (status: window.WindowStatusType): boolean =>
+          status === window.WindowStatusType.FULL_SCREEN
+      };
+      this.listener = new HoverStateListener(mainWindow, policy, (state: HoverLayoutState) => {
+        this.layout = state;
+      });
+      // onAreaChange 可能先于异步取窗口完成；补传缓存的根宽高和窗口内位置。
+      this.listener.setViewport(this.viewport);
+      this.listener.start();
+    } catch (error) {
+      console.error(`CreaseAvoidance connect: ${JSON.stringify(error)}`);
     }
-    .width('100%')
-    .height('100%')
   }
 
-  @Builder
-  private bottomArea() {
-    Column() {
-      Text('Lower Actions')
-    }
-    .width('100%')
-    .height('100%')
+  private updateViewport(area: Area): void {
+    const viewport: HoverViewport = new HoverViewport();
+    viewport.widthVp = Number(area.width);
+    viewport.heightVp = Number(area.height);
+    viewport.leftInWindowVp = Number(area.globalPosition.x);
+    viewport.topInWindowVp = Number(area.globalPosition.y);
+    this.viewport = viewport;
+    this.listener?.setViewport(viewport);
   }
 
-  private upperHeightVp(): number {
-    return Math.max(0, this.splitLineVp - this.creaseHeightVp * 0.5);
-  }
-
-  private lowerHeightVp(): number {
-    return Math.max(0, this.rootHeightVp - this.upperHeightVp() - this.creaseHeightVp);
+  aboutToDisappear(): void {
+    this.alive = false;
+    this.disconnectWindow();
   }
 
   build() {
-    Column() {
-      // build() 内只能写 UI 语法，不能写 const/let 语句（arkts 10905209）。
-      // 计算下沉为方法，由 UI 调用。
-      if (this.hasCrease && this.splitLineVp > 0 && this.rootHeightVp > 0) {
-        // 分区高度按折痕真实边界算；16/40vp 以 padding 形式加在分区内部，
-        // 不参与分界线计算——移动分界线会让整个分区错位。
-        Column() {
-          this.topArea();
-        }
-        .height(`${this.upperHeightVp()}vp`)
-        .padding({ bottom: `${CreaseAvoidanceExample.UPPER_CONTENT_GAP_VP}vp` })
-
-        Row()
-          .width('100%')
-          .height(`${this.creaseHeightVp}vp`)
-          .backgroundColor('#E8E8E8')
-
-        Column() {
-          this.bottomArea();
-        }
-        .height(`${this.lowerHeightVp()}vp`)
-        .padding({ top: `${CreaseAvoidanceExample.LOWER_CONTENT_GAP_VP}vp` })
-      } else {
-        // 无折痕信息时的兜底布局
-        Column() {
-          this.topArea();
-        }
-        .layoutWeight(1)
-
-        Column() {
-          this.bottomArea();
-        }
-        .layoutWeight(1)
+    Stack({ alignContent: Alignment.TopStart }) {
+      Stack() {
+        this.displayBuilder(this.layout)
       }
+      .width('100%')
+      .height(this.layout.phase === HoverPhase.ACTIVE ? this.layout.displayHeightVp : '100%')
+      .padding({ bottom: this.layout.phase === HoverPhase.ACTIVE ? this.displayBottomGapVp : 0 })
+      .clip(this.layout.phase === HoverPhase.ACTIVE)
+
+      Stack({ alignContent: Alignment.Bottom }) {
+        this.actionBuilder(this.layout)
+      }
+      .width('100%')
+      .height(this.layout.phase === HoverPhase.ACTIVE ? this.layout.actionHeightVp : '100%')
+      .position({ x: 0, y: this.layout.phase === HoverPhase.ACTIVE ? this.layout.actionTopVp : 0 })
+      .padding({ top: this.layout.phase === HoverPhase.ACTIVE ? this.actionTopGapVp : 0 })
+      .clip(this.layout.phase === HoverPhase.ACTIVE)
     }
     .width('100%')
     .height('100%')
-    .onAreaChange((_, area) => {
-      this.rootHeightVp = Number(area.height);
-      this.recalculateCreaseBand();
-    })
+    .onAreaChange((_old: Area, area: Area) => this.updateViewport(area))
   }
 }

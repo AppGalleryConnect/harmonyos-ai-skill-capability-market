@@ -8,6 +8,7 @@
 - 设计缩放：弹层垂直尺寸限制 scale 上界；字体保持可访问性。
 - `DraggableScrollableSheet`：每次更新保证 `min <= initial <= max`，无有效底部高度时跳过。
 - 亚像素溢出：避免精确吃满浮点高度，给可滚内容留容差。
+- 圆角卡片：`decoration.borderRadius` 只画背景不裁剪 child；显式 `clipBehavior` + padding（`P-CLIP-RRECT`）。
 
 系统信箱不在此修复，转 `ohos-platform/scbcompatible-letterbox.md`。
 

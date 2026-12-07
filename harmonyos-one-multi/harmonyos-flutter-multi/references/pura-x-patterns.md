@@ -588,6 +588,28 @@ WidgetsBinding.instance.addPostFrameCallback((_) {
 
 ---
 
+## P-CLIP-RRECT（UX-26 圆角遮挡/内容溢出圆角）
+
+`Container` 的 `decoration.borderRadius` 只绘制背景圆角，默认不裁剪 child（`clipBehavior: Clip.none`）；若同时没有 padding，图标/文字紧贴容器边缘，视觉上被圆角曲线切掉或直接溢出到圆角外。宽窄断点重排（Row ↔ Column）的共用卡片最易暴露——问题与断点无关，属 Widget 层缺陷。
+
+```dart
+// ❌ Container(decoration: BoxDecoration(color: c, borderRadius: ...), child: content)
+// ✅ 显式裁剪 + 内边距
+Container(
+  padding: EdgeInsets.all(wide ? 20 : 16),
+  clipBehavior: Clip.antiAlias, // 必须显式开启才按圆角真正裁剪 child
+  decoration: BoxDecoration(
+    color: Colors.deepPurple.shade50,
+    borderRadius: BorderRadius.circular(24),
+  ),
+  child: content,
+)
+```
+
+**检查：** 大圆角（≥16）卡片必须留 padding，量级约圆角的一半以上；图片圆角用 `ClipRRect` 包裹而非只给 decoration；`Clip.antiAlias` 有裁剪成本，纯色小卡内容确定不越界时可只用 padding 不开裁剪。
+
+---
+
 ## 折展扩展（PX，详读 references/purax）
 
 | 模式/场景 | 入口 |
@@ -624,3 +646,4 @@ WidgetsBinding.instance.addPostFrameCallback((_) {
 | Sheet ratio 未 clamp | min>initial 断言 | P-DRAG-SHEET-CLAMP |
 | 弹层裸用全量 `.sc` | 字号反差/行高爆 | P-SCALE-CAP |
 | 轮播首部空白占位 + initialPage 失效 | 多卡时首图空白 | P-CAROUSEL-PLACEHOLDER |
+| `decoration.borderRadius` 无 clipBehavior/padding | 内容溢出圆角外 | P-CLIP-RRECT |

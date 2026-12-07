@@ -10,7 +10,7 @@
 
 安装内容（不含 evals 测试数据）::
 
-    <工程>/.onemulti/{SKILL.md,assets/,references/,scripts/}
+    <工程>/.onemulti/{SKILL.md,assets/,references/,scripts/,verification-config.json}
 
 安装后会把 ``/.onemulti/`` 幂等追加到工程根 ``.gitignore``，避免账本、证据、报告和
 Skill 副本出现在开发者的 Git 修改列表中；已有忽略规则保持不变。
@@ -18,7 +18,7 @@ Skill 副本出现在开发者的 Git 修改列表中；已有忽略规则保持
 同目录下的 decisions.json 是工程数据：首次安装时创建空账本，重装时保留不动。若为非常规路由工程生成过
 `.onemulti/page-scan-extra.py`（见 references/page-inventory.md），同样保留不动——
 本脚本只替换 SKILL.md/assets/references/scripts 四项，`.onemulti/` 下的
-其它文件不受影响。
+其它文件不受影响。verification-config.json 首次安装时写入默认值，重装保留开发者的选择。
 
 用法::
 
@@ -46,10 +46,12 @@ REQUIRED_RUNTIME_FILES = (
     "scripts/project-scan.py",
     "scripts/task-ledger.py",
     "scripts/render-report.py",
+    "scripts/cloud-report.py",
     "scripts/verification/preflight.py",
     "scripts/verification/evidence-session.py",
     "scripts/verification/prepare-device.py",
     "scripts/verification/run-foundation.py",
+    "scripts/verification/test-backend.py",
     "scripts/verification/checks/ui/static-check.py",
     "scripts/verification/checks/ui/check-device-types.py",
     "scripts/scanners/scan-h5-adaptation.mjs",
@@ -64,7 +66,6 @@ INITIAL_LEDGER = {
     "schemaVersion": 3,
     "task": None,
     "decisions": [],
-    "pages": {},
     "batches": [],
     "issues": [],
 }
@@ -91,6 +92,10 @@ def copy_skill(skill_dir: str, dest: str) -> None:
             )
         else:
             shutil.copy2(source, target)
+    # Selection is developer configuration, not a resource to overwrite on upgrade.
+    config = os.path.join(dest, "verification-config.json")
+    if not os.path.exists(config):
+        shutil.copy2(os.path.join(skill_dir, "verification-config.json"), config)
 
 
 def prune(dest: str) -> None:

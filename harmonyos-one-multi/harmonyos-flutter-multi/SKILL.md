@@ -1,5 +1,10 @@
 ---
 name: harmonyos-flutter-multi
+license: Apache-2.0
+metadata:
+  version: v1.0.0
+  created: "2026-10-30"
+  updated: "2026-10-30"
 description: Flutter multi-device (一多) adaptation on HarmonyOS. Trigger in two steps. STEP 1 — project or request uses Flutter/Dart (pubspec.yaml, *.dart files, flutter command, Flutter 页面/组件/工程). STEP 2 — prompt involves any multi-device or multi-form term — 多设备、一多、多端、多形态、自适应布局、响应式、折叠屏、悬停、折痕、铰链、平板、PC、多窗口、分屏、自由窗、横竖屏、旋转、屏幕/窗口尺寸变化、断点、安全区、挖孔、刘海、宽屏、大屏、小屏 (foldable, hover, hinge, crease, tablet, multi-window, split-screen, free window, orientation, rotation, resize, breakpoint, safe area, cutout, responsive layout). Covers design, implementation, diagnosis and validation, including stock Flutter vs HADSS route choice and OHOS host/framework integration (Ability, window, SCBCompatible, PlatformView, DPI, LTPO). Triggers even when "HarmonyOS" is not mentioned; the skill decides OHOS specifics. NOT for single-device Flutter UI with no device/window/size dimension, or for ArkTS/ArkUI atomic service development.
 ---
 

@@ -16,6 +16,7 @@ from typing import Any
 
 SCRIPT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPT_ROOT))
+from onemulti.proc import child_env, strip_ansi  # noqa: E402
 from onemulti.route_map import RouteMapError, load_route_map  # noqa: E402
 
 STATE_EVIDENCE_ID = "E-PREFLIGHT"
@@ -26,7 +27,7 @@ SNAPSHOT_EXCLUDED = {".git", ".onemulti", ".hvigor", "build", "node_modules", "o
                      "dist", ".dart_tool", ".preview"}
 ROUTE_MAP_LEDGER_PATH = "output/route-map.json"
 ROUTE_MAP_PROJECT_PATH = Path(".onemulti/output/route-map.json")
-VERIFICATION_PATH = Path(".onemulti/references/verification.md")
+VERIFICATION_PATH = Path(".onemulti/references/verification-builtin.md")
 
 
 def write_atomic(path: Path, data: dict[str, Any]) -> None:
@@ -100,8 +101,9 @@ def selected_issues(ledger: dict[str, Any], batch_id: str | None = None) -> list
 
 def plan_snapshot(issues: list[dict[str, Any]]) -> list[dict[str, str]]:
     plans = [
-        {"issueId": issue["issueId"], **{key: plan[key] for key in ("form", "checkId", "routeId", "check")}}
-        for issue in issues for plan in issue.get("verificationPlan", [])
+        {"issueId": issue["issueId"], **{key: plan[key] for key in
+         ("form", "checkId", "routeId", "check", "orientation", "foldState") if key in plan}}
+        for issue in issues for plan in issue.get("verification", [])
     ]
     return sorted(plans, key=lambda item: (item["issueId"], item["form"], item["checkId"]))
 
@@ -130,18 +132,19 @@ def validate_boundary(ledger: dict[str, Any]) -> tuple[str, list[dict[str, Any]]
             value = issue.get(name)
             if not isinstance(value, list) or not value or not all(isinstance(item, str) and item for item in value):
                 raise ValueError(f"{issue['issueId']} 缺少有效 {name}")
-        plans = issue.get("verificationPlan")
+        plans = issue.get("verification")
         if not isinstance(plans, list) or not plans:
-            raise ValueError(f"{issue['issueId']} 缺少冻结 verificationPlan")
+            raise ValueError(f"{issue['issueId']} 缺少冻结 verification")
         for plan in plans:
             if not isinstance(plan, dict) or not {"form", "checkId", "routeId", "check"} <= set(plan) or not all(
-                isinstance(plan[field], str) and plan[field].strip() for field in plan
+                isinstance(plan[field], str) and plan[field].strip()
+                for field in ("form", "checkId", "routeId", "check")
             ):
-                raise ValueError(f"{issue['issueId']} verificationPlan 结构无效")
+                raise ValueError(f"{issue['issueId']} verification 结构无效")
     plans = plan_snapshot(issues)
     keys = [(item["issueId"], item["form"], item["checkId"]) for item in plans]
     if len(keys) != len(set(keys)):
-        raise ValueError("当前批次 verificationPlan 包含重复计划项")
+        raise ValueError("当前批次 verification 包含重复计划项")
     return batch_id, issues, plans
 
 
@@ -164,7 +167,7 @@ def validate_route(root: Path, ledger: dict[str, Any], batch_id: str,
         if item["routeId"] not in routes or routes[item["routeId"]]["batchId"] != batch_id
     ]
     if invalid:
-        raise ValueError(f"当前批次 verificationPlan 存在缺失或跨批次 routeId: {invalid}")
+        raise ValueError(f"当前批次 verification 存在缺失或跨批次 routeId: {invalid}")
     unavailable = [
         {**item, "status": "not_verified", "reason": routes[item["routeId"]]["unavailableReason"]}
         for item in plans if not routes[item["routeId"]]["steps"]
@@ -204,7 +207,7 @@ def read_context(project: str) -> tuple[
     links = [{"issueId": issue["issueId"]} for issue in issues]
     if (ledger.get("task", {}).get("currentBatch") != data.get("batchId")
             or digest_json(plans) != data.get("planSha256") or entry.get("links") != links):
-        raise ValueError("冻结 verificationPlan 或当前批次已在 preflight 期间改变")
+        raise ValueError("冻结 verification 或当前批次已在 preflight 期间改变")
     return root, index_path, index, ledger, plans, data
 
 
@@ -259,8 +262,7 @@ def begin(args: argparse.Namespace) -> dict[str, Any]:
         scope = list(ledger["task"].get("scope", []))
         for issue in issues:
             scope.extend([issue["page"], *issue.get("plannedFiles", []), *issue.get("changedFiles", [])])
-            for page in [issue["page"], *issue.get("affectedPages", [])]:
-                scope.extend(ledger.get("pages", {}).get(page, {}).get("dependencies", []))
+            scope.extend(issue.get("affectedPages", []))
         scope.extend(next(batch for batch in ledger["batches"] if batch["batchId"] == batch_id)
                      .get("dependencies", []))
         source_sha = source_snapshot(root, scope)
@@ -358,10 +360,10 @@ def record_test_scope(args: argparse.Namespace) -> dict[str, Any]:
     if previous_stage not in {
         "test_scope_confirmation_required", "multimodal_retry_confirmation_required",
     } and not (args.choice == "basic_only" and previous_stage in {
-        "multimodal_reprobe_required", "multimodal_approved", "license_attention_required",
+        "route_validated", "multimodal_reprobe_required", "multimodal_approved", "license_attention_required",
         "license_accepted", "emulator_skipped", "device_ready",
     }):
-        raise ValueError("测试范围只能在多模态探测后由用户确认")
+        raise ValueError("仅基础测试可在边界校验后记录；多模态测试须先完成探测")
     if args.choice == "basic_and_multimodal":
         if previous_stage == "multimodal_retry_confirmation_required":
             update_state(path, index, data, mode="STOPPED", stage="multimodal_reprobe_required")
@@ -397,8 +399,8 @@ def check_license(args: argparse.Namespace) -> str:
         try:
             result = subprocess.run([executable, "emulator", "license"], stdin=subprocess.DEVNULL,
                                     text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    timeout=60, check=False)
-            output = "\n".join(part for part in (result.stdout, result.stderr) if part)
+                                    timeout=60, check=False, env=child_env())
+            output = strip_ansi("\n".join(part for part in (result.stdout, result.stderr) if part))
             if result.returncode == 0 and LICENSE_ACCEPTED_MESSAGE in output:
                 status = "accepted"
             elif LICENSE_NON_INTERACTIVE_MESSAGE in output:

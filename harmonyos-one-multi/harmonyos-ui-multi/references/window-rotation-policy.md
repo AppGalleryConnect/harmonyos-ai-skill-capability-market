@@ -3,6 +3,7 @@
 这是 `window.Orientation` 的离线语义快照，用于选型和回归，不用于固化某句提示词的答案。
 
 - 官方来源：[窗口旋转](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/window-rotation)
+- 配置层级补充来源：[窗口方向：为应用配置旋转策略](https://developer.huawei.com/consumer/cn/doc/doccenter-multi-device/bpta-multi-device-window-direction#section714419371037)，核对日期 2026-10-27。
 - 同步日期：2026-08-22
 - 冲突规则：本参考与官方来源冲突时，以官方来源为准并更新本参考及其评测。
 
@@ -64,3 +65,7 @@
 - 分屏、智慧多窗悬浮窗、多任务、应用后台、自由多窗等场景可能忽略策略；调用成功不代表已旋转。
 - TV 等无传感器设备可以调用接口，但实际方向不会变化。
 - `module.json5` 的 `orientation` 与运行时 `setPreferredOrientation()` 使用相同的策略语义。
+
+## 配置层级与恢复责任
+
+三级配置对比、恢复责任、版本、适用条件与示例统一维护在 [window-rotation-configuration.md](window-rotation-configuration.md#三级配置与方案对比)。

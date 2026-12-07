@@ -1,0 +1,7 @@
+{
+  "python-hypium": {
+    "repo": "https://gitcode.com/harmonytest/python-hypium.git",
+    "ref": "main",
+    "api_version": 2
+  }
+}

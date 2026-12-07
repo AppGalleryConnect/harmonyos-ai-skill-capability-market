@@ -1,304 +1,173 @@
 # 域：折展状态与折痕
 
-覆盖折叠态检测、悬停态、折痕避让、开合连续性、内外屏差异。
+覆盖折叠状态检测、悬停布局、折痕避让和开合连续性。系统组件接入见 [场景3](../references/cases/scenario-fold-form.md#场景3视频播放悬停态分屏适配)，自定义分区见 [场景4](../references/cases/scenario-fold-form.md#场景4悬停态折痕区域避让)。
 
-## 症状 → 本文档
+## 布局尺寸与折叠状态的分工
 
-| 症状 | 查本文 |
-|---|---|
-| 按钮/控件压在折痕上 | [折痕避让](#折痕避让) |
-| 悬停态黑屏、布局只剩 Blank | [折痕厚度必须钳位](#折痕厚度必须钳位) |
-| 展开后跳首页、滚动位置丢失、输入被清空 | [开合连续性](#开合连续性) |
-| 悬停完全不生效 | [三条实现路径](#三条实现路径) |
+- 普通页面的列数、断点和内容排列使用窗口或容器的实际可用宽高。窗口宽度不能区分展开与半折，两者可能具有相同尺寸。
+- 使用 `FolderStack` 时，以 `onHoverStatusChange` 回调的 `isHoverMode` 判断是否已进入悬停布局，不另写一套半折判定替代组件结果。
+- 使用自定义布局时，`foldStatusChange` 更新折叠状态，`windowSizeChange` 和根容器 `onAreaChange` 更新尺寸，再根据当前折痕矩形计算分区。
+- 不依赖这些事件的固定先后顺序。折叠、窗口、显示和根容器数据变化后，都调用同一个布局刷新方法，避免只在半折事件中按旧尺寸计算一次。
 
-根因案例查 `../references/root-causes.md` 的 **RC-fold** 段。
+## 折叠状态检测
 
----
-
-## 第一原则：布局跟断点，`foldStatus` 只管折叠特性
-
-这条规矩几乎能预防本域一半的缺陷。
-
-**实测（HarmonyOS 6.0.2(22) foldable 模拟器）**：
-
-| 形态 | 窗口尺寸 | 控件树字节数 |
-|---|---|---|
-| 折叠 | 1080×2504 | 86569 |
-| 展开 | 2224×2496 | 196926 |
-| **悬停** | **2224×2496** | **196926** |
-
-悬停态与展开态在黑盒下**完全无法区分**——判定折叠态只有 `display.getFoldStatus()`
-一条路——窗口尺寸、控件树都区分不了，只能问系统。
-
-但反过来，**布局绝不能由 `foldStatus` 驱动**：
-
-- `foldStatusChange` 触发时**窗口尺寸还没更新**，此时算布局会先按旧尺寸排一遍，
-  随后 `windowSizeChange` 再排一遍——这就是开合时闪烁两次的根因
-- 分屏、悬浮窗下窗口变了而折叠状态没变，靠 `foldStatus` 的布局根本不会响应
-
-分工：**布局用断点 + `windowSizeChange`；业务状态快照与恢复用 `foldStatusChange`。**
-
-同理不要用 `deviceType` / `isFoldable` 做布局分支——折叠屏的 `deviceType` 返回的也是
-`'phone'`，按它分支会把展开态当手机处理。
-
----
-
-## 折展状态检测
+`display.FoldStatus` 表示折叠状态，`display.FoldDisplayMode` 表示当前显示区域，两者不能互相替代。自定义方案需要初始化折叠状态并监听变化：
 
 ```typescript
-if (display.isFoldable()) {           // 必须先判，否则非折叠设备上后续 API 返回 undefined
-  const status = display.getFoldStatus();          // 首帧必须同步取一次，否则会闪切
-  display.on('foldStatusChange', (s) => { /* ... */ });
+import { display } from '@kit.ArkUI';
+
+private foldStatus: display.FoldStatus = display.FoldStatus.FOLD_STATUS_UNKNOWN;
+private readonly foldCallback = (status: display.FoldStatus): void => {
+  this.foldStatus = status;
+  this.refreshHoverLayout(); // 合并到工程已有的布局刷新方法
+};
+
+// 放入已有的初始化方法，不在每个业务子组件中重复注册。
+if (display.isFoldable()) {
+  display.on('foldStatusChange', this.foldCallback);
+  this.foldStatus = display.getFoldStatus();
+  this.refreshHoverLayout();
 }
+// 对应的释放方法中调用：
+// display.off('foldStatusChange', this.foldCallback);
 ```
 
-`FoldStatus` 枚举（单折轴 3 种，双折轴 9 种）：
+使用 `FOLD_STATUS_EXPANDED`、`FOLD_STATUS_FOLDED`、`FOLD_STATUS_HALF_FOLDED` 等 SDK 枚举，不用数字代替。多折轴设备还有组合状态，不能仅处理这三种状态就声称覆盖全部设备。需要区分显示区域时，再接入 `foldDisplayModeChange`。
 
-| 值 | 含义 |
-|---|---|
-| 0 | UNKNOWN |
-| 1 | EXPANDED 展开 |
-| 2 | FOLDED 折叠 |
-| 3 | HALF_FOLDED 半折/悬停 |
-| 11/21/12/22/13/23 | 双折轴组合态（`<主轴>_WITH_SECOND_<次轴>`） |
+## 帐篷态检测
 
-**双折轴设备（三折叠）必须处理 6 个组合态**，只判 1/2/3 会在三折设备上漏分支。
+系统没有 TENT 枚举。帐篷姿态（合拢后立起、像帐篷一样支在桌面）必须由多个信号组合判定，缺一不可，可复用 [TentModeDetector.ets](../assets/fold-form/TentModeDetector.ets)：
 
-两个易混的枚举各管一件事：`FoldStatus` 管**折叠程度**，`FoldDisplayMode` 管**当前显示区域**。
-需要知道"现在显示在哪块屏"用后者。直接用 SDK 枚举，不要手写同名常量。
+| 信号 | 判定 | 说明 |
+|---|---|---|
+| 折叠状态 | `FOLD_STATUS_FOLDED` | **严格门槛**。悬停是 `HALF_FOLDED`，其角度（如外屏立起约 100°）可能落在帐篷角度窗口内，不加此门槛悬停会被误判为帐篷并遮蔽悬停布局；二者必须互斥 |
+| 显示模式 | `FOLD_DISPLAY_MODE_MAIN` | 帐篷态使用合拢后的外屏；悬停通常在内屏（`FULL`），不能互相替代 |
+| 重力横放 | 水平模长超过阈值且 `|gx| > |gy|×倍率` | 重力轴固定于机身，窗口旋转**不改变**读数，因此按重力轴驱动转向不会振荡；水平模长过小表示平放，平放不是帐篷 |
+| 折痕轴向 | 原生坐标系矩形 `width > height` | 折痕矩形在原生坐标系中始终是横向条带，与窗口旋转无关；不要用旋转后的窗口内几何判断轴向 |
+| 折叠角度 | 任一角度落在窗口内（如 15°–135°） | 仅在收到角度事件后生效；悬停角度也落在窗口内，所以角度窗口不能单独作为判定 |
 
-`display.off('foldStatusChange', savedCallback)` 必须在 `aboutToDisappear()` 中调用，
-且**要传回调引用**——裸 `off()` 会把其他组件注册的监听一起摘掉。
+关键事实与陷阱：
 
----
+- **没有同步的折叠角度获取接口**。只有 `display.on('foldAngleChange')` 事件（移动时约 10 Hz）；冷启动已处于折叠态时可能收不到任何事件，须回退到 `foldStatus` 判定，不能因“无角度”直接判否。
+- 重力首样本到达前（`start()` 后约 100 ms）判定必须保持 false，避免首帧误报。
+- 重力监听需要在 `module.json5` 声明 `ohos.permission.ACCELEROMETER`。
+- 消费端对进入/退出做防抖时，**挂起的切换不能被后续事件重置**：重力以约 10 Hz 持续回调，“每次事件 clearTimeout 重置”会让防抖永远不触发（表现为转向永不执行）。进入用较短防抖、退出用较长防抖即可，不需要重置逻辑。
+- 阈值（角度窗口、轴比、模长）是单机实测起点，不同铰链阻尼和折轴数下需按设备校准，全部保留为配置项。
 
 ## 悬停态
 
-### 判定条件是两个，不是一个
+### 三种实现方案
 
-```typescript
-const isHover = status === display.FoldStatus.FOLD_STATUS_HALF_FOLDED
-                && isLandscape;   // 缺这个条件会在竖屏半折时误触发
-```
-
-只判折叠状态会导致竖屏半折（用户只是没完全打开）时错误进入悬停布局。
-
-**只用 `pageWidth >= 600` 判多栏也识别不出悬停态**——悬停态的窗口宽度与展开态一样。
-
-### 三条实现路径
-
-| 方案 | 适用 | 代价 |
+| 方案 | 适用结构 | 需要实现的部分 |
 |---|---|---|
-| `FolderStack` | 大多数场景：内容自然分上下半屏 | 最省事，可定制性最低 |
-| `FoldSplitContainer` | 固定二/三分栏，各分区内容明确 | 需要配 `layoutOptions` |
-| 自定义 | 复杂交互、需要自控旋转策略 | 要自己做折痕几何、方向管理、去抖 |
+| `FolderStack` | 普通态按 Stack 堆叠，悬停时将展示内容移到上半屏，其余内容放到下半屏 | 配置 `upperItems`，保持容器全屏，用 `isHoverMode` 调整分区内部的内容 |
+| `FoldSplitContainer` | 普通态和悬停态都适合固定二分栏或三分栏 | 提供 `primary`、`secondary` 等 Builder，以及各形态的布局选项 |
+| 自定义布局 | 已有自定义实现需要修复，或系统组件无法表达所需的触发条件和布局 | 监听折叠与窗口变化、管理窗口方向、转换折痕坐标、计算分区并恢复退出前的方向策略 |
 
-选 `FolderStack` 还是 `FoldSplitContainer` 看的是**分区会不会互相叠**：
-`FolderStack` 是 `Stack` 模型，子组件可以叠在一起（视频铺满 + 控件浮在上层）；
-`FoldSplitContainer` 是分栏模型，各区互不重叠（游戏画面 + 操作区）。
+新适配在结构匹配时优先使用系统组件。修复已有自定义方案时保留现有架构，只补齐缺失的处理；不能把一个 `HALF_FOLDED` 判断函数当成完整方案。
 
-`FoldSplitContainer` 的分栏比例用 `PresetSplitRatio`，三个值来自 SDK：
-`LAYOUT_1V1 = 1` / `LAYOUT_3V2 = 1.5` / `LAYOUT_2V3 = 0.6666666666666666`。
-**这是比值不是百分比**，`LAYOUT_3V2` 表示前区 : 后区 = 3 : 2。
+### FolderStack 的接入条件
 
-`FolderStack` 的两条**隐形杀手**约束：
+`FolderStack` 从 API 11 起支持，下面使用的 `onHoverStatusChange` 从 API 12 起支持；仅用于 Stage 模型，其悬停能力有折叠设备限制，详见当前 SDK 的组件说明。
 
-- **不能包在 `if/else` 条件节点里** —— 包了会完全丧失悬停能力。
-  需要条件显示时把它提到条件外，用其内部状态控制。
-- **必须撑满全屏**（`width('100%')` + `height('100%')`），否则**静默退化成普通 `Stack`**，
-  不报错、不生效。
+- `upperItems` 不能为空，其中的 ID 应对应要移到上半屏的直接子组件。未配置时，容器作为普通 Stack 使用。
+- 容器及父布局应撑满页面；未撑满时会作为普通 Stack 使用。
+- `FolderStack` 的父节点不能是 `if/else` 条件渲染节点。需要切换内容时，保持容器和两个区域节点存在，在区域内调整属性或必要的显隐。
+- 保留区域节点不代表其中的 `List`、`Video` 等业务组件也被保留。将有状态组件分别写进两套 `if/else` 分支仍会销毁、重建，见 [开合连续性](#开合连续性)。
+- 不用容器的 `offset`、`margin` 改变系统分区位置。业务留白放在区域内部处理。
+- `.autoHalfFold(true)` 控制系统自动旋转关闭时的半折自动旋转，默认值为 `true`；它不是悬停能力总开关。系统自动旋转开启时遵循系统行为。
+- 使用 `.autoHalfFold(false)` 时，如果页面仍需转向，应由已有窗口方向管理逻辑处理，不能同时指望该属性负责转向。
 
-`autoHalfFold` 让 FolderStack 自动响应系统半折叠状态，但它**不支持自定义悬停阈值**。
-关掉它或走自定义实现时，**屏幕旋转必须自己管**——这是悬停适配最容易出错的部分。
+### FoldSplitContainer 的接入条件
 
-### 方向决策基于折痕轴，不是视口宽高比
+该组件从 API 12 起支持。提供 `expandedLayoutOptions`、`hoverModeLayoutOptions`、`foldedLayoutOptions`，并按当前 SDK 类型配置各形态的区域布局。
 
-| 折痕方向 | 常态方向 | 悬停目标方向 | 为什么 |
-|---|---|---|---|
-| 横折痕（水平） | 竖屏 | 保持 `PORTRAIT` | 分屏本来就是上下，竖屏合理 |
-| 竖折痕（垂直） | 竖屏 | 转 90° 到 `LANDSCAPE` | 原本的左右分屏要翻成上下分屏 |
+组件说明中的悬停条件包含窗口宽度大于 600vp、横屏半折；小于等于 600vp 时默认二分栏。这是此组件的规则，不能推广为所有悬停方案的判断条件。`PresetSplitRatio` 表示区域比例，例如 3:2，不是百分数。
 
-只按 `rootWidth > rootHeight` 判，竖折痕设备在悬停态会保持左右分屏，完全错。
+### 自定义方案：先请求方向，再根据更新后的尺寸分区
 
-### 延迟调度，否则方向会抖
+配套示例以 `window.WindowStatusType.FULL_SCREEN` 作为窗口条件。`HoverPhase` 是参考代码定义的枚举，不是 HarmonyOS API：
 
-方向切换与布局刷新同时触发时，系统还没转完就收到了新的方向请求。官方经验值：
-**进入悬停延迟约 120ms，退出约 220ms**，并对重复请求去重。
+| 枚举 | 进入条件 | 布局 |
+|---|---|---|
+| `NORMAL` | 未半折，或窗口不满足该方案的条件 | 普通布局 |
+| `WAITING_GEOMETRY` | 已半折且窗口条件满足，但根容器尚无尺寸，或折痕不能用于上下分区 | 保留普通布局，继续处理后续尺寸/显示变化事件 |
+| `ACTIVE` | 当前折痕已转换到根容器坐标，上区和下区高度均大于 0 | 根据折痕边界显示上下区域 |
 
-更根本的一条：**方向决策必须收敛到单一入口**。`onAreaChange`、`foldStatusChange`、
-`foldDisplayModeChange` 各自调一次 `setPreferredOrientation` 就会互相覆盖，
-表现为方向反复横跳。
+页面要求半折时主动转向时：
 
----
+1. 检测到 `FOLD_STATUS_HALF_FOLDED` 且窗口条件满足后，调用 `window.setPreferredOrientation()` 请求页面指定的方向。
+2. 窗口尺寸、显示属性或根容器 `onAreaChange` 更新后，重新读取折痕并计算布局。方向请求的 Promise 完成不代表根容器已完成重新布局。
+3. 折痕在根容器中呈横向带状、覆盖容器宽度，且上下都有可用高度时，才显示上下分区。
+
+不要把“窗口已横屏”作为发起横屏请求的前提，否则竖屏半折时既不请求转向，也无法进入布局。页面不需要主动转向时，沿用已有窗口方向策略；“半折且横屏”不是全部自定义方案的统一定义。
+
+方向枚举按 [窗口旋转策略](../references/window-rotation-policy.md) 选择。调用前用 `getPreferredOrientation()` 保存原策略；所有请求经同一个方向管理模块去重、串行执行，退出时使未执行的旧请求失效，再恢复保存的策略。不要统一恢复为 `PORTRAIT`、`LANDSCAPE` 或 `AUTO_ROTATION`，也不要把案例中的固定延迟当成系统要求。
 
 ## 折痕避让
 
-### 几何来源
+### 折痕接口、单位和坐标转换
 
-```typescript
-const region = display.getCurrentFoldCreaseRegion();   // 非折叠设备返回 undefined
-region.creaseRects;   // Array<Rect>，字段是 {left, top, width, height}
+API 20+ 自定义参考通过主窗口的 `displayId` 找到 `display.Display`，调用 `getLiveCreaseRegion()` 取得当前显示状态下的折痕。旧接口 `display.getCurrentFoldCreaseRegion()` 的数据需按对应版本的坐标定义处理，不能直接替换实时接口。
+
+`FoldCreaseRegion.creaseRects` 中的矩形单位为 px。当前参考按以下步骤换算到根容器：
+
+1. 读取 `mainWindow.getWindowProperties()`，取得 `displayId` 和 `windowRect`。
+2. 从折痕的屏幕坐标减去同一屏幕坐标系中的 `windowRect.left/top`。
+3. 用当前窗口的 `UIContext.px2vp()` 换成 vp，再减去根容器 `Area.globalPosition` 中的窗口内位置。
+4. 使用根容器实际宽高计算区域，不混用屏幕分辨率和页面尺寸。
+
+```text
+creaseTopVp = uiContext.px2vp(rect.top - windowRect.top) - rootTopInWindowVp
+creaseHeightVp = uiContext.px2vp(rect.height)
+displayHeightVp = creaseTopVp
+actionTopVp = creaseTopVp + creaseHeightVp
+actionHeightVp = rootHeightVp - actionTopVp
 ```
 
-**三个坐标系陷阱**（折痕避让的实现最常踩）：
+`Area.globalPosition` 是组件在窗口/页面中的位置，不是屏幕原点。参考要求根容器没有 `translate/scale/transform` 等绘制变换；有变换时需另外处理变换后的坐标。`display.convertGlobalToRelativeCoordinate()` 用于屏幕之间的坐标换算，不能代替屏幕旋转或屏幕到窗口的转换。
 
-1. `creaseRects` 相对**屏幕**原点，控件 bounds 相对**窗口**原点 ——
-   窗口非全屏时必须按 `windowRect` 偏移平移后再比较；页面根节点的 `globalPosition`
-   偏移也要扣掉
-2. `FoldCreaseRegion.Rect` 是 `{left, top, width, height}`，
-   而 `AvoidArea` 与 UiTest 的 Rect 字段集不同，不能直接混用
-3. 折痕坐标是 px，转换用 `uiContext.px2vp()`，**不是全局 `px2vp()`**
+### 判断折痕能否用于当前分区
 
-### 折痕方向要三级判定
+参考代码仅处理全屏主窗口中的单条横向折痕，要求：
 
-**禁止只做一次 `width/height` 比较**——旋转过程中坐标转换会出现轴互换，单次比较会短时误判：
+- 折痕属于窗口当前所在的 display，矩形各数值有限，宽高大于 0。
+- 矩形转换到根容器后横向覆盖容器，且 `0 < creaseTopVp`、`actionTopVp < rootHeightVp`。
+- 多折痕、竖向折痕、坐标越界或读取失败时，保留普通布局，等待后续事件或由业务选择其他布局。
 
-| 级别 | 判据 | 结论 |
-|---|---|---|
-| 一级 | 物理像素轴比 **1.35** | `height ≥ width × 1.35` → 竖折痕；`width ≥ height × 1.35` → 横折痕 |
-| 二级 | 几何评分对比（阈值 **0.22**） | 轴比落在 1 ~ 1.35 之间（近方形）时，比较"直接评分"与"交换评分" |
-| 三级 | 方向锁定 | 已知固定折痕轴的设备不因旋转改判 |
+不要按窗口中线或固定 50% 代替折痕，不要把异常矩形强行钳成固定厚度。历史案例中的轴比阈值、几何评分、厚度占比是局部经验；优先修正接口来源、坐标转换和刷新时机。
 
-**方向锁定何时重置**：只在完全展开或完全折叠时重置。折叠过程中折痕数据会有微小
-抖动，不锁定就会在中间态反复改判，布局跟着来回跳。
+### 分区内的内容与安全区
 
-二级评分的参考权重（**未经实测校准**）：
+真实折痕边界决定区域位置；保护间距与安全区通过区域内的 `padding` 等约束处理。设计距离须明确从折痕中线还是边界起算，避免与系统分区或已有 padding 重复叠加。
 
-```typescript
-// 对候选方向各算一次，取分高者
-score = coverageRatio * 2.2 - thicknessRatio * 3.2 - centerDistanceRatio * 0.35;
-if (贴着容器上边或下边) score -= 0.5;   // 贴边的带更可能是安全区而非折痕
-```
-
-- `coverageRatio`：折痕带在**长轴方向**的跨度 ÷ 根容器该方向尺寸，上限 1.6。
-  折痕总是横贯整屏，覆盖率高的那个方向才是它的走向。
-- `thicknessRatio`：折痕带厚度 ÷ 根容器**垂直于该方向**的尺寸，上限 1。
-  权重最大且为负——带越厚越不像折痕，这条同时兜住了异常数据。
-- `centerDistanceRatio`：带中心到容器中心的距离 ÷ 半程。折痕基本居中。
-
-> 参考实现的 `coverageRatio` 写成了 `rootWidthVp / rootWidthVp`，恒等于 1，
-> 与它自己的文字描述不符，且只给了水平方向一个评分函数。上面按语义修正过。
-> **这套权重只用来在近方形设备上给候选方向排序，不参与一级/三级判定**——
-> 一级的 1.35 和三级的锁定是已过手的口径，不要用二级去覆盖它们。
-
-### 折痕厚度必须钳位
-
-折痕区域**不得超过屏幕对应维度的 35%**，超了就取折痕物理短边作安全高度
-（参考实现取 **8vp** 作为该短边的估算值）。
-少了这道保险，一次几何误算就会让避让区吃掉整个内容区——表现为悬停态黑屏、
-布局只剩 `Blank`。
-
-### 16vp / 40vp 是内容保护间距，不是分区锚点
-
-- 上方内容底边距折痕上边界 **≥ 16vp**
-- 下方内容顶边距折痕下边界 **≥ 40vp**
-
-**分区的分界线始终以折痕的真实边界为准**，这两个数值加在分区**内部**。
-把它们当成分界线偏移量，会让整个分区错位——这是折痕避让最高频的理解错误。
-
-拿不到折痕数据时要有回退路径（按窗口中线切分并标注"未按真实折痕"），
-而不是让布局崩掉。
-
----
+- 展示内容按分区的宽高约束图片或视频，保持原有纵横比。素材本身的 SVG `viewBox` 若已裁切，改 `objectFit` 不能补回被裁部分。
+- 操作区先保留主要按钮、进度条和底部安全区，再将次要信息放入 `.layoutWeight(1)` 的 `Scroll`。主要操作可用 `.flexShrink(0)` 防止被压缩，不能沿用整屏的绝对 y 坐标。
+- 字号、图标和触控尺寸使用工程已有资源，保留主要操作与次要操作的视觉层级，不按整屏宽度统一等比缩放。
+- 沉浸式页面需单独处理 `TYPE_NAVIGATION_INDICATOR`，不能用 `TYPE_SYSTEM.bottomRect` 代替底部导航条。安全区监听与取值规则见 [安全区域说明](avoid-area.md)。
+- 下半屏底部弹层应限制卡片的高度并贴底，仅卡片内容滚动；不要让透明的全区 Scroll 覆盖遮罩，导致点击遮罩无法关闭。示例见 [分区内的内容约束](../references/cases/scenario-fold-form.md#分区内的内容约束)。
 
 ## 开合连续性
 
-形态切换时最常丢的三类状态，对应三种修法：
+布局切换应尽量只改变同一业务组件的尺寸、位置和显示属性，播放器控制器、Scroller、输入、路由及业务状态继续由原页面或服务持有。
 
-| 丢失项 | 根因 | 修法 |
-|---|---|---|
-| **页面跳回首页** | 形态切换触发 Ability 重建，路由栈用了组件默认初值 | `module.json5` 的 `configuration` 声明 `"screenSize"` `"orientation"` 自处理，改走 `onConfigurationUpdate`；同时保留当前路由 |
-| **滚动位置丢失** | 列表重建后 offset 归零 | `List` 用 `scrollToIndex()` 按索引恢复；`WaterFlow` 用 `SLIDING_WINDOW` 模式；`Scroll` 手动记 offset 后 `scrollBy()` |
-| **输入内容清空** | 内容只存在组件局部变量 | 提升到 Ability 级状态或持久化 |
+- **List**：通过 `onScrollIndex` 记录首个可见项，在布局切换前保存；列表完成新布局后用 `scrollToIndex` 恢复。保留 Scroller 对象并不能保证两套条件分支中的 List 共享滚动位置，见 [阅读焦点恢复](../references/cases/scenario-fold-form.md#场景1列表与瀑布流折叠开合阅读焦点恢复)。
+- **播放器**：能保留控制器和媒体组件时不额外 seek；确需重建时保存播放进度和播放/暂停状态，在 `onPrepared` 等就绪回调后恢复，以请求序号阻止旧恢复任务覆盖新状态。定时器只能作为辅助。
+- **路由、输入和弹层**：先判断组件是否被条件渲染销毁、状态是否只保存在该组件中；必要时提升到工程已有的页面或服务状态。不要默认添加当前 SDK 未支持的 `module.json5` 配置字段。
+- **图片**：使用满足当前显示尺寸的资源，避免直接放大折叠态的小图。
 
-**恢复索引从哪来**：滚动位置这条要成对做——`onScrollIndex()` 持续记录当前首个可见项
-索引，切换后再 `scrollToIndex()` 恢复。只写恢复不写记录，"恢复到第几项"这个值无处可取，
-是这条修法最常见的落地缺口。按**语义索引**恢复而不是按像素 offset：列数变了以后
-像素 offset 对应的已经是另一条内容。
+`if/else` 可以用于无状态装饰内容。对于 List、Video、输入框等有状态内容，应优先保留同一节点；确需重建时提供明确的保存/恢复代码。只保留外层两个 Builder 容器不能自动保证内部业务状态连续。
 
-另外三条同样伤体验：
+## 内外屏与多折轴设备
 
-- **视频进度重置**：切换前快照进度与播放状态，恢复时用**序列号**防止旧的 `onPrepared`
-  回调覆盖新状态；`autoPlay(true)` 会抢跑覆盖业务的暂停态，恢复逻辑必须可重入
-- **图片变糊**：折叠态加载的低分辨率图直接拉到展开态。按断点切换图片资源，
-  或开 `autoResize`，或预置多分辨率资源
-- 开合后**不得引入额外操作步骤**（例如要求用户重新选一次）
+使用折叠状态和显示模式区分形态，使用窗口/容器实际尺寸决定内容密度。紧凑布局阈值来自内容、字号、触控和安全区需求，优先复用工程断点，不把某次设备测量值推广为通用阈值。多折轴组合态和多折痕布局需单独处理。
 
-#### 视频恢复要走双通道
+## 完整案例与来源
 
-`autoPlay(false)` + 两条触发路径，缺一条都有确定的失败场景：
-
-| 通道 | 触发点 | 作用 |
-|---|---|---|
-| 1 | `onPrepared` 回调内 `setCurrentTime()` | 主路径，就绪即恢复；恢复后立刻清掉通道 2 的定时器 |
-| 2 | 切换时启动的 ~500ms 定时器 | 兜底，防 `onPrepared` 延迟或丢失 |
-
-四条反面模式，每条对应一个真实故障：
-
-1. 不快照、指望 Video 内部状态自己保持 → 重建后进度归零
-2. `autoPlay(true)` → 折展后从头播放，且会覆盖业务的暂停态
-3. **只挂定时器不监听 `onPrepared`** → 定时器到点时 Video 可能尚未 prepared，
-   `setCurrentTime()` 静默无效
-4. 快照放在布局切换**之后** → 记录到的是切换后的状态，不是折展前的真实进度
-
-无保存进度（首次加载）时才从头播放，别把它和"恢复失败"混成一个分支。
-`aboutToDisappear` 里要清定时器。
-
-### 回调时序：两个方向不一样
-
-```
-展开 → 折叠： foldStatusChange(半折) → foldStatusChange(折叠) → foldDisplayModeChange → windowSizeChange
-折叠 → 展开： foldStatusChange(半折) → foldDisplayModeChange → windowSizeChange → foldStatusChange(展开)
-```
-
-注意**展开方向上 `foldStatusChange(展开)` 排在 `windowSizeChange` 之后**。
-把"终态处理"挂在 `foldStatusChange` 上，两个方向的执行时机是不对称的——
-需要终态语义时以 `windowSizeChange` 为准。
-
-### 用 Visibility 而非 if/else 切换布局
-
-`if/else` 销毁重建组件，会连带丢掉滚动位置与输入内容 —— 这是状态丢失最常见的间接原因。
-
----
-
-## 内外屏与多段形态
-
-判断当前在内屏还是外屏用**双通道**：`getFoldStatus()` 同步取初值 + `foldStatusChange`
-跟变化（`FOLD_STATUS_FOLDED` 即外屏）。只监听不取初值会在首帧判错。
-
-- 外屏往往是 `sm` 而内屏是 `md`，**外屏布局不能是内屏的等比缩小版**
-- 阔折叠（如 Pura X）的外屏可能是**方形**，横向 sm 但纵向 md，
-  按"竖屏"假设写的布局会失效
-- **小方形屏空间紧张**，官方推荐上滑渐进隐藏标题栏与页签栏（渐进范围 100vp）、
-  下滑以 300ms 动画恢复
-- 三折叠 F/M/G 三种形态要分别有布局，且**必须落到断点上**，不要按形态硬编码
-
-### 紧凑模式的判定阈值
-
-判紧凑要用**换算后的 vp 宽度**，不要只凭折叠状态——同样是折叠态，直板折叠屏的外屏
-是竖条，阔折叠的外屏是小方屏，两者能放的内容量差很多。
-
-```typescript
-const COMPACT_MAX_VP = 350;   // 布局判定阈值：窗口宽度 < 350vp 走紧凑布局
-```
-
-**这个阈值和任何设备的实测尺寸都不是一回事**，两者必须分开：设备实测值查
-`device-matrix.md`，阈值是产品判定线。把某台设备的实测值直接当阈值用，换一台设备就会判错。
-
-350 这条线之下同时包含阔折叠小方屏与直板折叠外屏——**这是有意的**，
-两者都属于"一屏放不下常规布局"的紧凑档，走同一套收缩策略（页签左右化、标题栏缩字号、
-搜索框收成图标）。如果业务需要把方屏与竖条外屏分开处理，不要去动这条阈值，
-改为额外判高宽比：方屏的宽高比接近 1，竖条外屏明显小于 1。
-
-折叠状态变化时必须重算——外屏切内屏后窗口宽度变了，紧凑标志不重算就会一直挂着。
-
-具体机型的 vp 尺寸与断点见 `../references/device-matrix.md`。
-
----
-
-## 完整案例
-
-需要看可落地的修复代码或正向开发指引时：
-
-- **bug 修复正反例**：`../references/cases/bug-fix-fold-form.md`（8 场景：悬停态布局未生效、方向反复切换、竖折痕翻转、折痕轴误判、折痕避让偏移、悬停黑屏、开合连续性断档、生命周期回收缺失）
-- **开发场景最佳实践**：`../references/cases/scenario-fold-form.md`（4 场景：列表/瀑布流阅读焦点恢复、折叠过渡动效、悬停分屏、折痕区域避让）
+- [场景3：系统组件选型与接入](../references/cases/scenario-fold-form.md#场景3视频播放悬停态分屏适配)
+- [场景4：自定义分区接入](../references/cases/scenario-fold-form.md#场景4悬停态折痕区域避让)
+- [局部问题正反例](../references/cases/bug-fix-fold-form.md)
+- [官方悬停最佳实践](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-folded-hover)
+- [FolderStack API](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-container-folderstack)
+- [FoldSplitContainer API](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ohos-arkui-advanced-foldsplitcontainer)
+- [屏幕属性 API](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-display)

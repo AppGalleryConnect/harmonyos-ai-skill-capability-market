@@ -1,6 +1,11 @@
 ---
 name: harmonyos-camera-multi
-description: 提供 HarmonyOS 多设备相机适配知识，用于分析或直接诊断、修复明确的局部相机问题，包括能力探测、前后摄与折叠切镜、Session 和输出流、旋转镜像、预览比例、Surface、stride 花屏、相机控件布局及窗口方向（竖屏锁定进相机页被强制横屏、退出后未恢复竖屏）。当前覆盖手机、折叠屏和平板，不覆盖 2in1/PC。工程扫描、批次 SPEC、设备验证和报告不由本 Skill 编排。
+license: Apache-2.0
+metadata:
+  version: v1.0.0
+  created: "2026-10-30"
+  updated: "2026-10-30"
+description: 提供 HarmonyOS 多设备相机适配知识，用于分析或直接诊断、修复明确的局部相机问题，覆盖扫码 customScan、拍照、录像预览等一切取流页面，包括能力探测、前后摄与折叠切镜、Session 和输出流、旋转镜像、预览比例、Surface、stride 花屏、相机控件布局及窗口方向（竖屏锁定进相机页被强制横屏、退出后未恢复竖屏、扫码等任意相机页 onAreaChange 重启会话引发横竖屏互搏）。当前覆盖手机、折叠屏和平板，不覆盖 2in1/PC。工程扫描、批次 SPEC、设备验证和报告不由本 Skill 编排。
 ---
 
 # HarmonyOS 相机多设备适配
@@ -44,7 +49,7 @@ devecocli build
 | 预览/照片/录像方向、镜像、输出回调、录像启停链路与状态机、录像无法启动/点击无反应、帧率 | `references/camera-output.md` | `references/cases/camera-output-cases.md` 场景 3–5、10 |
 | ImageReceiver 花屏、行偏移、stride 或帧格式错位 | `references/camera-frames.md` | `references/cases/camera-output-cases.md` 场景 6 |
 | XComponent 比例、Surface 尺寸、快门或模式栏位置 | `references/camera-preview-ui.md` | 无 |
-| 平板竖屏锁定进相机页被强制横屏、变兼容小窗、退出后未恢复竖屏 | `references/camera-orientation-window.md` | 无 |
+| 平板竖屏锁定进相机页被强制横屏、变兼容小窗、退出后未恢复竖屏；扫码/拍照/预览等任意相机页横竖屏来回互搏 | `references/camera-orientation-window.md` | 无 |
 
 只有症状跨多个输出流、日志无法区分 Session/Profile/Surface 根因，或首次修复验证失败时才扩大读取；仍按相邻主题逐个补读，不得一次加载全部参考资料。折展后“不旋转”先查窗口方向策略，“视野变窄”先查建流基准；悬停态页面分区不在本 Skill 中处理。
 
@@ -56,7 +61,7 @@ devecocli build
 2. CameraInput、Output、Session 的创建、提交、启动和释放顺序；
 3. `cameraPosition` 意图连续性、形态前后 `cameraId` 变化、前后置缺失与折叠切镜（热启动恢复、完整重建、禁止静默跨位置 fallback）；
 4. Preview、Photo、Video 的旋转与镜像；
-5. Profile、Surface、窗口尺寸、屏幕比例和窗口方向策略（方向以工程声明为准绳：锁定→相机页显式重申声明方向、退出先完全释放相机再恢复；未锁定→不设固定方向并补预览旋转链路；锁定被强转冲突时默认临时跟随 `AUTO_ROTATION_RESTRICTED` 并在回复中告知，退出恢复声明值；半折叠锁横屏与退出恢复、方向随 `windowSizeChange` 重估且去重以设置结果为准、折展终态重建的窗口稳定门槛与基准比例变化重建）；
+5. Profile、Surface、窗口尺寸、屏幕比例和窗口方向策略（方向以工程声明为准绳：锁定→相机页显式重申声明方向、退出先完全释放相机再恢复；未锁定→不设固定方向并补预览旋转链路；锁定被强转冲突时默认临时跟随 `AUTO_ROTATION_RESTRICTED` 并在回复中告知，退出恢复声明值；半折叠锁横屏与退出恢复、方向随 `windowSizeChange` 重估且去重以设置结果为准、折展终态重建的窗口稳定门槛与基准比例变化重建；屏幕变化适配禁止用 `onAreaChange` 且禁止在尺寸变化回调里重启相机/扫码会话——会与系统强制横屏策略互搏，统一走 `windowSizeChange` 只重算布局）；
 6. ImageReceiver 取帧时 `rowStride` 与 `width` 的比对与无效像素去除；
 7. 相机叠加控件、快门和模式栏在目标形态下的位置；悬停/半折叠任务中，本 Skill 只检查悬停方向锁定与退出恢复、Surface 区域和悬停↔展开的相机链路；
 8. 原手机相机流程的回归风险。

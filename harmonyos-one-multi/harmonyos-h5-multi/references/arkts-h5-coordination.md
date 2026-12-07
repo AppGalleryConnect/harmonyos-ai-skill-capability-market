@@ -125,6 +125,42 @@ window.addEventListener('resize', scheduleResponsiveRefresh, { passive: true });
 - 视频全屏与页面横屏两个来源交替请求和释放。
 - 平板、折叠屏退出后恢复为原来的自动旋转，而不是被锁成竖屏。
 
+### 悬浮窗方向
+
+应用切到后台后被拖成系统悬浮窗时，悬浮窗是横向还是竖向，由多窗布局方向决定，`setPreferredOrientation` 管不到它。这里的悬浮窗是应用主窗口进入悬浮窗模式，不是画中画（PiP）；画中画的宽高比由 PiP 控制器的内容尺寸决定，属于视频专项。
+
+原生实现（`module.json5` 的 `preferMultiWindowOrientation: landscape_auto`、`supportWindowMode`、`enableLandscapeMultiWindow()`/`disableLandscapeMultiWindow()`）归 harmonyos-ui-multi，见下文“原生侧改动的归属”。本 skill 只定 H5 相关的时机和验收：
+
+- **时机跟随全屏回调，不跟随页面进出**：enable 只表示允许横向，系统识别为横向全屏播放后，悬浮窗才会横向。所以 enable 放在 `onFullScreenEnter` 中、窗口已横屏之后；disable 放在 `onFullScreenExit` 中。两者都由上面契约中的同一个方向管理器调用，和方向请求、释放放在同一处；页面隐藏或销毁、全屏中直接返回时也必须走到 disable。
+- **H5 侧不新增桥接方法**，沿用已有的全屏和方向请求、释放信号。
+- **悬浮窗内的 H5 布局**：横向或竖向悬浮窗对网页来说只是 viewport 尺寸变化，按 `H5-05` 的响应式调度正常响应，不判断“是否处于悬浮窗”。顶部系统控制条按 `H5-04` 的唯一避让来源让出，不硬编码 padding。
+- **需真机确认**：已在悬浮窗中调用 enable/disable 是否实时改变形状；切后台的瞬间与 enable/disable 的先后顺序。缺少证据时写“未验证”。
+
+**验证**
+- 横屏全屏播放后切后台，拖成的悬浮窗为横向；退出横屏后再拖，为竖向。
+- 离开播放页后，其他页面进悬浮窗为默认方向。
+- 快速进出播放页、全屏中按返回、前后台切换之后，状态保持一致。
+- 横向和竖向悬浮窗内，H5 页面都没有溢出，也不被控制条遮挡。
+
+## 原生侧改动的归属
+
+H5 工程和鸿蒙原生工程通常是分开的。原生侧改动按下表归属：窗口级能力在 harmonyos-ui-multi 可用时（例如同一插件内）交给它，Web 组件相关的部分由本 skill 按契约处理。ui-multi 不可用时，以最后一列作为最低要求，不展开完整实现。
+
+| 原生改动 | 归属 | 本 skill 提供 | ui-multi 不可用时的最低要求 |
+| --- | --- | --- | --- |
+| 窗口方向请求与恢复 | harmonyos-ui-multi `domains/orientation.md` | 请求与释放时机、H5 释放点 | 进入前保存 `getPreferredOrientation()` 返回的策略，全部释放后恢复该策略；不写死 `PORTRAIT` 或 `UNSPECIFIED` |
+| 悬浮窗方向与窗口模式声明 | harmonyos-ui-multi `domains/window-form.md` | enable/disable 跟随全屏回调的时机 | `preferMultiWindowOrientation: landscape_auto` 与 enable/disable 成对配置；显式声明的 `supportWindowMode` 必须含 `floating`；两项声明属于产品配置，修改前先确认 |
+| 页面级沉浸、窗口级键盘避让模式 | harmonyos-ui-multi `domains/avoid-area.md` | 与 Web 层避让不叠加的约束 | `setKeyboardAvoidMode()` 是窗口级设置，要在 `loadContent` 回调之后调用，会影响所有页面；每条边只有一个避让消费点 |
+| Web 组件的 `keyboardAvoidMode`、`onFullScreenEnter/Exit` 挂载、桥接注册、安全区变量注入 | 本 skill | 契约与实现 | 不适用 |
+
+**按工程情况处理：**
+
+- 原生工程在工作区（有 `module.json5` 或 `.ets` 源码），且 ui-multi 可用：窗口级改动交给 ui-multi。
+- 原生工程在工作区，但 ui-multi 不可用：
+  - 已有方向管理器或避让逻辑时，按最低要求在原实现上做最小修改，并注明“未经 ui-multi 校验”；
+  - 没有现成实现时，不新建原生架构，按交接项输出。
+- 原生工程不在工作区：按下方“只有 H5”模板输出交接项，写明归属、改动位置、验收，并附上最低要求。不在 H5 工程里新建原生代码。
+
 ## 单端交接模板
 
 ### 只有 H5
@@ -132,6 +168,8 @@ window.addEventListener('resize', scheduleResponsiveRefresh, { passive: true });
 ```yaml
 handoff_required:
   - owner: arkts
+    route: "本 skill 契约 | harmonyos-ui-multi（窗口级，见“原生侧改动的归属”）"
+    where: "改动位置，如 module.json5 的 abilities[]、Web 组件所在页面"
     need: "复用现有桥接发送窗口变化语义信号"
     contract: "事件名与字段以项目现有注册为准；H5 已提供幂等调度入口"
     acceptance: "外屏↔内屏和旋转时，H5 消费入口各收到最终状态"

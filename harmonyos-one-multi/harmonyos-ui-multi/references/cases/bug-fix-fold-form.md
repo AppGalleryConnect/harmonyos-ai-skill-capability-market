@@ -1,5 +1,7 @@
 # 折展问题修复场景库
 
+> 适用场景：`折叠形态与折痕` 域的悬停、折痕、开合连续性和生命周期。
+
 - [场景 1：悬停态布局未生效](#场景-1悬停态布局未生效)
 - [场景 2：方向反复切换或偶发反向](#场景-2方向反复切换或偶发反向)
 - [场景 3：竖折痕左右折叠时未按语义翻转 90 度](#场景-3竖折痕左右折叠时未按语义翻转-90-度)
@@ -8,580 +10,131 @@
 - [场景 6：悬停态黑屏（布局只剩 Blank）](#场景-6悬停态黑屏布局只剩-blank)
 - [场景 7：开合后连续性断档](#场景-7开合后连续性断档)
 - [场景 8：生命周期回收缺失导致串态](#场景-8生命周期回收缺失导致串态)
+- [场景 9：帐篷姿态误判](#场景-9帐篷姿态误判)
 
 ---
 
 ## 场景 1：悬停态布局未生效
 
-### 问题描述
+### 现象与根因
 
-折叠到半折叠（HALF_FOLDED）后仍沿用常态单屏布局，关键内容或操作区跨折痕，导致可用性下降。
+设备半折后页面仍是普通布局；或自定义代码只判断半折，窗口方向还不符合页面要求就进入上下分区。先根据源码区分系统组件和自定义布局，不将两种方案的触发条件混用。
 
-典型表现：
-- 进入悬停态后，页面仍显示单栏布局，没有分屏展示区与操作区。
-- `dumpLayout` 中没有出现分屏容器，内容仍以全屏宽度排列。
+### 使用 FolderStack 时
 
-### 根因分析
+检查下列具体条件，完整代码见 [NativeHoverLayout.ets](../../assets/fold-form/NativeHoverLayout.ets)：
 
-- **缺少折展状态监听入口**：未注册 `foldStatusChange` / `foldDisplayModeChange`，或注册后回调为空。
-- **悬停态与常态布局分支未拆分**：即使有监听，`build()` 中没有根据 `isHoverMode` 条件分发不同的布局结构。
-- **仅用宽度阈值判断多栏**：仅依赖 `pageWidth >= 600` 区分单栏/双栏，无法识别悬停态。
+- `upperItems` 是否非空，且 ID 与展示区的直接子组件 `.id()` 一致。
+- 容器及父布局是否撑满页面，FolderStack 的父节点是否是 `if/else`。
+- 是否按 `onHoverStatusChange` 的 `isHoverMode` 更新内容，而不是用窗口宽度或单独的半折状态覆盖组件结果。
+- 系统自动旋转关闭时，是否错误理解了 `autoHalfFold`；它控制补充自动旋转，不是悬停总开关。
 
-**Bad case：仅靠宽度阈值，无折展感知**
-
-```typescript
-// ❌ 只根据宽度阈值切换单栏/双栏，完全不感知折叠状态
-@State pageWidth: number = 0;
-
-build() {
-  if (this.pageWidth >= 600) {
-    this.DualPaneLayout()   // 仅基于宽度，无法命中悬停分屏
-  } else {
-    this.SinglePaneLayout()
-  }
-}
-.onAreaChange((_: Area, newArea: Area) => {
-  this.pageWidth = Number(newArea.width);
-})
-```
-
-### 通用修复方案
-
-建立统一折展状态入口，为悬停态单独提供分屏结构。
-
-**Good case：完整折展状态检测 + 悬停分屏**
+**错误写法：**
 
 ```typescript
-import display from '@ohos.display';
-import { window } from '@kit.ArkUI';
-
-@State foldStatus: number = Number(display.FoldStatus.FOLD_STATUS_UNKNOWN);
-@State foldDisplayMode: number = Number(display.FoldDisplayMode.FOLD_DISPLAY_MODE_UNKNOWN);
-@State isHoverMode: boolean = false;
-@State isVerticalCrease: boolean = false;
-private hostWindow?: window.Window;
-
-// 判断四种半折叠状态
-private isHoverFoldStatus(status: number): boolean {
-  return status === Number(display.FoldStatus.FOLD_STATUS_HALF_FOLDED) ||
-    status === Number(display.FoldStatus.FOLD_STATUS_HALF_FOLDED_WITH_SECOND_EXPANDED) ||
-    status === Number(display.FoldStatus.FOLD_STATUS_HALF_FOLDED_WITH_SECOND_HALF_FOLDED) ||
-    status === Number(display.FoldStatus.FOLD_STATUS_EXPANDED_WITH_SECOND_HALF_FOLDED);
-}
-
-private isSingleScreenFoldDisplayMode(mode: number): boolean {
-  return mode === Number(display.FoldDisplayMode.FOLD_DISPLAY_MODE_MAIN) ||
-    mode === Number(display.FoldDisplayMode.FOLD_DISPLAY_MODE_SUB);
-}
-
-aboutToAppear() {
-  this.ensureHostWindow();
-  this.bindFoldListeners();
-  this.updateFoldLayoutState();
-}
-
-aboutToDisappear() {
-  this.unbindFoldListeners();
-  this.applyPreferredOrientation(window.Orientation.AUTO_ROTATION);
-}
-
-private bindFoldListeners() {
-  try {
-    display.on('foldStatusChange', (status) => {
-      this.foldStatus = Number(status);
-      this.updateFoldLayoutState();
-    });
-    display.on('foldDisplayModeChange', (mode) => {
-      this.foldDisplayMode = Number(mode);
-      this.updateFoldLayoutState();
-    });
-  } catch (_) {}
-}
-
-private updateFoldLayoutState() {
-  if (!display.isFoldable()) {
-    this.resetHoverLayoutState();
-    return;
-  }
-  const foldStatus = Number(display.getFoldStatus());
-  const foldDisplayMode = Number(display.getFoldDisplayMode());
-  if (this.isSingleScreenFoldDisplayMode(foldDisplayMode) || !this.isHoverFoldStatus(foldStatus)) {
-    this.resetHoverLayoutState();
-    return;
-  }
-  // ... 获取折痕几何、计算分界线、设置 isHoverMode ...
-  this.isHoverMode = true;
-  this.applyPreferredOrientation(targetHoverOrientation);
-}
-
-build() {
-  if (this.isHoverMode) {
-    if (this.isVerticalCrease) {
-      this.VerticalHoverLayout()   // 左展示右操作
-    } else {
-      this.HorizontalHoverLayout() // 上展示下操作
-    }
-  } else {
-    this.NormalLayout()
+if (this.hovering) {
+  FolderStack({ upperItems: ['display-region'] }) {
+    // 父节点是条件渲染节点，组件悬停能力失效。
   }
 }
 ```
 
-### 关键要点
+**修复：** 保持 FolderStack 及直接子区域节点存在，在区域内调整属性和必要的显隐。List、Video 等有状态组件仍需保留同一节点，或提供保存/恢复处理；只保留外层容器不够。
 
-| 要点 | 说明 |
-|---|---|
-| **必须有折展状态监听** | `foldStatusChange` + `foldDisplayModeChange` 是悬停态的统一入口 |
-| **悬停态必须有独立布局分支** | `isHoverMode` 控制 build() 分发，不能仅靠宽度阈值 |
-| **监听注册与页面生命周期成对** | `aboutToAppear` 注册、`aboutToDisappear` 注销 |
-| **悬停态与常态复用业务状态** | 只变更布局承载位置，不改写业务状态机 |
+### 使用自定义布局时
+
+检查是否初始化 `getFoldStatus()` 并监听 `foldStatusChange`；窗口或根尺寸更新后，是否重新读取折痕并计算区域。仅用 `pageWidth >= 某阈值` 无法区分展开与半折。
+
+需要主动转向时，先按页面配置调用 `setPreferredOrientation()`；`windowSizeChange`、显示变化或 `onAreaChange` 更新后，再按当前矩形计算分区。参考 [自定义接入](scenario-fold-form.md#场景4悬停态折痕区域避让)，不要只复制一个状态判断函数。
 
 ---
 
 ## 场景 2：方向反复切换或偶发反向
 
-### 问题描述
+### 根因
 
-进入悬停后方向来回翻转，界面抖动。折展过程中偶发方向与页面语义不一致。
+`onAreaChange`、`foldStatusChange`、`foldDisplayModeChange` 等多个入口分别调用 `setPreferredOrientation()`；或页面退出后，尚未完成的旧请求再次覆盖恢复值。
 
-典型表现：
-- 进入悬停态时屏幕方向在横屏/竖屏间反复切换。
-- 悬停中方向与设计意图不匹配（如本应横屏却显示为竖屏）。
+### 修复
 
-### 根因分析
+由工程已有的窗口方向管理模块统一处理：
 
-- **在尺寸变化或多处回调中重复执行方向决策**：`onAreaChange`、`foldStatusChange`、`foldDisplayModeChange` 多个回调都触发 `setPreferredOrientation`，互相覆盖。
-- **方向切换无延迟保护**：方向锁和布局刷新同时触发，系统尚未完成旋转就收到新的方向请求。
-- **退出悬停时立即解锁**：折叠状态刚变就恢复 `AUTO_ROTATION`，此时窗口尺寸还在变化中。
+1. 进入前用 `getPreferredOrientation()` 保存原策略，不把当前物理角度翻译成固定方向。
+2. 相同目标去重，方向请求按 Promise 队列串行执行。
+3. 用请求序号使尚未执行的旧请求失效。已发出的请求不能假定被取消，应等待完成后再执行恢复。
+4. 退出时恢复保存的原策略，不统一设置为 `AUTO_ROTATION` 或 `PORTRAIT`。
 
-**Bad case：方向切换无延迟，多处回调竞争**
-
-```typescript
-// ❌ 方向决策无延迟，多个回调竞争执行
-private updateFoldLayoutState() {
-  // ...
-  this.hostWindow.setPreferredOrientation(targetOrientation); // 立即执行
-  this.isHoverMode = true;
-}
-
-// onAreaChange 也在回调中重新计算方向
-.onAreaChange(() => {
-  this.updateFoldLayoutState(); // 与 foldStatusChange 竞争
-})
-```
-
-### 通用修复方案
-
-使用延迟调度机制：进入悬停时延迟上锁，退出悬停时延迟解锁，避免与窗口尺寸变化的过渡期冲突。
-
-**Good case：延迟调度 + 去重**
-
-```typescript
-private orientationTimerId: number = -1;
-private pendingOrientation?: window.Orientation;
-private readonly hoverLockDelayMs: number = 120;
-private readonly hoverUnlockDelayMs: number = 220;
-
-private schedulePreferredOrientation(target: window.Orientation, delayMs: number) {
-  if (this.appliedOrientation === target && this.orientationTimerId < 0) {
-    this.pendingOrientation = undefined;
-    return; // 已是目标方向且无待执行任务，跳过
-  }
-  if (this.pendingOrientation === target && this.orientationTimerId >= 0) {
-    return; // 已在等待同一方向，跳过
-  }
-  this.clearOrientationSchedule();
-  this.pendingOrientation = target;
-  this.orientationTimerId = setTimeout(() => {
-    this.orientationTimerId = -1;
-    this.pendingOrientation = undefined;
-    this.applyPreferredOrientation(target);
-  }, delayMs) as number;
-}
-
-private clearOrientationSchedule() {
-  if (this.orientationTimerId >= 0) {
-    clearTimeout(this.orientationTimerId);
-    this.orientationTimerId = -1;
-  }
-  this.pendingOrientation = undefined;
-}
-
-// 使用
-private updateFoldLayoutState() {
-  // ... 悬停态检测 ...
-  this.isHoverMode = true;
-  this.schedulePreferredOrientation(targetOrientation, this.hoverLockDelayMs);
-}
-
-private resetHoverLayoutState() {
-  const wasHover = this.isHoverMode;
-  this.isHoverMode = false;
-  if (wasHover) {
-    this.schedulePreferredOrientation(window.Orientation.AUTO_ROTATION, this.hoverUnlockDelayMs);
-  }
-}
-
-aboutToDisappear() {
-  this.clearOrientationSchedule();
-  this.applyPreferredOrientation(window.Orientation.AUTO_ROTATION);
-}
-```
-
-### 关键要点
-
-| 要点 | 说明 |
-|---|---|
-| **方向切换必须延迟调度** | 锁定延迟 ~120ms，解锁延迟 ~220ms，避免与窗口过渡冲突 |
-| **去重保护** | 目标方向与当前一致或已在排队时跳过 |
-| **退出时清理定时器** | `aboutToDisappear` 中 `clearTimeout` + 恢复方向 |
-| **悬停中不改方向状态** | 悬停中仅允许重算分界线和区域尺寸 |
+[HoverStateUtil.ets](../../assets/fold-form/HoverStateUtil.ets) 中的 `syncOrientation()`、`enqueueOrientation()`、`dispose()` 展示了对应实现。不要在保留已有方向管理模块的同时，再创建第二个控制器。案例中的延迟值不是系统固定要求，也不能替代尺寸或布局更新事件。
 
 ---
 
 ## 场景 3：竖折痕左右折叠时未按语义翻转 90 度
 
-### 问题描述
+### 根因
 
-页面要求"上展示下操作"，但竖折痕进入悬停后仍表现为未翻转方向。同一页面在不同折展路径中，方向有时正确有时回退。
-
-典型表现：
-- 竖折痕设备进入悬停后，布局仍为左右分屏，而非期望的上下分屏。
-- 折叠→展开→再折叠后方向与首次不一致。
-
-### 根因分析
-
-- **方向决策过度依赖当前 `rootWidth/rootHeight`，未优先绑定折痕轴方向**：当折痕矩形在旋转过程中出现轴互换时，宽度/高度比较结果不稳定。
-- **"方向锁一次"被误用为"全生命周期只锁一次"**：同一折展状态变化时没有清理旧方向锁。
-- **90 度旋转被跳过**：检测到需要旋转时直接放弃悬停适配，而非执行旋转。
-
-**Bad case：遇到 90 度旋转直接放弃悬停**
+页面需要转向才能上下分区，却将“请求方向”和“是否已能分区”写成同一个判断：
 
 ```typescript
-// ❌ 需要旋转 90 度时直接放弃悬停适配
-private updateFoldLayoutState() {
-  // ... 折展检测 ...
-  const targetOrientation = this.getTargetHoverOrientationGroup(isVerticalCrease, rootW, rootH);
-  const currentOrientation = this.getDisplayOrientationGroup();
-  const needQuarterTurn = targetOrientation !== currentOrientation;
-
-  if (needQuarterTurn) {
-    // 遇到需要 90 度旋转就直接放弃，用户永远看不到竖折痕的悬停分屏
-    this.resetHoverLayoutState();
-    return;
-  }
-  this.isHoverMode = true;
-  this.applyPreferredOrientation(targetOrientation);
+// 错误：竖屏半折时条件不成立，不会发起横屏请求。
+if (halfFolded && alreadyLandscape) {
+  this.requestLandscape();
 }
 ```
 
-### 通用修复方案
+也可能将旋转前的屏幕折痕宽高直接当作当前窗口内的折痕方向。
 
-竖折痕使用翻转 90 度后的语义方向（横屏方向组），不跳过旋转。先根据折痕原始矩形判定折痕轴，再决定方向组。
+### 修复
 
-**Good case：按折痕轴固定映射方向**
+检测到半折且窗口条件满足后，若页面要求主动转向，就请求明确选定的 `window.Orientation`。随后在窗口/根尺寸更新时重新读取折痕、转换坐标；横向折痕覆盖根容器且上下区高度均大于 0 后，才显示上下布局。
 
-```typescript
-private isNearSquareRoot(rootWidthVp: number, rootHeightVp: number): boolean {
-  if (rootWidthVp <= 0 || rootHeightVp <= 0) return false;
-  const ratio = rootWidthVp / rootHeightVp;
-  return ratio >= 0.78 && ratio <= 1.28;
-}
-
-private getTargetHoverOrientationGroup(isVerticalCrease: boolean,
-  rootWidthVp: number, rootHeightVp: number): window.Orientation {
-  const isNearSquare = this.isNearSquareRoot(rootWidthVp, rootHeightVp);
-  if (isVerticalCrease) {
-    // 竖折痕：翻转 90 度后进入横屏方向组
-    return isNearSquare ? window.Orientation.AUTO_ROTATION_PORTRAIT
-      : window.Orientation.AUTO_ROTATION_LANDSCAPE;
-  }
-  // 横折痕：保持原方向组
-  return isNearSquare ? window.Orientation.AUTO_ROTATION_LANDSCAPE
-    : window.Orientation.AUTO_ROTATION_PORTRAIT;
-}
-
-private updateFoldLayoutState() {
-  // ... 折展检测 ...
-  const isVerticalCrease = this.shouldUseVerticalCreaseLayout(/* ... */);
-  const targetOrientation = this.getTargetHoverOrientationGroup(isVerticalCrease, rootW, rootH);
-  // 不跳过旋转，直接应用目标方向
-  this.isHoverMode = true;
-  this.isVerticalCrease = isVerticalCrease;
-  this.schedulePreferredOrientation(targetOrientation, this.hoverLockDelayMs);
-}
-```
-
-### 关键要点
-
-| 要点 | 说明 |
-|---|---|
-| **竖折痕必须翻转 90 度** | 方向组选择基于折痕轴语义，而非当前视口宽高 |
-| **不跳过需要旋转的场景** | 需要旋转时先切方向，方向就绪后再渲染分栏 |
-| **状态变化时先清理旧方向锁** | `foldStatus / foldDisplayMode / 折痕轴` 变化时重新决策 |
-| **页面退出时统一恢复 `AUTO_ROTATION`** | 避免跨页面串态 |
+`enterOrientation` 是页面参数，不是按机型或当前宽高比推导的通用默认值。无需转向的页面沿用原窗口策略。代码见 [方向选型与事件处理](scenario-fold-form.md#场景4悬停态折痕区域避让)。
 
 ---
 
 ## 场景 4：固定竖折痕设备被矩形假象误判为横折痕
 
-### 问题描述
+### 根因与修复
 
-设备物理折痕为竖轴，但 `creaseRect` 在某些姿态下表现为横向宽条（例如 `2232x128`）。页面本应"上展示下操作"，却被误分为左右分栏。
+将旋转前的折痕矩形缓存后反复使用，或把屏幕坐标与旋转后的窗口/根容器尺寸混合比较，会造成方向误判。
 
-### 根因分析
+API 20+ 参考在每次 `refresh()` 中，从窗口所在 display 读取 `getLiveCreaseRegion()`；减去窗口原点、换算 vp 并减去根位置后，再判断矩形在当前根容器中的覆盖方向。旧接口按对应版本的坐标定义处理，不能直接交换旧矩形的宽高后继续使用。
 
-- **折痕轴仅依赖单次 `width/height` 比较**：旋转过程下 `convertGlobalToRelativeCoordinate` 可能产生轴互换，导致短时误判。
-- **未引入设备固定折痕轴约束**：已知竖折痕设备不应因为旋转临时改变轴判定。
-- **缺乏旋转稳定性保护**：坐标转换结果在旋转过程中不稳定。
-
-### 通用修复方案
-
-折痕轴判定按"几何评分优先，方向组兜底"执行，并引入评分机制避免单次 width/height 比较误判。
-
-**Good case：多级折痕轴判定**
-
-```typescript
-private shouldUseVerticalCreaseLayout(rawRectPx: CreaseRectInfo, rawRectVp: CreaseRectInfo,
-  rootWidthVp: number, rootHeightVp: number, contentTopInsetVp: number): boolean {
-  const widthPx = Math.abs(rawRectPx.width);
-  const heightPx = Math.abs(rawRectPx.height);
-
-  // 第一级：物理像素轴比明确判定（阈值 1.35）
-  const axisRatioThreshold = 1.35;
-  if (heightPx >= widthPx * axisRatioThreshold) return true;  // 高>宽 → 竖折痕
-  if (widthPx >= heightPx * axisRatioThreshold) return false;  // 宽>高 → 横折痕
-
-  // 第二级：几何评分对比（直接 vs 交换后的水平带评分）
-  const scores = this.getHorizontalBandScores(rawRectVp, rootWidthVp, rootHeightVp, contentTopInsetVp);
-  const scoreDelta = scores.swappedScore - scores.directScore;
-  const scoreDecisionThreshold = 0.22;
-  if (scoreDelta > scoreDecisionThreshold) return true;
-  if (scoreDelta < -scoreDecisionThreshold) return false;
-
-  // 第三级：兜底沿用当前状态或方向组
-  return this.isVerticalCrease ||
-    this.getCurrentOrientationGroup() === window.Orientation.AUTO_ROTATION_LANDSCAPE;
-}
-
-private scoreHorizontalBand(topVp: number, heightVp: number, coverageVp: number,
-  rootWidthVp: number, rootHeightVp: number): number {
-  if (rootWidthVp <= 0 || rootHeightVp <= 0) return -10000;
-  const safeTop = Math.max(0, Math.min(topVp, rootHeightVp));
-  const safeHeight = Math.max(1, Math.min(heightVp, rootHeightVp - safeTop));
-  // 评分：横向覆盖率高得分，厚度大扣分，偏离中心扣分
-  const coverageRatio = Math.max(0, Math.min(coverageVp / rootWidthVp, 1.6));
-  const thicknessRatio = Math.max(0, Math.min(safeHeight / rootHeightVp, 1));
-  const centerY = safeTop + safeHeight / 2;
-  const centerDistanceRatio = Math.abs(centerY - rootHeightVp / 2) / Math.max(1, rootHeightVp / 2);
-  let score = coverageRatio * 2.2 - thicknessRatio * 3.2 - centerDistanceRatio * 0.35;
-  if (safeTop <= 1 || safeTop + safeHeight >= rootHeightVp - 1) score -= 0.5;
-  return score;
-}
-```
-
-### 关键要点
-
-| 要点 | 说明 |
-|---|---|
-| **轴比阈值 1.35** | 物理像素比值超过此阈值的轴判定可信，无需进一步计算 |
-| **评分机制做二级判定** | 轴比模糊时用几何评分对比，避免误判 |
-| **兜底用当前状态** | 无明确判定时沿用上次结果，不轻易翻转轴结论 |
-| **坐标转换需加旋转保护** | `convertGlobalToRelativeCoordinate` 在旋转过程中结果不稳定，必要时回退到原始矩形 + root 偏移的同单位换算 |
+历史参考中的轴比、几何评分和方向锁定仅适用于各自的工程前提。先修正数据来源、坐标转换和刷新时机，不强制所有设备采用同一经验阈值。
 
 ---
 
 ## 场景 5：折痕避让偏移或跨折痕
 
-### 问题描述
+### 根因与修复
 
-分界线偏上/偏下，设备间表现不一致。交互控件落入折痕区域，点击和阅读体验下降。
-
-### 根因分析
-
-- **使用经验比例切分布局，未读取真实折痕几何**：如固定 50% 切分，不读取 `getCurrentFoldCreaseRegion()`。
-- **全局坐标与页面坐标混用，未完成坐标映射**：折痕矩形是全局坐标，直接用于页面布局计算导致偏移。
-- **将 `16/40 vp` 直接当作分区边界锚点**：安全间距应加在分区内部，不应影响分界线位置。
-- **未扣除 root 偏移**：页面根节点的 `globalPosition` 偏移未从折痕坐标中扣减。
-
-**Bad case：无折痕几何感知，固定 50% 切分**
+常见错误是屏幕 px 直接参与根容器 vp 布局，漏减窗口或根容器偏移；另一类错误是将设计保护距离重复加到系统分区边界上。
 
 ```typescript
-// ❌ 不读取折痕几何，固定按 50% 切分
-@Builder HorizontalHoverLayout() {
-  Column() {
-    // 上半屏
-    Row().height('50%')
-    // 下半屏
-    Row().height('50%')
-  }
-}
+// rect 和 windowRect 来自同一个屏幕坐标系，单位 px。
+const topVp: number = uiContext.px2vp(rect.top - windowRect.top) - rootTopInWindowVp;
+const creaseHeightVp: number = uiContext.px2vp(rect.height);
+const displayHeightVp: number = topVp;
+const actionTopVp: number = topVp + creaseHeightVp;
+const actionHeightVp: number = rootHeightVp - actionTopVp;
 ```
 
-### 通用修复方案
+`windowRect` 来自 `getWindowProperties()`，根位置来自 `onAreaChange` 的 `globalPosition`；不能假定偏移始终为 0。`convertGlobalToRelativeCoordinate()` 不代替窗口偏移或旋转转换。
 
-读取真实折痕几何，完成坐标映射后再计算分界线位置。
-
-**Good case：真实折痕几何 + 坐标映射**
-
-```typescript
-// 获取折痕矩形（全局坐标 → 页面相对坐标 → vp 单位）
-private recalculateCreaseBand() {
-  const foldRegion = display.getCurrentFoldCreaseRegion();
-  if (!foldRegion || foldRegion.creaseRects.length === 0) return;
-
-  const creaseRect = foldRegion.creaseRects[0];
-
-  // 全局坐标 → 页面相对坐标
-  const relativeRectPx = this.toRelativeCreaseRect(
-    new CreaseRectInfo(creaseRect.left, creaseRect.top, creaseRect.width, creaseRect.height),
-    foldRegion.displayId
-  );
-
-  // px → vp
-  const relativeRectVp = new CreaseRectInfo(
-    Math.max(0, px2vp(relativeRectPx.left)),
-    Math.max(0, px2vp(relativeRectPx.top)),
-    Math.max(0, px2vp(relativeRectPx.width)),
-    Math.max(0, px2vp(relativeRectPx.height))
-  );
-
-  // 根据折痕轴选择水平/垂直分界线
-  const creaseBand = this.isVerticalCrease
-    ? this.resolveVerticalCreaseBand(relativeRectVp, rootWidthVp, rootHeightVp)
-    : this.resolveHorizontalCreaseBand(relativeRectVp, rootWidthVp, rootHeightVp,
-        this.safeTopInsetVp, this.safeBottomInsetVp);
-
-  this.creaseLeftVp = creaseBand.left;
-  this.creaseTopVp = creaseBand.top;
-  this.creaseWidthVp = creaseBand.width;
-  this.creaseHeightVp = creaseBand.height;
-}
-
-// 坐标映射：全局坐标 → 页面相对坐标（扣除 root 偏移）
-private toRelativeCreaseRect(creaseRect: CreaseRectInfo, displayId: number): CreaseRectInfo {
-  try {
-    const topLeft = display.convertGlobalToRelativeCoordinate(
-      new DisplayPoint(creaseRect.left, creaseRect.top), displayId
-    );
-    const bottomRight = display.convertGlobalToRelativeCoordinate(
-      new DisplayPoint(creaseRect.left + creaseRect.width, creaseRect.top + creaseRect.height),
-      displayId
-    );
-    const x1 = topLeft.position.x, y1 = topLeft.position.y;
-    const x2 = bottomRight.position.x, y2 = bottomRight.position.y;
-    return new CreaseRectInfo(
-      Math.min(x1, x2), Math.min(y1, y2),
-      Math.abs(x2 - x1), Math.abs(y2 - y1)
-    );
-  } catch (_) {
-    return creaseRect; // 回退
-  }
-}
-
-// 水平分界线：锚定到屏幕中线（扣除安全区偏移后）
-private resolveHorizontalCreaseBand(rawRectVp: CreaseRectInfo, rootWidthVp: number,
-  rootHeightVp: number, contentTopInsetVp: number, contentBottomInsetVp: number): CreaseRectInfo {
-  const safeTopInset = Math.max(0, contentTopInsetVp);
-  const safeBottomInset = Math.max(0, contentBottomInsetVp);
-  const physicalDisplayHeightVp = this.getPhysicalDisplayHeightVp();
-  // 优先使用物理屏幕高度，不可得时用 rootHeight + 安全区推算
-  const fullDisplayHeightVp = physicalDisplayHeightVp > 0
-    ? physicalDisplayHeightVp
-    : (rootHeightVp + safeTopInset + safeBottomInset);
-  // 分界线锚定在物理屏幕中线，扣减安全区顶部偏移
-  const targetSplitTopYVp = fullDisplayHeightVp / 2 - safeTopInset;
-  return new CreaseRectInfo(0, this.clampValue(targetSplitTopYVp, 0, rootHeightVp), rootWidthVp, 0);
-}
-
-@Builder HorizontalHoverLayout() {
-  Column() {
-    // 上分区：视频区（锚定折痕上边界）
-    Row().height(this.creaseTopVp)
-    // 下分区：操作区（从折痕下边界到屏幕底部）
-    Row().height(this.rootHeightVp - this.creaseTopVp)
-  }
-}
-```
-
-### 关键要点
-
-| 要点 | 说明 |
-|---|---|
-| **必须读取真实折痕几何** | `getCurrentFoldCreaseRegion()` 而非经验比例 |
-| **全局坐标必须转换为页面坐标** | `convertGlobalToRelativeCoordinate` + 扣除 root 偏移 |
-| **分界线锚定折痕真实边界** | 上分区下边界 = 折痕上边界，下分区上边界 = 折痕下边界 |
-| **`16/40 vp` 仅用于分区内部安全间距** | 不替代分界线定位 |
-| **必须扣除安全区偏移** | `safeTopInsetVp` / `safeBottomInsetVp` 影响分界线计算 |
+真实折痕决定区域边界；内容保护间距在区域内部加 padding，按设计定义区分折痕中线与边界。完整代码见 [HoverStateUtil.ets](../../assets/fold-form/HoverStateUtil.ets) 和 [CreaseAvoidance.ets](../../assets/fold-form/CreaseAvoidance.ets)。
 
 ---
 
 ## 场景 6：悬停态黑屏（布局只剩 Blank）
 
-### 问题描述
+### 根因与修复
 
-进入悬停后出现整屏黑色，内容区不可见。`dumpLayout` 中仍有页面根节点，但关键组件缺失，仅保留大面积 `Blank`。
+折痕不属于当前 display、使用旧矩形或坐标换算错误，导致展示区或操作区高度小于等于 0。按以下条件判断是否能用于上下分区：
 
-### 根因分析
+- `region.displayId` 与窗口所在 display 一致。
+- 矩形数值有限、宽高大于 0；转换后横向覆盖根容器。
+- `creaseTopVp > 0`，且 `creaseTopVp + creaseHeightVp < rootHeightVp`。
 
-- **折痕轴误判 + 折痕厚度误算叠加**：避让区覆盖主要内容区。
-- **方向锁和折痕重算链路不同步**：方向已切换但分区仍按旧轴计算。
-- **折痕厚度缺少异常值保险**：误把整屏或大面积内容当成折痕避让区。
-
-### 通用修复方案
-
-对折痕厚度做上下界约束，黑屏问题先归类为"折痕分区计算错误"排查。
-
-```typescript
-// 折痕厚度保险：不超过可用高/宽的 35%
-private clampCreaseThickness(creaseHeightVp: number, availableHeightVp: number): number {
-  const maxThickness = availableHeightVp * 0.35;
-  if (creaseHeightVp > maxThickness) {
-    // 异常值：回退到薄边估算
-    return Math.min(creaseHeightVp, 8); // 8vp 薄边
-  }
-  return creaseHeightVp;
-}
-
-// 方向与分区使用同一轴结论
-private updateFoldLayoutState() {
-  // ... 折展检测 ...
-  const isVerticalCrease = this.shouldUseVerticalCreaseLayout(/* ... */);
-  const targetOrientation = this.getTargetHoverOrientationGroup(isVerticalCrease, rootW, rootH);
-
-  // 先清理失效方向锁
-  if (this.hoverLockedOrientation !== targetOrientation) {
-    this.hoverLockedOrientation = targetOrientation;
-  }
-  this.schedulePreferredOrientation(this.hoverLockedOrientation, this.hoverLockDelayMs);
-
-  // 折痕分区使用与方向决策同一轴结论
-  const creaseBand = isVerticalCrease
-    ? this.resolveVerticalCreaseBand(relativeRectVp, rootW, rootH)
-    : this.resolveHorizontalCreaseBand(relativeRectVp, rootW, rootH, topInset, bottomInset);
-
-  // 校验：分区后两个区域都必须有正面积
-  if (isVerticalCrease && (creaseBand.height <= 0 || creaseBand.width < 0)) {
-    this.resetHoverLayoutState();
-    return;
-  }
-  if (!isVerticalCrease && (creaseBand.width <= 0 || creaseBand.height < 0)) {
-    this.resetHoverLayoutState();
-    return;
-  }
-  this.isHoverMode = true;
-}
-```
-
-### 关键要点
-
-| 要点 | 说明 |
-|---|---|
-| **黑屏先排查折痕分区计算** | 归类为"避让区覆盖主内容" |
-| **方向和分区使用同一轴结论** | 避免方向已切但分区仍按旧轴计算 |
-| **折痕厚度加保险阈值** | 超过可用区域 35% 时回退到薄边估算 |
-| **分区后校验正面积** | 两个分区都必须有有效尺寸，否则回退 |
-| **验证采集截图与运行结果** | 截图确认视觉结果，启动和交互日志确认应用正常运行；截图时不请求布局树 |
+不满足时保留普通布局，继续响应后续尺寸/显示事件。不要把异常矩形强行缩成固定厚度，或用 50% 中线代替真实折痕。区域高度正确但内容仍溢出时，修复 [分区内的内容约束](scenario-fold-form.md#分区内的内容约束)，不要继续移动区域边界。
 
 ---
 
@@ -611,6 +164,8 @@ Video({ controller: this.videoController })
 ```
 
 ### 通用修复方案
+
+优先保留原媒体组件、控制器和保存播放状态的页面/服务；确实需要重建时才使用下面的片段，并合并到工程已有的控制器及回调。代码中的等待时长是该媒体恢复示例的可调参数，不是悬停方向的固定要求。
 
 使用"快照→延迟恢复→prepared 二次恢复"的双触发机制，抑制 autoplay 抢跑。
 
@@ -740,79 +295,59 @@ aboutToDisappear() {
 
 ## 场景 8：生命周期回收缺失导致串态
 
-### 问题描述
+### 根因
 
-页面退出后仍响应旧监听，影响后续页面。折展相关状态在跨页面后出现污染。
+监听注销时没有传回注册用的函数；异步取得窗口时页面已经离开；或上次页面的方向恢复尚未完成，新页面又保存了临时方向。
 
-### 根因分析
-
-- `display.on` / `window.on` 未与页面生命周期成对回收。
-- 临时方向锁和恢复任务未在离场时清理。
-
-### 通用修复方案
-
-所有监听注册必须与对应 `off` 成对出现，页面离场时统一清理。
-
-**Good case：完整生命周期回收**
+**错误写法：**
 
 ```typescript
-private foldStatusCallback?: (status: display.FoldStatus) => void;
-private foldDisplayModeCallback?: (mode: display.FoldDisplayMode) => void;
-private orientationTimerId: number = -1;
-private videoRestoreTimerId: number = -1;
-
-aboutToAppear() {
-  this.bindFoldListeners();
-  this.updateFoldLayoutState();
-}
-
-aboutToDisappear() {
-  // 1. 注销折展监听
-  this.unbindFoldListeners();
-  // 2. 清理方向调度定时器
-  this.clearOrientationSchedule();
-  // 3. 清理视频恢复定时器
-  this.clearVideoRestoreSchedule();
-  this.pendingVideoRestore = false;
-  // 4. 恢复方向
-  this.applyPreferredOrientation(window.Orientation.AUTO_ROTATION);
-}
-
-private bindFoldListeners() {
-  // 先 off 再 on，防止重复注册
-  this.foldStatusCallback = (status) => { /* ... */ };
-  this.foldDisplayModeCallback = (mode) => { /* ... */ };
-  try {
-    display.off('foldStatusChange', this.foldStatusCallback);
-    display.off('foldDisplayModeChange', this.foldDisplayModeCallback);
-    display.on('foldStatusChange', this.foldStatusCallback);
-    display.on('foldDisplayModeChange', this.foldDisplayModeCallback);
-  } catch (_) {}
-}
-
-private unbindFoldListeners() {
-  try {
-    if (this.foldStatusCallback) display.off('foldStatusChange', this.foldStatusCallback);
-    if (this.foldDisplayModeCallback) display.off('foldDisplayModeChange', this.foldDisplayModeCallback);
-  } catch (_) {}
-}
+display.on('foldStatusChange', (status: display.FoldStatus) => { this.handleFold(status); });
+// 另一个匿名函数不能注销上面的监听：
+display.off('foldStatusChange', (status: display.FoldStatus) => { this.handleFold(status); });
+// 裸 off('foldStatusChange') 还可能删除其他组件的监听。
 ```
 
-### 关键要点
+### 修复
 
-| 要点 | 说明 |
-|---|---|
-| **`on` / `off` 必须成对** | 使用同一个回调引用注销，不要用匿名函数 |
-| **注册前先 `off`** | 防止重复注册导致回调执行多次 |
-| **离场时清理所有定时器和恢复任务** | 方向调度、视频恢复、延迟任务 |
-| **离场时恢复方向** | `AUTO_ROTATION` 确保不影响后续页面 |
+- 将回调保存在成员变量中，`on/off` 使用同一个引用；逐项注销，避免一个 API 抛错导致其余监听残留。
+- 异步取窗口前记录请求序号；返回后检查页面是否仍激活、序号是否匹配，不在旧页面上继续注册。
+- 离场调用 `HoverStateListener.dispose()`，等待方向队列恢复原策略后再重新初始化。仅在本页面确实覆盖方向时恢复。
+- NavDestination/Tabs 仅隐藏时，通过实际显示/隐藏或激活事件更新 `sessionActive`，不能只依赖销毁回调。
+
+[CreaseAvoidance.ets](../../assets/fold-form/CreaseAvoidance.ets) 的 `connectionRevision`、`releaseTask` 对应上述处理。已有共享窗口管理模块时合并进去；播放器、输入和路由状态继续由原页面/服务保存，不随监听器释放而清空。
 
 ---
 
-## 统一验证矩阵
+## 场景 9：帐篷姿态误判
 
-- **状态维度**：展开、半折叠、折叠三态切换。
-- **路径维度**：`折叠→展开→折叠` 与 `折叠→悬停→折叠` 两条链路均验证。
-- **连续性维度**：滚动、输入、媒体进度与播放/暂停状态保持语义一致。
-- **生命周期维度**：页面进入/退出后无监听残留、无方向串态、无任务残留。
-- **证据维度**：`snapshot_display + dumpLayout + DisplayManagerService` 三份证据同时具备，禁止只看单一日志下结论。
+### 现象
+
+合拢立起的帐篷形态没有触发专用布局（或未转向），或内屏悬停、桌面平放被误判为帐篷；也可能表现为进入/退出反复抖动，防抖后转向永不触发。
+
+### 根因
+
+系统没有 TENT 枚举，把“折叠角度在窗口内”或“外屏 + 横屏”当成完整判定：
+
+```typescript
+// 错误：悬停（HALF_FOLDED）外屏立起约 100°，落在 [15,135] 窗口内，
+// 且悬停时 displayMode 也可能是 MAIN，悬停会被判成帐篷并遮蔽悬停布局。
+const isTent = angles.some(a => a >= 15 && a <= 135) && isMainDisplay;
+```
+
+配套错误还有两类：
+
+- 折叠角度**没有同步获取接口**，只有 `display.on('foldAngleChange')` 事件；冷启动已折叠时收不到事件，按“无角度 = 不是帐篷”直接判否。
+- 消费端防抖写成“每个事件 clearTimeout 再重设”，重力以约 10 Hz 持续回调，计时器被反复重置，挂起的切换被饿死（表现为转向永不执行）。
+
+### 修复
+
+按 [帐篷态检测](../../domains/fold-form.md#帐篷态检测) 的信号组合判定，可复用 [TentModeDetector.ets](../../assets/fold-form/TentModeDetector.ets)：
+
+1. **严格门槛 `FOLD_STATUS_FOLDED`**：帐篷是合拢态外屏，悬停是 `HALF_FOLDED`，两者必须互斥。
+2. `FOLD_DISPLAY_MODE_MAIN`（外屏）+ 重力物理横放（水平模长阈值排除平放，`|gx| > |gy|×倍率`）+ 原生坐标系横折痕（矩形 `width > height`，与窗口旋转无关）。
+3. 角度窗口仅在 `anglesKnown`（收到过 `foldAngleChange`）后参与判定；冷启动回退到 `FOLD_STATUS_FOLDED` 折叠状态。
+4. 重力首样本到达前判定保持 false；`start()/stop()` 幂等成对，全部监听用同一回调引用注销；`module.json5` 声明 `ohos.permission.ACCELEROMETER`。
+5. 消费端防抖：挂起的进入/退出切换不被后续事件重置；进入短防抖、退出长防抖。重力轴固定于机身，窗口旋转不改变读数，按重力轴驱动不会振荡。
+
+阈值（角度窗口、轴比、模长、防抖时长）是单机实测起点，不同铰链阻尼和折轴数下按设备校准，保留为配置项。

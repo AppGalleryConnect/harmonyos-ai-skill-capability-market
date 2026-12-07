@@ -98,7 +98,7 @@ def validate_ledger(ledger: dict) -> tuple[
     core_errors = validate_core_ledger(ledger)
     if core_errors:
         fail("账本结构、聚合或终态不一致: " + "; ".join(core_errors))
-    expected = {"schemaVersion", "task", "decisions", "pages", "batches", "issues"}
+    expected = {"schemaVersion", "task", "decisions", "batches", "issues"}
     if set(ledger) != expected or ledger.get("schemaVersion") != 3:
         fail("decisions.json 顶层结构或 schemaVersion 无效")
     task = ledger.get("task")
@@ -124,35 +124,10 @@ def validate_ledger(ledger: dict) -> tuple[
             fail(f"重复 issueId: {issue_id}")
         issue_ids.add(issue_id)
         issue_batches[issue_id] = issue["batchId"]
-        plan = issue.get("verificationPlan")
-        results = issue.get("verificationResults")
-        if not isinstance(plan, list) or not isinstance(results, list):
-            fail(f"{issue_id} 的 verificationPlan/verificationResults 必须是数组")
-        issue_plan_keys: set[tuple[str, str]] = set()
-        for item in plan:
-            if not isinstance(item, dict) or set(item) != {"form", "checkId", "routeId", "check"}:
-                fail(f"{issue_id} 的 verificationPlan 条目结构无效")
-            local_key = (item["form"], item["checkId"])
-            key = (issue_id, *local_key)
-            if local_key in issue_plan_keys or key in plans:
-                fail(f"重复计划项: {'/'.join(key)}")
-            issue_plan_keys.add(local_key)
+        for item in issue["verification"]:
+            key = (issue_id, item["form"], item["checkId"])
             plans[key] = item
-
-        seen_results: set[tuple[str, str]] = set()
-        for result in results:
-            if not isinstance(result, dict) or set(result) != {"form", "checkId", "status", "reason"}:
-                fail(f"{issue_id} 的 verificationResults 必须只含四个字段")
-            local_key = (result["form"], result["checkId"])
-            if local_key not in issue_plan_keys or local_key in seen_results:
-                fail(f"{issue_id} 存在计划外或重复验证结果: {'/'.join(local_key)}")
-            seen_results.add(local_key)
-            status = result["status"]
-            if status not in RESULT_STATUSES:
-                fail(f"{issue_id} 存在无效结果状态: {status}")
-            if (status == "passed") != (result["reason"] is None):
-                fail(f"{issue_id}/{local_key[0]}/{local_key[1]} 的 reason 与状态不一致")
-            result_statuses[(issue_id, result["form"], result["checkId"])] = status
+            result_statuses[key] = item["status"]
 
     return task["taskId"], plans, issue_ids, issue_batches, decision_ids, result_statuses
 

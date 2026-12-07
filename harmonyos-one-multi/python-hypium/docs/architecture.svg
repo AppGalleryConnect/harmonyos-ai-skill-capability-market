@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="650" viewBox="0 0 1140 650" role="img" aria-labelledby="title desc">
+<title id="title">Python Hypium 公共接口架构</title><desc id="desc">上层工作流传入 driver、设备、应用及操作参数；公共接口提供控件交互、状态验证、滚动、折叠旋转与成对采证；返回操作结果和证据。底层依赖 Python Hypium、HDC 与鸿蒙设备。</desc>
+<style>text{font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#24384e}.label{font-size:13px;fill:#7b8ca0;letter-spacing:2px}.title{font-size:20px;font-weight:600}.item{font-size:16px}.detail{font-size:13px;fill:#6c8195}</style>
+<rect width="1140" height="650" rx="16" fill="#fff"/>
+<text x="40" y="34" class="label">调用上下文 · 上层工作流提供</text>
+<rect x="40" y="50" width="1060" height="76" rx="9" fill="#fbf3e8" stroke="#e2cdb0"/>
+<text x="570" y="80" text-anchor="middle" class="item">driver / 设备 SN / 应用标识 / 操作参数 / 起始锚点 / 输出目录</text>
+<text x="570" y="108" text-anchor="middle" class="detail">测试目标、操作顺序和业务预期由上层确定</text>
+<text x="40" y="170" class="label">公共接口 · PYTHON-HYPIUM</text>
+<rect x="40" y="188" width="1060" height="216" rx="12" fill="#f7faff" stroke="#c9d7e8"/>
+<rect x="60" y="208" width="320" height="84" rx="7" fill="#fff" stroke="#dce5ef"/><text x="220" y="240" text-anchor="middle" class="item">控件交互</text><text x="220" y="268" text-anchor="middle" class="detail">点击、输入、范围内定位</text>
+<rect x="410" y="208" width="320" height="84" rx="7" fill="#fff" stroke="#dce5ef"/><text x="570" y="240" text-anchor="middle" class="item">状态验证</text><text x="570" y="268" text-anchor="middle" class="detail">页面条件、重启与锚点确认</text>
+<rect x="760" y="208" width="320" height="84" rx="7" fill="#fff" stroke="#dce5ef"/><text x="920" y="240" text-anchor="middle" class="item">受限滚动</text><text x="920" y="268" text-anchor="middle" class="detail">有界滑动、位移与停止检查</text>
+<rect x="60" y="300" width="320" height="84" rx="7" fill="#fff" stroke="#dce5ef"/><text x="220" y="332" text-anchor="middle" class="item">折叠与旋转</text><text x="220" y="360" text-anchor="middle" class="detail">切换设备状态并读回验证</text>
+<rect x="410" y="300" width="320" height="84" rx="7" fill="#fff" stroke="#dce5ef"/><text x="570" y="332" text-anchor="middle" class="item">设备状态查询</text><text x="570" y="360" text-anchor="middle" class="detail">尺寸、方向、折叠与折痕</text>
+<rect x="760" y="300" width="320" height="84" rx="7" fill="#fff" stroke="#dce5ef"/><text x="920" y="332" text-anchor="middle" class="item">成对采证</text><text x="920" y="360" text-anchor="middle" class="detail">截图、布局树及产物校验</text>
+<text x="40" y="446" class="label">输出 · 返回上层</text>
+<rect x="40" y="462" width="1060" height="62" rx="9" fill="#f4f8fc" stroke="#d6e1ed"/>
+<text x="570" y="500" text-anchor="middle" class="item">操作结果与异常 / 实测设备状态 / 截图 + 布局树 / 锚点诊断</text>
+<text x="40" y="566" class="label">底层依赖</text>
+<rect x="40" y="582" width="1060" height="46" rx="9" fill="#e8f2ee" stroke="#c0d7cc"/>
+<text x="570" y="611" text-anchor="middle" class="item">Python Hypium / HDC / 鸿蒙设备</text></svg>

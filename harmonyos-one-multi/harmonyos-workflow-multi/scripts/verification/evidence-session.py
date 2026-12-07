@@ -15,7 +15,8 @@ from typing import Any
 SCRIPT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPT_ROOT))
 
-from onemulti.ledger import LedgerError, add_verification, atomic_write, load_ledger  # noqa: E402
+from onemulti.ledger import (LedgerError, add_verification, atomic_write,
+                            load_ledger, validate_verification)  # noqa: E402
 from onemulti.route_map import RouteMapError, load_route_map, validate_verification_routes  # noqa: E402
 
 
@@ -57,7 +58,7 @@ def plan_keys(ledger: dict[str, Any]) -> set[tuple[str, str, str]]:
         (issue["issueId"], plan["form"], plan["checkId"])
         for issue in ledger["issues"]
         if issue.get("batchId") == batch_id and issue.get("changeStatus") == "modified"
-        for plan in issue.get("verificationPlan", [])
+        for plan in issue.get("verification", [])
     }
 
 
@@ -84,7 +85,7 @@ def normalize_links(raw: Any, plans: set[tuple[str, str, str]], issue_ids: set[s
                 and link["issueId"] in issue_ids:
             result.append({"issueId": link["issueId"]})
         else:
-            raise LedgerError("link 必须命中已确认 issue 或 verificationPlan")
+            raise LedgerError("link 必须命中已确认 issue 或 verification")
     return result
 
 
@@ -122,23 +123,9 @@ def validate_current_batch_results(ledger: dict[str, Any]) -> None:
     if not targets:
         raise LedgerError("当前已确认批次没有可校验的已修改 issue")
     for issue in targets:
-        issue_id = issue["issueId"]
-        planned = [(item["form"], item["checkId"]) for item in issue.get("verificationPlan", [])]
-        results = issue.get("verificationResults", [])
-        actual = [(item.get("form"), item.get("checkId")) for item in results]
-        if len(planned) != len(set(planned)):
-            raise LedgerError(f"{issue_id} 冻结计划包含重复项")
-        if len(actual) != len(set(actual)) or not set(actual) <= set(planned):
-            raise LedgerError(f"{issue_id} 的结果包含重复项或计划外项目")
-        for result in results:
-            status = result.get("status")
-            reason = result.get("reason")
-            if status not in {"passed", "failed", "not_verified", "not_applicable"}:
-                raise LedgerError(f"{issue_id} 存在无效结果状态")
-            if status != "passed" and (not isinstance(reason, str) or not reason.strip()):
-                raise LedgerError(f"{issue_id} 的非 passed 结果必须包含 reason")
-            if status == "passed" and reason is not None:
-                raise LedgerError(f"{issue_id} 的 passed 结果 reason 必须为 null")
+        errors = validate_verification(issue, issue["issueId"])
+        if errors:
+            raise LedgerError("；".join(errors))
 
 
 def normalize_result(raw: Any, plans: set[tuple[str, str, str]]) -> dict[str, Any]:
@@ -149,7 +136,7 @@ def normalize_result(raw: Any, plans: set[tuple[str, str, str]]) -> dict[str, An
         raise LedgerError("result 只需 issueId/form/checkId/status，未通过时增加 reason")
     key = (raw["issueId"], raw["form"], raw["checkId"])
     if key not in plans:
-        raise LedgerError("result 不属于已确认 verificationPlan")
+        raise LedgerError("result 不属于已确认 verification")
     status = raw["status"]
     if status not in {"passed", "failed", "not_verified", "not_applicable"}:
         raise LedgerError("result status 无效")
@@ -158,7 +145,46 @@ def normalize_result(raw: Any, plans: set[tuple[str, str, str]]) -> dict[str, An
         reason = None
     elif not isinstance(reason, str) or not reason.strip():
         raise LedgerError("未通过结果必须填写 reason")
-    return {"issueId": key[0], "form": key[1], "checkId": key[2], "status": status, "reason": reason}
+    result = {"issueId": key[0], "form": key[1], "checkId": key[2], "status": status, "reason": reason}
+    if "method" in raw:
+        if raw["method"] != "multimodal":
+            raise LedgerError("result method 只接受 multimodal；其他验证方式无需填写")
+        result["method"] = "multimodal"
+    if "repairSummary" in raw:
+        summary = raw["repairSummary"]
+        if not isinstance(summary, str) or not summary.strip():
+            raise LedgerError("repairSummary 必须为本轮重测前实际代码修复的非空说明")
+        if result.get("method") != "multimodal":
+            raise LedgerError("repairSummary 必须与 method=multimodal 一起填写")
+        result["repairSummary"] = summary.strip()
+    return result
+
+
+def has_round_screenshot(index: dict[str, Any], om: Path, batch_id: str,
+                         round_number: int, key: tuple[str, str, str]) -> bool:
+    """只采信本轮已登记、本地存在且精确关联检查项的截图。"""
+    expected_dir = Path("evidence") / batch_id / f"round-{round_number}"
+    for item in index["entries"]:
+        if item.get("type") != "screenshot" or item.get("round") != round_number:
+            continue
+        if not any(
+            isinstance(link, dict)
+            and tuple(link.get(name) for name in ("issueId", "form", "checkId")) == key
+            for link in item.get("links", [])
+        ):
+            continue
+        path = item.get("path")
+        if not isinstance(path, str) or not path:
+            continue
+        relative = Path(path)
+        target = (om / relative).resolve()
+        try:
+            target.relative_to(om.resolve())
+        except ValueError:
+            continue
+        if relative.parent == expected_dir and target.is_file():
+            return True
+    return False
 
 
 def command_record_batch(args: argparse.Namespace) -> dict[str, Any]:
@@ -261,6 +287,18 @@ def command_record_batch(args: argparse.Namespace) -> dict[str, Any]:
         if key in seen:
             raise LedgerError(f"本批次包含重复 result: {'/'.join(key)}")
         seen.add(key)
+        if result.get("method") == "multimodal" and not has_round_screenshot(
+            next_index, om, batch_id, round_number, key
+        ):
+            raise LedgerError(f"多模态结果 {'/'.join(key)} 缺少本轮已登记且存在的关联截图")
+        value = entry(
+            next_index, "verification_result", round_number,
+            [{name: result[name] for name in ("issueId", "form", "checkId")}],
+            data={name: result[name] for name in ("status", "reason", "method", "repairSummary")
+                  if name in result},
+        )
+        next_index["entries"].append(value)
+        added.append(value["evidenceId"])
         add_verification(next_ledger, result["issueId"], {
             name: result[name] for name in ("form", "checkId", "status", "reason")
         })
@@ -283,7 +321,14 @@ def command_record_batch(args: argparse.Namespace) -> dict[str, Any]:
         restore(index_path, old_index)
         restore(ledger_path, old_ledger)
         raise
-    return {"entries": added, "results": recorded}
+    return {
+        "entries": added, "results": recorded,
+        "failedResults": [result for result in normalized_results if result["status"] == "failed"],
+        "multimodalFailedIssueCount": len({
+            result["issueId"] for result in normalized_results
+            if result["status"] == "failed" and result.get("method") == "multimodal"
+        }),
+    }
 
 
 def parser() -> argparse.ArgumentParser:

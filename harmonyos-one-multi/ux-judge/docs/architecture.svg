@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="620" viewBox="0 0 1140 620" role="img" aria-labelledby="title desc">
+<title id="title">UX Judge 架构</title>
+<desc id="desc">输入截图、布局树与检查要求。核心包括用户问题与可选 Health 检查、图片压缩布局精简单位置统一证据组织四项预处理、提示词构造与统一并发判定，输出可追溯结果。</desc>
+<style>text{font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#24384e}.label{font-size:13px;fill:#7b8ca0;letter-spacing:1px}.heading{font-size:19px;font-weight:600}.item{font-size:15px}.small{font-size:13px;fill:#6c8195}</style>
+<rect width="1140" height="620" rx="16" fill="white"/>
+<text x="36" y="30" class="label">输入</text>
+<rect x="36" y="46" width="1068" height="66" rx="11" fill="#fff3e3" stroke="#e7cba8"/>
+<text x="570" y="86" text-anchor="middle" class="heading">截图 · 布局树 · 用户检查要求</text>
+<rect x="16" y="140" width="1108" height="312" rx="16" fill="#f7faff" stroke="#d7e2ef"/>
+<text x="40" y="173" class="label">UX JUDGE</text>
+<rect x="36" y="196" width="264" height="232" rx="11" fill="#edf3fb" stroke="#d9e4f2"/>
+<text x="58" y="230" class="heading">检查定义</text>
+<rect x="52" y="254" width="232" height="56" rx="8" fill="white" stroke="#dce6f1"/>
+<text x="168" y="289" text-anchor="middle" class="item">用户问题检查</text>
+<rect x="52" y="326" width="232" height="56" rx="8" fill="white" stroke="#dce6f1"/>
+<text x="168" y="361" text-anchor="middle" class="item">Health 检查（可选）</text>
+<rect x="320" y="196" width="500" height="232" rx="11" fill="#edf3fb" stroke="#d9e4f2"/>
+<text x="342" y="230" class="heading">预处理</text>
+
+<rect x="336" y="254" width="226" height="56" rx="8" fill="white" stroke="#dce6f1"/><text x="449" y="289" text-anchor="middle" class="item">图片压缩</text>
+<rect x="578" y="254" width="226" height="56" rx="8" fill="white" stroke="#dce6f1"/><text x="691" y="289" text-anchor="middle" class="item">布局精简</text>
+<rect x="336" y="326" width="226" height="56" rx="8" fill="white" stroke="#dce6f1"/><text x="449" y="361" text-anchor="middle" class="item">单位统一</text>
+<rect x="578" y="326" width="226" height="56" rx="8" fill="white" stroke="#dce6f1"/><text x="691" y="361" text-anchor="middle" class="item">证据组织</text>
+<rect x="840" y="196" width="264" height="232" rx="11" fill="#edf3fb" stroke="#d9e4f2"/>
+<text x="862" y="230" class="heading">模型判定</text>
+<rect x="856" y="254" width="232" height="56" rx="8" fill="white" stroke="#dce6f1"/>
+<text x="972" y="289" text-anchor="middle" class="item">提示词构造</text>
+<rect x="856" y="326" width="232" height="56" rx="8" fill="white" stroke="#dce6f1"/>
+<text x="972" y="351" text-anchor="middle" class="item">统一并发判定</text>
+<text x="972" y="372" text-anchor="middle" class="small">跨用例 · 跨检查项</text>
+<text x="36" y="488" class="label">输出与追溯</text>
+<rect x="36" y="504" width="1068" height="92" rx="11" fill="#f0f7f4" stroke="#d2e5dd"/>
+<text x="570" y="540" text-anchor="middle" class="heading">结构化判定结果</text>
+<text x="570" y="572" text-anchor="middle" class="item">结论与证据理由 · 原始请求与返回 · 耗时与 Token</text>
+</svg>

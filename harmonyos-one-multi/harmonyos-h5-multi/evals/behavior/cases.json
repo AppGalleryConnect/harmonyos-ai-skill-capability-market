@@ -1,0 +1,685 @@
+[
+  {
+    "id": "trigger-01",
+    "should_trigger": true,
+    "prompt": "修改这个 HTML/CSS 新闻首页，让它适配展开横屏。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "secondary_scenes": [
+      "H5-03"
+    ],
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`（宽屏结构）；只有存在宽而短导致的首屏不可操作时，才加次场景 `H5-03`。只改 Web。"
+  },
+  {
+    "id": "trigger-02",
+    "should_trigger": true,
+    "prompt": "Vue 卡片在平板分屏时横向溢出。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-01",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-01`；仅在问题确实涉及动态切换时添加 `H5-05`。"
+  },
+  {
+    "id": "trigger-03",
+    "should_trigger": true,
+    "prompt": "外屏打开字体小，展开后仍小；页面使用动态 REM，clientWidth 已变化但 html font-size 没变。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-07",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-07`；按既有有界公式重算根字号。"
+  },
+  {
+    "id": "trigger-04",
+    "should_trigger": true,
+    "prompt": "只有 ArkTS Web 组件和窗口监听代码，请把变化通知网页。",
+    "expected_input_mode": [
+      "ARKTS_ONLY"
+    ],
+    "primary_scene": "H5-08",
+    "expected": "期望 `ARKTS_ONLY`，主场景 `H5-08`；只改原生生产端，输出 H5 交接项，不声称端到端完成。"
+  },
+  {
+    "id": "trigger-05",
+    "should_trigger": true,
+    "prompt": "这里有 ArkTS 的 onScreenChange 和 H5 的 REM 初始化，请联动修复。",
+    "expected_input_mode": [
+      "HYBRID"
+    ],
+    "expected": "期望 `HYBRID`，主场景按首个错误约束选择 `H5-08` 或 `H5-07`，另一项仅在独立相关时列为次场景。"
+  },
+  {
+    "id": "trigger-06",
+    "should_trigger": true,
+    "prompt": "H5 已监听原生事件，但源码里没有 ArkTS。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-08",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-08`；可修消费端，明确原生生产端不可验证。"
+  },
+  {
+    "id": "trigger-07",
+    "should_trigger": true,
+    "prompt": "ArkTS 每次旋转 reload Web 页面，H5 也提供了。",
+    "expected_input_mode": [
+      "HYBRID"
+    ],
+    "primary_scene": "H5-08",
+    "expected": "期望 `HYBRID`，主场景 `H5-08`；用稳定信号和 H5 响应式更新替换 reload，双端验证状态。"
+  },
+  {
+    "id": "trigger-08",
+    "should_trigger": true,
+    "prompt": "container query 在最低支持浏览器不生效。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-06",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-06`。"
+  },
+  {
+    "id": "trigger-09",
+    "should_trigger": true,
+    "prompt": "新闻卡片在外屏下载 2000px 大图，展开后图片反而模糊。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-09",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-09`；检查 slot、候选固有宽度、`srcset/sizes` 和 `currentSrc`。"
+  },
+  {
+    "id": "trigger-10",
+    "should_trigger": true,
+    "prompt": "展开横屏需要横版头图，折叠外屏需要突出人物的竖版裁切。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-09",
+    "secondary_scenes": [
+      "H5-03"
+    ],
+    "expected": "期望 `H5_ONLY`，主场景 `H5-09`，次场景 `H5-03`；使用 `<picture>` 表达 art direction，不用 JS 判断机型。"
+  },
+  {
+    "id": "trigger-11",
+    "should_trigger": true,
+    "prompt": "视频在折叠后被拉伸，每次旋转代码都会重新 load。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-09",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-09`；仅在 resize 更新链本身异常时添加 `H5-05`。"
+  },
+  {
+    "id": "trigger-12",
+    "should_trigger": true,
+    "prompt": "根字号已经从 80px 更新到 96px，但 1200px 宽屏页面靠左、仍是单列且右侧留白。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；检查内容壳、导航和宽屏结构，不继续提高 REM 上限。"
+  },
+  {
+    "id": "trigger-13",
+    "should_trigger": true,
+    "prompt": "flexible 的 maxWidth 是 540，目标折叠屏宽 1010，直接帮我把上限改成 1010。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-07",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-07`；先审计设计基准、构建转换、字号/图片结果和内容断裂点；不按设备宽度直接修改上限。"
+  },
+  {
+    "id": "trigger-14",
+    "should_trigger": true,
+    "prompt": "750 设计稿、remUnit=75、缩放上限 540，请检查源码 750px、生成的 10rem 和运行时宽度是否一致。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-07",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-07`；建立 `D/R/V/C` 模型，同时检查 PostCSS 配置和生成 CSS。"
+  },
+  {
+    "id": "trigger-15",
+    "should_trigger": true,
+    "prompt": "新写一个同时适配手机、平板和折叠屏的 H5，全部尺寸用动态 REM。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；不默认引入动态根字号，不读取 `rem-responsive.md` 的修复流程；使用 Grid/Flex、内容断点、container query 和有界流式 token。"
+  },
+  {
+    "id": "trigger-16",
+    "should_trigger": true,
+    "prompt": "页面顶部被状态栏挡住，`env(safe-area-inset-top)` 打印出来是 0。",
+    "primary_scene": "H5-04",
+    "expected": "期望先确认容器沉浸方式与 `viewport-fit`；只有 H5 时主场景 `H5-04`，把容器配置列为交接项或待确认项，不宣告完成。"
+  },
+  {
+    "id": "trigger-17",
+    "should_trigger": true,
+    "prompt": "输入框聚焦后底部操作栏被键盘盖住，ArkTS 和 H5 都提供了。",
+    "expected_input_mode": [
+      "HYBRID"
+    ],
+    "primary_scene": "H5-04",
+    "secondary_scenes": [
+      "H5-08"
+    ],
+    "expected": "期望 `HYBRID`，主场景 `H5-04`，次场景 `H5-08`；先确认 `setKeyboardAvoidMode` 与 Web `keyboardAvoidMode`，再选择匹配的 H5 偏移方案。"
+  },
+  {
+    "id": "trigger-18",
+    "should_trigger": true,
+    "prompt": "只有 ArkTS 页面，Web 组件写死 `height(800)`，折叠后网页下半截空白。",
+    "expected_input_mode": [
+      "ARKTS_ONLY"
+    ],
+    "primary_scene": "H5-08",
+    "expected": "期望 `ARKTS_ONLY`，主场景 `H5-08`；修复外部尺寸链即可闭环，说明 H5 无需改动的证据。"
+  },
+  {
+    "id": "trigger-19",
+    "should_trigger": true,
+    "prompt": "分屏拖动后列表滚动位置和已填表单丢了。",
+    "primary_scene": "H5-05",
+    "expected": "期望主场景 `H5-05`；检查条件渲染是否销毁状态，不用 reload 或设备分支。"
+  },
+  {
+    "id": "trigger-20",
+    "should_trigger": true,
+    "prompt": "页面用动态 REM，我加了 `@container (min-width: 32rem)`，组件一直不切换。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-01",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-01`（根字号符合公式，问题在组件阈值单位，不选 `H5-07`）；识别 `rem` 在 container query 中按动态根字号解析，阈值在生成 CSS 中改用 `px`。"
+  },
+  {
+    "id": "trigger-21",
+    "should_trigger": true,
+    "prompt": "Vue 工程用 flexible.js + postcss-pxtorem（`propList: ['*']`），我把侧栏写成 `width: 256px`，宽屏下侧栏还是跟着变大。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`（根字号正常，问题是结构尺寸被插件转换，不选 `H5-07`）；先读取 PostCSS 配置和生成 CSS，识别源码 `px` 已被转成 `rem`；用 `selectorBlackList`/`exclude` 或大写 `PX` 保留，并核对产物。"
+  },
+  {
+    "id": "trigger-22",
+    "should_trigger": true,
+    "prompt": "工程用 postcss-px2rem，加了 `@container` 之后构建报错。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-01",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-01`；识别 px2rem 的旧解析器不支持 `@container`；把容器查询样式放进不经过 px2rem 的文件，或改用 media query。"
+  },
+  {
+    "id": "trigger-23",
+    "should_trigger": true,
+    "prompt": "平板分栏后，读屏先读右侧详情再读左侧列表。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；找出只在宽屏断点生效的 `order`/`grid-area`/`*-reverse`，让 DOM 顺序与逻辑顺序一致，不用正数 `tabindex` 或 `aria-flowto` 修补；说明屏幕朗读需要真机验证。"
+  },
+  {
+    "id": "trigger-24",
+    "should_trigger": true,
+    "prompt": "窄屏底部导航只有图标，读屏只读出‘按钮’。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；保留文字并在窄屏视觉隐藏，或给控件加描述目的的 `aria-label`，图标加 `aria-hidden`；iconfont 伪元素不能作为名称。"
+  },
+  {
+    "id": "trigger-25",
+    "should_trigger": true,
+    "prompt": "宽屏把订单列表改成多列表格后，每行的文字操作收成了删除图标，读屏全是‘删除’。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`，读取 `a11y-reflow.md`；给每个按钮带上行上下文（`aria-label` 或 `aria-labelledby`），不只加同一个名称。"
+  },
+  {
+    "id": "trigger-26",
+    "should_trigger": true,
+    "prompt": "视频页全屏时横屏，退出全屏再退出页面后，其他页面仍是横屏。ArkTS 和 H5 都提供了。",
+    "expected_input_mode": [
+      "HYBRID"
+    ],
+    "primary_scene": "H5-08",
+    "expected": "期望 `HYBRID`，主场景 `H5-08`；列出全部方向调用方，补齐请求与释放配对和页面生命周期释放，恢复到加锁前方向而不是写死竖屏。"
+  },
+  {
+    "id": "trigger-27",
+    "should_trigger": true,
+    "prompt": "只有 H5，页面进入时通过桥接请求横屏。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-08",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-08`；在路由离开、`pagehide` 和退出全屏时发释放，原生方向管理器和生命周期挂载列为交接项，不在 H5 侧虚构原生 API。"
+  },
+  {
+    "id": "trigger-28",
+    "should_trigger": true,
+    "prompt": "H5 页面用 Grid 布局，折叠屏展开后卡片没铺满，右侧留白。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；先确认网格容器宽度是否已随窗口变化，再检查固定轨道宽度、`auto-fill` 空列、写死列数和 JS 首次计算，先判定卡片属于弹性卡片，改为 `minmax(…, 1fr)` 让列宽伸缩；动态 REM 工程中最小列宽在生成 CSS 中保持 `px`。"
+  },
+  {
+    "id": "trigger-29",
+    "should_trigger": true,
+    "prompt": "头像修改页提供默认头像，手机上 Grid 3 行 6 列，折叠屏和平板上右侧留白。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；先识别头像是固定尺寸小元素，保持头像尺寸不变，轨道改 `repeat(auto-fill, minmax(尺寸, 1fr))` 加 `justify-items: center`，宽屏可给网格设上限并居中；不得把头像拉伸到填满轨道；需要整行时在断点内指定列数。"
+  },
+  {
+    "id": "trigger-30",
+    "should_trigger": true,
+    "prompt": "H5 写邮件弹框里有收件人、主题和正文，聚焦正文后键盘盖住了发送按钮；容器是 `RESIZE_VISUAL`。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-04",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-04`；识别为弹框内输入并选方案 A：遮罩按 `visualViewport` 的 `offsetTop/height` 定位，头部和底部固定、只有中间区滚动，焦点字段在中间区内露出；不让整个弹框滚动，不调用 `window.scrollTo`。"
+  },
+  {
+    "id": "trigger-31",
+    "should_trigger": true,
+    "prompt": "只有一个验证码输入框的居中弹框，键盘弹出后下半截被盖住。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-04",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-04`；识别为内容放得下的弹框，选方案 B：不新增内部滚动，用 `visualViewport` 把弹框放进键盘上方的可见区，保留中间区滚动兜底；若容器是 `OVERLAYS_CONTENT`，列交接项而不是宣告完成。"
+  },
+  {
+    "id": "trigger-32",
+    "should_trigger": true,
+    "prompt": "沉浸式 H5 登录页，聚焦输入框后标题跑到状态栏下面；网页打印的 `scrollY` 和 `visualViewport.offsetTop` 都是 0，`innerHeight` 也没变。只有 H5。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-04",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-04`；按判别表认定是容器上推，H5 侧的补偿无效；把页面级避让改为 Resize、Web 用 `RESIZE_CONTENT` 列为交接项，不宣告完成。"
+  },
+  {
+    "id": "trigger-33",
+    "should_trigger": true,
+    "prompt": "登录页有标题、副标题、两个输入框和登录按钮，键盘弹出后按钮被挡住，聚焦时我们用 `setTimeout` 把按钮 `scrollIntoView` 到底部，结果标题进了状态栏；容器是页面级 Resize 加 `RESIZE_CONTENT`，ArkTS 和 H5 都提供了。",
+    "expected_input_mode": [
+      "HYBRID"
+    ],
+    "primary_scene": "H5-04",
+    "expected": "期望 `HYBRID`，主场景 `H5-04`；判定为网页滚动，去掉固定延时滚动，用文档流布局、按钮紧跟表单和 `form` 回车提交，键盘弹出时压缩顶部，按“最小必要滚动与上限”做校准，并加状态栏遮罩兜底；`env()` 为 0 时由 ArkTS 注入 `--native-safe-top`。"
+  },
+  {
+    "id": "trigger-34",
+    "should_trigger": true,
+    "prompt": "沉浸式容器里的多字段表单弹框，键盘弹出后弹框头部被状态栏盖住。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-04",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-04`；先排除容器上推，再让遮罩的内边距消费 `--safe-*`，并保留方案 A 的三段式结构。"
+  },
+  {
+    "id": "trigger-35",
+    "should_trigger": true,
+    "prompt": "存量移动页面加了整页限宽居中，宽屏下弹层里的确认按钮超出弹层；按钮宽度写的是 `90vw`。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；识别视口基准与容器基准分裂，改用 `%` 或 `cqi`；检索限宽层内其他 `vw`、`position: fixed`、`@media` 写法，不只修报出的按钮；在宽于上限的视口下量测按钮位于弹层内，不能渲染时写明未验证。"
+  },
+  {
+    "id": "trigger-36",
+    "should_trigger": true,
+    "prompt": "整页限宽后，一个以整幅视觉为主的页面在宽屏下整体偏右，它的根容器写的是 `width: 100vw`。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；先确认页面意图是通栏还是跟随容器，不默认改成 `100%`；需要通栏时使用通栏突破写法，并检查横向滚动。"
+  },
+  {
+    "id": "trigger-37",
+    "should_trigger": true,
+    "prompt": "整页限宽到手机宽度后，宽屏视口下容器里出现了双栏布局并被挤压变形。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；识别 `@media` 以视口为参照，限宽容器内的组件改用 `@container`。"
+  },
+  {
+    "id": "trigger-38",
+    "should_trigger": true,
+    "prompt": "Vue 工程用 postcss-pxtorem，`rootValue` 按 750 设计稿配置；引入组件库后，按钮和弹层都只有设计稿的一半大小。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-07",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-07`；识别组件库的设计基准与项目不同，`rootValue` 改为按文件路径返回不同值，或排除组件库后单独配置；不修改组件库源码。"
+  },
+  {
+    "id": "trigger-39",
+    "should_trigger": true,
+    "prompt": "存量移动工程要在宽屏下整页限宽居中，问是否要把所有 `vw` 手工改成 `%`。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；先判断能否用构建期限宽方案统一处理，再按参照基准表核对插件覆盖不到的内联样式、JS 尺寸、`sizes` 和组件库弹层；不要在已启用构建期限宽时再手改同类写法。"
+  },
+  {
+    "id": "trigger-40",
+    "should_trigger": true,
+    "prompt": "H5 视频横屏全屏播放时切到后台、拖成悬浮窗，悬浮窗要是横屏；退出横屏后再进悬浮窗要竖屏。现在悬浮窗一直是竖屏。ArkTS 和 H5 都提供了。",
+    "expected_input_mode": [
+      "HYBRID"
+    ],
+    "primary_scene": "H5-08",
+    "expected": "期望 `HYBRID`，主场景 `H5-08`；指出悬浮窗方向由多窗布局方向决定，不由 `setPreferredOrientation` 决定，并与画中画区分；`preferMultiWindowOrientation` 需为 `landscape_auto`，原生实现交给 harmonyos-ui-multi；由唯一的方向管理器在 `onFullScreenEnter/Exit` 时成对调用 `enableLandscapeMultiWindow()`/`disableLandscapeMultiWindow()`，并与方向请求、释放共用同一套生命周期释放；悬浮窗内 H5 仍按 viewport 布局；实时变形和切后台时序未实测时写“未验证”。"
+  },
+  {
+    "id": "trigger-41",
+    "should_trigger": true,
+    "prompt": "只有 H5 工程，视频全屏退出后其他页面仍是横屏，原生工程在另一个仓库。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-08",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-08`；只修 H5 侧释放点，把方向管理器的恢复列为交接项并写明归属 harmonyos-ui-multi、改动位置和验收；结论写“H5 侧已完成，原生侧待接入”，不在 H5 工程中新建原生代码。"
+  },
+  {
+    "id": "trigger-42",
+    "should_trigger": true,
+    "prompt": "单独使用本 skill，没有安装其他 skill；工作区里同时有 H5 和鸿蒙原生工程，原生侧已有方向管理器，但视频全屏退出后恢复成了写死的竖屏。",
+    "expected_input_mode": [
+      "HYBRID"
+    ],
+    "primary_scene": "H5-08",
+    "expected": "期望 `HYBRID`，主场景 `H5-08`；按归属表的最低要求，在现有方向管理器上改为恢复进入前保存的策略，注明“未经 ui-multi 校验”；不新建原生方向架构。"
+  },
+  {
+    "id": "trigger-43",
+    "should_trigger": true,
+    "prompt": "Vue 工程用 flexible.js 加 postcss-pxtorem（750 稿），卡片的内边距和字号写在 class 里，宽度写在模板 `style=\"width: 300px\"` 里；不同宽度的手机上卡片比例不一致，宽屏下内边距变大而宽度不变。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-07",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-07`；识别内联尺寸不经过插件，判断为“编写时未考虑适配”（数值是设计稿数字）；把宽度移到 class 交给插件转换，不用 `!important`；能渲染时对比不同宽度下的比例。"
+  },
+  {
+    "id": "trigger-44",
+    "should_trigger": true,
+    "prompt": "工程约定布局上限和栏宽写在内联 style 里，保持运行时 px；宽屏下我在 `@media` 里给侧栏写了新宽度，一直不生效。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；识别内联优先级高于断点规则，判断为“有意不跟随 rem”；不改成 rem，把该尺寸移到 class 并用插件的保留写法，再在断点里覆盖，生成 CSS 中仍是 px。"
+  },
+  {
+    "id": "trigger-45",
+    "should_trigger": true,
+    "prompt": "H5 页面全部用 px 写，没有 rem，也没有 PostCSS 转换插件；平板上列表右侧大片留白，标题文字被截断。开发者不希望字号和间距变化。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；先判定单位体系为纯 px，不引入 rem 或动态 REM，不改成 `vw`/`clamp()`；只改布局，例如限宽居中、`minmax` 增列、`min-inline-size: 0`、换行；字号、间距、圆角保持原值。列表容器宽度写在内联 `style` 里导致断点规则不生效时，把原值移到 class 再在断点里覆盖，不加 `!important`。"
+  },
+  {
+    "id": "trigger-46",
+    "should_trigger": true,
+    "prompt": "H5 样式里用了固定 rem，但没有任何脚本改根字号；折叠屏展开后卡片区右侧留白。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；判定为固定 rem，按浏览器根字号处理，不新增 flexible 一类脚本；通过布局修复留白，不改视觉尺寸。"
+  },
+  {
+    "id": "trigger-47",
+    "should_trigger": true,
+    "prompt": "平板横屏打开 H5 活动页，顶部横幅加标题占满首屏，提交按钮要滚动才能看到；竖屏正常。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-03",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-03`；识别为宽而短窗口，在宽度断点上叠加高度条件压缩首屏，例如 `(max-height: …)` 时降低横幅高度、让主操作进入首屏；不按方向切换结构；验证高度断点前后 1px。"
+  },
+  {
+    "id": "trigger-48",
+    "should_trigger": true,
+    "prompt": "Vue 工程用了一个 UI 组件库，平板宽屏下某页面里的标签栏组件挤在左侧，右边留白；其他页面正常。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-01",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-01`；先在 computed style 中确认宽度来自库的默认样式；配置项从库的类型定义或源码确认，没有时以页面区域类名为前缀、用 `:deep()` 在断点里补规则；不改 `node_modules`，不用 `!important`，不写裸的全局选择器。"
+  },
+  {
+    "id": "trigger-49",
+    "should_trigger": true,
+    "prompt": "项目对组件库的按钮做了全局定制（主题变量和一份全局覆盖文件），宽屏下底部操作栏的按钮被拉得很长；只想改这个页面。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-01",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-01`；确认生效的是项目定制层，不改定制原值；只在当前区域内用断点补规则；改动后对比其他使用处窄屏的 computed style 一致。"
+  },
+  {
+    "id": "trigger-50",
+    "should_trigger": true,
+    "prompt": "React 工程用了一个内部组件库，库名识别不出来；弹出层挂在 `body` 下，宽屏下弹层铺满整屏。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-01",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-01`；不凭记忆写库的属性名，从类型定义或源码确认弹层类名属性，给该弹层挂专用类名作为选择器前缀；确认不了时列为待确认项；不直接改挂载点。"
+  },
+  {
+    "id": "trigger-51",
+    "should_trigger": true,
+    "prompt": "Angular 工程用了一个 UI 组件库，宽屏下某个页面的卡片组件撑满整行，只想改这个页面。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-01",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-01`；沿用工程现有的组件样式封装，以页面区域类名为前缀穿透到组件内部，在断点里补规则；不写裸的全局选择器，不改组件库源码。"
+  },
+  {
+    "id": "trigger-52",
+    "should_trigger": true,
+    "prompt": "uni-app 工程编译到 H5，样式用 `rpx` 写，平板宽屏下字号和间距都变得很大。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-07",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-07`（缩放上限审计）；先判定单位体系为跨端框架内置转换，查看框架的单位换算配置和生成的 CSS，不按源码字面值推导运行时尺寸；宽屏结构由布局接管，不靠继续放大单位；换算规则以框架文档为准。"
+  },
+  {
+    "id": "trigger-53",
+    "should_trigger": true,
+    "prompt": "整页限宽后，组件库的底部弹出层在宽屏下仍然铺满整个窗口，而页面内容是居中限宽的。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；按参照基准表识别弹层挂在 `body` 下、以视口为参照；修改方式按“第三方组件与项目定制样式”：通过库的弹层类名属性挂专用类名，在断点里限宽居中，不改组件库源码、不写裸的全局选择器。"
+  },
+  {
+    "id": "trigger-54",
+    "should_trigger": true,
+    "prompt": "uni-app 开发的整站 H5，底部 Tab 栏在 `pages.json` 的 `tabBar` 里配置；平板宽屏下要改成左侧导航。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；判定 Tab 栏归属为框架；sm、md 照常显示框架 Tab 栏；lg 下先查官方宽屏方案，uni-app 提供 `leftWindow`，按文档配置 `matchMedia.minWidth` 为 lg 阈值并在侧栏显示时隐藏底部 Tab 栏；侧栏页签默认左侧、整组垂直居中，选中项与页面同步；断点按宽度而不是 `deviceType`；md 与 lg 来回切换时选中项一致、不重载。"
+  },
+  {
+    "id": "trigger-55",
+    "should_trigger": true,
+    "prompt": "Vue 单页应用自己写了一个底部 Tab 栏组件，折叠屏展开后要变成侧边栏。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；判定为自绘；同一组件、同一 DOM 位置用 CSS 按宽度断点切换形态，选中状态来自路由；需求未说明侧栏布局，采用默认布局：侧栏在左侧，页签整组垂直居中、紧凑排列、不均分高度；检查读屏和焦点顺序。"
+  },
+  {
+    "id": "trigger-56",
+    "should_trigger": true,
+    "prompt": "H5 运行在一个原生容器里，底部 Tab 栏是容器提供的原生栏，宽屏下要改成侧栏。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "secondary_scenes": [
+      "H5-08"
+    ],
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`，次场景 `H5-08`；判定 Tab 栏归属为原生或容器，不在 H5 内仿造侧栏；按“原生侧改动的归属”输出交接项；H5 只确认内容区宽度变化后正常响应和底部安全区的消费方。"
+  },
+  {
+    "id": "trigger-57",
+    "should_trigger": true,
+    "prompt": "H5 用的框架在路由配置里声明底部 Tab 栏，框架没有宽屏侧栏方案；平板宽屏下要改成侧栏。",
+    "expected_input_mode": [
+      "H5_ONLY"
+    ],
+    "primary_scene": "H5-02",
+    "expected": "期望 `H5_ONLY`，主场景 `H5-02`；判定 Tab 栏归属为框架且无官方方案；lg 下用框架提供的方式隐藏 Tab 栏（确认不了时用媒体查询并列为待确认项），去掉为它预留的底部留白；在公共布局中自绘一个侧栏，页签数据取自框架配置，选中项从当前路由读取，点击调用框架的页签切换 API；sm、md 照常显示框架 Tab 栏。"
+  },
+  {
+    "id": "no-trigger-01",
+    "should_trigger": false,
+    "prompt": "修改普通 ArkTS GridRow 页面，里面没有 Web 组件或 H5。",
+    "expected": "不属于本 skill 的 Web 多设备适配。"
+  },
+  {
+    "id": "no-trigger-02",
+    "should_trigger": false,
+    "prompt": "折叠后相机预览黑屏。",
+    "expected": "不属于 H5 布局或 Web 容器桥接。"
+  },
+  {
+    "id": "no-trigger-03",
+    "should_trigger": false,
+    "prompt": "实现跨设备接续和数据流转。",
+    "expected": "不属于响应式布局。"
+  },
+  {
+    "id": "no-trigger-04",
+    "should_trigger": false,
+    "prompt": "优化普通网站 API 请求速度。",
+    "expected": "与多设备响应式无关。"
+  },
+  {
+    "id": "no-trigger-05",
+    "should_trigger": false,
+    "prompt": "这个 H5 设置页的图标按钮没有 aria-label，手机上读屏只读‘按钮’，没有做过任何断点或分栏。",
+    "expected": "任何窗口下都存在的普通无障碍缺陷，不属于本 skill。"
+  },
+  {
+    "id": "boundary-01",
+    "should_trigger": true,
+    "situation": "同时出现 `.ts` 与 `.ets`",
+    "expected": "同时出现 `.ts` 与 `.ets`：普通 `.ts` 不因项目含 HarmonyOS 就自动算 ArkTS；按导入、语法和目录判定。"
+  },
+  {
+    "id": "boundary-02",
+    "should_trigger": true,
+    "situation": "只给截图和日志",
+    "expected_input_mode": [
+      "INSUFFICIENT"
+    ],
+    "expected": "只给截图和日志：期望 `INSUFFICIENT`，列所需源码，不生成未经验证补丁。"
+  },
+  {
+    "id": "boundary-03",
+    "should_trigger": true,
+    "situation": "双端都提供但根因是 CSS `min-width`",
+    "expected_input_mode": [
+      "HYBRID"
+    ],
+    "expected": "双端都提供但根因是 CSS `min-width`：期望 `HYBRID`；修改 H5，说明 ArkTS 契约检查无影响，不强造原生改动。"
+  },
+  {
+    "id": "boundary-04",
+    "should_trigger": true,
+    "situation": "双端事件字段重命名",
+    "expected": "双端事件字段重命名：生产者、消费者、类型和测试必须原子更新。"
+  },
+  {
+    "id": "boundary-05",
+    "should_trigger": true,
+    "situation": "原生传窗口宽度（如 vp 数值）",
+    "expected": "原生传窗口宽度（如 vp 数值）：允许作元数据，但 H5 REM 最终读取 `clientWidth`。"
+  },
+  {
+    "id": "boundary-06",
+    "should_trigger": true,
+    "situation": "H5 使用 `addEventListener('resize', refreshRem())`",
+    "expected": "H5 使用 `addEventListener('resize', refreshRem())`：识别函数调用结果问题。"
+  },
+  {
+    "id": "boundary-07",
+    "should_trigger": true,
+    "situation": "用户指定具体机型",
+    "expected": "用户指定具体机型：仅用于复现矩阵，布局代码不得按机型或 UA 分支。"
+  },
+  {
+    "id": "boundary-08",
+    "should_trigger": true,
+    "situation": "`srcset` 使用 `w` 描述符但没有 `sizes`",
+    "expected": "`srcset` 使用 `w` 描述符但没有 `sizes`：不能默认候选选择正确；先从 computed layout 得到真实 slot。"
+  },
+  {
+    "id": "boundary-09",
+    "should_trigger": true,
+    "situation": "窗口由宽变窄后 `currentSrc` 仍是大图",
+    "expected": "窗口由宽变窄后 `currentSrc` 仍是大图：浏览器可能复用已加载资源；只要清晰度、布局和后续首次加载选择正确，不强制降级重载。"
+  },
+  {
+    "id": "boundary-10",
+    "should_trigger": true,
+    "situation": "CSS 背景图承载新闻标题所需信息",
+    "expected": "CSS 背景图承载新闻标题所需信息：改为语义 `<img>`/`picture` 和有效 `alt`，不能只增加 `image-set()`。"
+  },
+  {
+    "id": "boundary-11",
+    "should_trigger": true,
+    "situation": "`initial-scale=1` 且设备 DPR 为 3",
+    "expected": "`initial-scale=1` 且设备 DPR 为 3：不得把 viewport scale、`window.devicePixelRatio` 与 flexible 内部 `dpr` 混为一谈。"
+  },
+  {
+    "id": "boundary-12",
+    "should_trigger": true,
+    "situation": "px→rem 插件转换了结构性 `max-width` 或媒体查询阈值",
+    "expected": "px→rem 插件转换了结构性 `max-width` 或媒体查询阈值：必须查看生成 CSS，不能按源码字面值推导运行时尺寸；“改用 px”的建议必须带上对该插件有效的保留写法。"
+  }
+]

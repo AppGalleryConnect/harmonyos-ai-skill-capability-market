@@ -1,0 +1,2011 @@
+{
+  "source": "一多适配材料.xlsx",
+  "sheet": "UX检测项",
+  "totalItems": 85,
+  "categories": [
+    "交互易用",
+    "元服务专项",
+    "响应式布局",
+    "基础体验",
+    "多设备窗口",
+    "安全区避让",
+    "布局合理美观",
+    "折叠开合",
+    "沉浸与文本",
+    "自适应布局",
+    "阔折叠专项"
+  ],
+  "items": [
+    {
+      "id": "UX-01-01",
+      "category": "基础体验",
+      "item": "布局基础要求",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "全设备正常显示：无错位/截断/变形/模糊；2in1 需覆盖不同分辨率/窗口调节/扩展屏，不被 dock 栏遮挡；弹窗内无截断重叠变形拉伸",
+      "thresholdIds": [],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "xlsx:7.1.1.2.1",
+      "benchEvidence": "CaseAdaptiveLayoutEqualSpace、CaseAdaptiveLayoutWrapping",
+      "docxStandardId": "—",
+      "keywords": [
+        "布局",
+        "错位",
+        "截断",
+        "变形",
+        "模糊",
+        "正常显示",
+        "全设备"
+      ]
+    },
+    {
+      "id": "UX-01-02",
+      "category": "基础体验",
+      "item": "挖孔区适配",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "重要信息/交互操作（例如底部页签/顶部页签、工具栏、标题栏、搜索框、输入框、悬浮按钮、横幅通知等）避开挖孔区；避让后无大面积不对称留白；悬浮类控件与可滚动内容无需避让；横竖屏均满足",
+      "thresholdIds": [],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.1.1.2.2",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "挖孔",
+        "避让",
+        "状态栏",
+        "重要信息",
+        "交互操作"
+      ]
+    },
+    {
+      "id": "UX-01-03",
+      "category": "基础体验",
+      "item": "元素排布对齐",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "同组直角元素完全对齐；非直角元素 3% 内；圆形与直角控件对齐时增加 5% 直径",
+      "thresholdIds": [],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "xlsx:7.1.1.2.3",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "对齐",
+        "排布",
+        "直角",
+        "圆形"
+      ]
+    },
+    {
+      "id": "UX-01-04",
+      "category": "基础体验",
+      "item": "文本排版对齐",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "长文段西文左对齐、中文两端对齐",
+      "thresholdIds": [],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "xlsx:7.1.1.2.4",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "文本",
+        "排版",
+        "对齐",
+        "西文",
+        "中文"
+      ]
+    },
+    {
+      "id": "UX-01-05",
+      "category": "基础体验",
+      "item": "边距适中",
+      "level": "必须",
+      "plevel": "P3",
+      "criteria": "同应用不同页面保持相同边距；不同端按屏宽适量调整；不建议用边距控制信息量，左右边距的留白不要太大，左边距不大于屏幕的20%。",
+      "thresholdIds": [],
+      "devices": "折叠屏、平板、2in1",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.2.2.1.8",
+      "benchEvidence": "CasePageSpaceBothSide",
+      "docxStandardId": "—",
+      "keywords": [
+        "边距",
+        "留白",
+        "左右边距",
+        "页面边距"
+      ]
+    },
+    {
+      "id": "UX-01-06",
+      "category": "基础体验",
+      "item": "组件包含与无重叠",
+      "level": "必须",
+      "plevel": "P3",
+      "criteria": "所有子项 bounds 完整落于容器内（容差 1px）；相邻子项矩形不相交（容差 1vp）",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseAdaptiveLayoutEqualSpace、bench:CaseAdaptiveLayoutWrapping",
+      "benchEvidence": "CaseAdaptiveLayoutEqualSpace、CaseAdaptiveLayoutWrapping",
+      "docxStandardId": "—",
+      "keywords": [
+        "重叠",
+        "包含",
+        "容器",
+        "子项",
+        "bounds",
+        "相交"
+      ]
+    },
+    {
+      "id": "UX-01-07",
+      "category": "基础体验",
+      "item": "视觉顺序保持",
+      "level": "必须",
+      "plevel": "P3",
+      "criteria": "换行/重排后子项相对顺序与数据源一致（同行 left 递增、跨行 top 递增）",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseAdaptiveLayoutWrapping",
+      "benchEvidence": "CaseAdaptiveLayoutWrapping",
+      "docxStandardId": "—",
+      "keywords": [
+        "顺序",
+        "换行",
+        "重排",
+        "排列顺序"
+      ]
+    },
+    {
+      "id": "UX-02-01",
+      "category": "自适应布局",
+      "item": "均分布局（SpaceEvenly）",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "首尾间距与元素间间距共 N 段 gap，max−min ≤ 2vp×density；组内尺寸一致（max−min ≤1vp）",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseAdaptiveLayoutEqualSpace",
+      "benchEvidence": "CaseAdaptiveLayoutEqualSpace",
+      "docxStandardId": "—",
+      "keywords": [
+        "均分",
+        "SpaceEvenly",
+        "间距",
+        "等间距",
+        "gap"
+      ]
+    },
+    {
+      "id": "UX-02-02",
+      "category": "自适应布局",
+      "item": "拉伸布局（flexGrow/Shrink）",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "组件宽/窗口宽落入策略区间（同时设上下界防规避，如搜索框 (0.8,1.0]）",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseAdaptiveLayoutStretch",
+      "benchEvidence": "CaseAdaptiveLayoutStretch",
+      "docxStandardId": "—",
+      "keywords": [
+        "拉伸",
+        "flexGrow",
+        "flexShrink",
+        "弹性"
+      ]
+    },
+    {
+      "id": "UX-02-03",
+      "category": "自适应布局",
+      "item": "折行布局（FlexWrap.Wrap）",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "装不下必换行（最小单行宽和>容器宽 ⇒ 行数>1）+ 不裁断 + 单项最小宽度下限 + isScrollable()==false + 文本保真",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseAdaptiveLayoutWrapping",
+      "benchEvidence": "CaseAdaptiveLayoutWrapping",
+      "docxStandardId": "—",
+      "keywords": [
+        "折行",
+        "换行",
+        "FlexWrap",
+        "Wrap"
+      ]
+    },
+    {
+      "id": "UX-02-04",
+      "category": "自适应布局",
+      "item": "隐藏布局（displayPriority）",
+      "level": "必须",
+      "plevel": "P3",
+      "criteria": "显隐三态（visible/clipped/hidden）单调：低优先级组不得在高优先级隐藏后仍可见；组内同显隐；至少一组被隐藏的证据；clipped 判失败",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseAdaptiveLayoutHiding",
+      "benchEvidence": "CaseAdaptiveLayoutHiding",
+      "docxStandardId": "—",
+      "keywords": [
+        "隐藏",
+        "displayPriority",
+        "显隐"
+      ]
+    },
+    {
+      "id": "UX-02-05",
+      "category": "自适应布局",
+      "item": "占比缩放",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "元素宽高按容器比例缩放且宽高比守恒（相对偏差 <5%）",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseAdaptiveProportionScaleTool",
+      "benchEvidence": "CaseAdaptiveProportionScaleTool",
+      "docxStandardId": "—",
+      "keywords": [
+        "占比",
+        "缩放",
+        "比例",
+        "宽高比"
+      ]
+    },
+    {
+      "id": "UX-02-06",
+      "category": "自适应布局",
+      "item": "延伸布局",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "宽度不足时元素收窄至最小宽后触发折行/隐藏，不裁断",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseAdaptiveLayoutExtension",
+      "benchEvidence": "CaseAdaptiveLayoutExtension",
+      "docxStandardId": "—",
+      "keywords": [
+        "延伸",
+        "收窄",
+        "最小宽"
+      ]
+    },
+    {
+      "id": "UX-03-01",
+      "category": "交互易用",
+      "item": "点击热区",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "短边 ≥37vp 合格；28<短边<37 时长边满足对应表(29→69/30→57/31→54/32→48/33→45/34→45/35→42/36→42)；推荐 48×48vp；2in1 键鼠 ≥5mm/触屏 ≥7mm（TH-10/TH-14）",
+      "thresholdIds": [
+        "TH-10",
+        "TH-14"
+      ],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.1.1.3.3、ref:ux-design-spec.md",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "点击",
+        "热区",
+        "触摸",
+        "触控",
+        "可点击"
+      ]
+    },
+    {
+      "id": "UX-03-02",
+      "category": "交互易用",
+      "item": "可交互控件响应光标悬浮",
+      "level": "必须",
+      "plevel": "P4",
+      "criteria": "光标悬浮可交互控件时控件或光标有视觉反馈，且反馈语义符合交互行为",
+      "thresholdIds": [],
+      "devices": "平板、2in1",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "xlsx:7.2.4.1.1、ref:pc-interaction-ux.md",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "悬浮",
+        "光标",
+        "hover",
+        "鼠标"
+      ]
+    },
+    {
+      "id": "UX-03-03",
+      "category": "交互易用",
+      "item": "支持文本选择",
+      "level": "涉及则必须",
+      "plevel": "P2",
+      "criteria": "鼠标左键拖拽选任意长度/双击选词组/三击选段落；触控板单指等价操作",
+      "thresholdIds": [],
+      "devices": "平板、2in1",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.2.4.1.8",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "文本选择",
+        "选词",
+        "拖拽选"
+      ]
+    },
+    {
+      "id": "UX-03-04",
+      "category": "交互易用",
+      "item": "支持全键盘操作",
+      "level": "涉及则必须",
+      "plevel": "P2",
+      "criteria": "Tab 激活焦点、Tab/方向键移动焦点、Space 激活、Enter 进入；选中态视觉一致",
+      "thresholdIds": [],
+      "devices": "平板、2in1",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.2.4.2.2",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "键盘操作",
+        "Tab",
+        "方向键",
+        "焦点"
+      ]
+    },
+    {
+      "id": "UX-03-05",
+      "category": "交互易用",
+      "item": "可滑动控件高度",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "用户主要交互的滑动控件（Scroll/List/Swiper 等）高度不低于屏幕高度的 20%（TH-113），不高于屏幕高度的50%",
+      "thresholdIds": [
+        "TH-113"
+      ],
+      "devices": "手机、折叠屏、平板、2in1",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "7.2.3.1.4  docx:2.1.3.4、docx:一多UX标准.docx",
+      "benchEvidence": "—",
+      "docxStandardId": "2.1.3.4",
+      "keywords": [
+        "滑动",
+        "可滑动",
+        "Scroll",
+        "List",
+        "Swiper",
+        "滑动区域",
+        "滑动控件"
+      ]
+    },
+    {
+      "id": "UX-03-06",
+      "category": "交互易用",
+      "item": "滑动跟手反馈动效",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "界面滑动时页面有跟手的上下/左右位移反馈动效：滑动中位移单调且与注入轨迹同向，不过快过慢不卡顿（帧间位移 >0 且无回跳）；鼠标滚轮不适用",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板、2in1",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "docx:2.1.5.3.2、docx:一多UX标准.docx",
+      "benchEvidence": "—",
+      "docxStandardId": "2.1.5.3.2",
+      "keywords": [
+        "跟手",
+        "滑动反馈",
+        "动效",
+        "滑动动效"
+      ]
+    },
+    {
+      "id": "UX-04-01",
+      "category": "布局合理美观",
+      "item": "深度层级合理（卡片/控件背景明度）",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "卡片四角内外取样 RGB 计算对比度：仅分辨场景 ≥1.05；交互高亮深色 1.2-1.3/浅色 ≥1.08；仅明度线索深色 >2.2/浅色 >1.2；禁用态 <活动态且 >1.05（TH-24）",
+      "thresholdIds": [
+        "TH-24"
+      ],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "xlsx:7.1.1.2.8",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "层级",
+        "深度",
+        "卡片",
+        "背景",
+        "明度",
+        "对比度"
+      ]
+    },
+    {
+      "id": "UX-04-02",
+      "category": "布局合理美观",
+      "item": "平面层级合理",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "字号差 ≥2fp（配合加粗/对比度）、仅字号表达 ≥3fp；凸显色饱和度 >70 或差 >20（Lch C）；同层级饱和度差 ≤20（TH-25）",
+      "thresholdIds": [
+        "TH-25"
+      ],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "手工",
+      "source": "xlsx:7.1.1.2.9",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "层级",
+        "平面",
+        "字号差",
+        "饱和度"
+      ]
+    },
+    {
+      "id": "UX-04-03",
+      "category": "布局合理美观",
+      "item": "色彩对比度",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "图标/标题文字与背景 >3:1；正文 >4.5:1；非激活态例外（TH-23）",
+      "thresholdIds": [
+        "TH-23"
+      ],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.1.1.4.1",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "对比度",
+        "色彩",
+        "文字",
+        "背景",
+        "可读性"
+      ]
+    },
+    {
+      "id": "UX-04-04",
+      "category": "布局合理美观",
+      "item": "字体大小下限",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "手机/折叠/平板 ≥8fp（推荐 ≥12）；2in1 ≥10fp（推荐 ≥14）（TH-20）",
+      "thresholdIds": [
+        "TH-20"
+      ],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.1.1.4.2",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "字号",
+        "字体",
+        "大小",
+        "fp",
+        "文字大小"
+      ]
+    },
+    {
+      "id": "UX-04-05",
+      "category": "布局合理美观",
+      "item": "界面图标尺寸下限",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "手机/折叠/平板 ≥8vp（推荐 12）；2in1 ≥10vp；宽高比 >1.2:1 扁平元素豁免（TH-30）",
+      "thresholdIds": [
+        "TH-30"
+      ],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.1.1.4.4",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "图标",
+        "尺寸",
+        "大小",
+        "vp",
+        "图标大小"
+      ]
+    },
+    {
+      "id": "UX-04-06",
+      "category": "布局合理美观",
+      "item": "图标清晰度",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "无明显模糊/拉伸/压缩/锯齿；IQA 可选：全局拉普拉斯 ≤4000 且 边缘锐利度 >5 且 锯齿-RGB 均值 >85（任一不符即不满足）（TH-38）",
+      "thresholdIds": [
+        "TH-38"
+      ],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.1.1.4.5",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "图标",
+        "清晰",
+        "模糊",
+        "锯齿",
+        "拉伸",
+        "压缩"
+      ]
+    },
+    {
+      "id": "UX-04-07",
+      "category": "布局合理美观",
+      "item": "文字粗细",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "线宽字高比在(0.060,0.094]范围内则达标，十五个标准字主干笔画线宽字高比 ∈ (0.060, 0.094]",
+      "thresholdIds": [],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "手工",
+      "source": "xlsx:7.1.1.4.6",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "粗细",
+        "线宽",
+        "字高比",
+        "笔画"
+      ]
+    },
+    {
+      "id": "UX-04-08",
+      "category": "布局合理美观",
+      "item": "信息量大小数量适中",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "单控件内以大小表示层级时最多不超过 3 层",
+      "thresholdIds": [],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "xlsx:7.1.1.4.7",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "信息量",
+        "层级",
+        "大小",
+        "数量"
+      ]
+    },
+    {
+      "id": "UX-04-09",
+      "category": "布局合理美观",
+      "item": "层级页面切换动效",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "层级页面切换用左右平移转场（禁单帧直切/上下位移），曲线优先弹簧曲线",
+      "thresholdIds": [],
+      "devices": "手机、平板、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "xlsx:7.1.1.5.1",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "转场",
+        "切换",
+        "动效",
+        "页面切换",
+        "左右平移"
+      ]
+    },
+    {
+      "id": "UX-04-10",
+      "category": "布局合理美观",
+      "item": "动效无缺失",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "相邻界面切换或大元素（>屏幕 1/3）进出场必须有动效过渡，不单帧直切（底Tab/不支持滑动的子页签例外）",
+      "thresholdIds": [],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "xlsx:7.1.1.5.5",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "动效",
+        "缺失",
+        "过渡",
+        "单帧",
+        "直切"
+      ]
+    },
+    {
+      "id": "UX-04-11",
+      "category": "布局合理美观",
+      "item": "转场动效时长下限",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "全屏转场时长：<8.5 英寸 ≥200ms / 8.5-12 英寸 ≥250ms / >12 英寸 ≥300ms（TH-70）",
+      "thresholdIds": [
+        "TH-70"
+      ],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "xlsx:7.1.1.5.6",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "转场",
+        "时长",
+        "动效",
+        "ms"
+      ]
+    },
+    {
+      "id": "UX-04-12",
+      "category": "布局合理美观",
+      "item": "滑动过界反馈动效",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "滑到上下左右边界时有反馈动效（如回弹）",
+      "thresholdIds": [],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.1.1.5.9",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "滑动",
+        "过界",
+        "回弹",
+        "边界",
+        "反馈"
+      ]
+    },
+    {
+      "id": "UX-04-13",
+      "category": "布局合理美观",
+      "item": "离手减速动效",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "一定手速滑动离手后界面继续移动且速度随时间缓慢下降直至停止",
+      "thresholdIds": [],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.1.1.5.10",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "离手",
+        "减速",
+        "惯性",
+        "滑动"
+      ]
+    },
+    {
+      "id": "UX-04-14",
+      "category": "布局合理美观",
+      "item": "深色模式显示正常",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "跟随系统切换深色模式：界面/列表/卡片背景反色、文本图标切图反色、保证对比度；图片资源不反色；彩色背景/文本/图标不强制反色；各元素清晰识别",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板、2in1",
+      "appType": "应用、元服务",
+      "automation": "手工",
+      "source": "xlsx:7.1.2.5.1、ref:ux-design-spec.md(TH-26)",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "深色",
+        "暗色",
+        "反色",
+        "夜间",
+        "深色模式"
+      ]
+    },
+    {
+      "id": "UX-04-15",
+      "category": "布局合理美观",
+      "item": "图标文字大小适中（大屏倍率）",
+      "level": "必须",
+      "plevel": "P3",
+      "criteria": "展开态/折叠态 ≤1.2 倍、平板/直板 ≤1.5 倍（不允许超）；一排图标折叠/平板竖 ≤8、平板横 ≤13（推荐）（TH-36/TH-44）",
+      "thresholdIds": [
+        "TH-36",
+        "TH-44"
+      ],
+      "devices": "折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.2.2.1.2",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "图标",
+        "文字",
+        "大小",
+        "倍率",
+        "大屏",
+        "展开"
+      ]
+    },
+    {
+      "id": "UX-04-16",
+      "category": "布局合理美观",
+      "item": "弹出框大小适中",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "展开态弹窗高度 ≤折叠态 1.2 倍（TH-43），平板上弹出框高度为直板机的1~1.2倍，最大不超过当前应用窗口尺寸",
+      "thresholdIds": [
+        "TH-43"
+      ],
+      "devices": "折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.2.2.1.3、ref:harmony-popup-ux.md",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "弹出框",
+        "弹窗",
+        "大小",
+        "高度",
+        "适中"
+      ]
+    },
+    {
+      "id": "UX-04-17",
+      "category": "布局合理美观",
+      "item": "宫格图片信息量适中",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "单行图片高度 [1/10, 2/5] 屏高；宫格聚合配图 [1/2, 2/3]，图片单行高度适中，不低于屏幕高度的10%，不超过屏幕高度的50%",
+      "thresholdIds": [
+        "TH-40"
+      ],
+      "devices": "折叠屏、平板、2in1",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.2.2.1.4",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "宫格",
+        "图片",
+        "信息量",
+        "单行",
+        "高度"
+      ]
+    },
+    {
+      "id": "UX-04-18",
+      "category": "布局合理美观",
+      "item": "单图信息量适中",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "折叠展开横竖/平板横 ≤1/2 屏高；平板竖 ≤2/5，图片高度不超过屏幕高度的50%",
+      "thresholdIds": [
+        "TH-41"
+      ],
+      "devices": "折叠屏、平板、2in1",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.2.2.1.5",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "图片",
+        "单图",
+        "信息量",
+        "高度",
+        "屏高"
+      ]
+    },
+    {
+      "id": "UX-04-19",
+      "category": "布局合理美观",
+      "item": "上下图文信息量适中",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "图片放大 ≤1.2/1.5 倍；首页入口型 ≤1/3、信息流 ≤2/5、详情页 ≤3/5 屏高；信息流图左对齐/阅读图居中（TH-42）",
+      "thresholdIds": [
+        "TH-42"
+      ],
+      "devices": "折叠屏、平板、2in1",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.2.2.1.6",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "图文",
+        "上下",
+        "图片",
+        "信息量",
+        "高度"
+      ]
+    },
+    {
+      "id": "UX-04-20",
+      "category": "布局合理美观",
+      "item": "图片不变形（Banner）",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "objectFit ≠ Fill（属性层）+ 几何 fixture 宽高比偏差 ≤0.08（像素层双保险）；Banner 高度 sm/md ≤30% 屏高、lg/xl ≤40%（TH-35/TH-37/TH-111）",
+      "thresholdIds": [
+        "TH-35",
+        "TH-37",
+        "TH-111"
+      ],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.1.1.2.1、bench:CaseAdaptiveImageStretchBanner",
+      "benchEvidence": "CaseAdaptiveImageStretchBanner",
+      "docxStandardId": "—",
+      "keywords": [
+        "图片",
+        "变形",
+        "Banner",
+        "objectFit",
+        "宽高比",
+        "不变形"
+      ]
+    },
+    {
+      "id": "UX-05-01",
+      "category": "沉浸与文本",
+      "item": "滑动沉浸",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "浏览型场景（新闻/小说阅读）上下滑动或点击可隐藏顶部/底部标题栏导航栏（滑动注入后 toolbar bounds 消失或移出屏）",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "docx:2.2.7.1、docx:一多UX标准.docx",
+      "benchEvidence": "—",
+      "docxStandardId": "2.2.7.1",
+      "keywords": [
+        "沉浸",
+        "滑动",
+        "隐藏",
+        "标题栏",
+        "导航栏",
+        "浏览"
+      ]
+    },
+    {
+      "id": "UX-05-02",
+      "category": "沉浸与文本",
+      "item": "短视频沉浸",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "短视频页面上下无边距缩进（内容 bounds 顶=0 底=屏高）、左右边距缩进适中（左右边距 ≤8vp）",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "docx:2.2.7.2、docx:一多UX标准.docx",
+      "benchEvidence": "—",
+      "docxStandardId": "2.2.7.2",
+      "keywords": [
+        "短视频",
+        "沉浸",
+        "边距",
+        "缩进"
+      ]
+    },
+    {
+      "id": "UX-05-03",
+      "category": "沉浸与文本",
+      "item": "单行文本字数",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "宽屏单行文本字数：双折叠展开/三折叠双屏/平板竖 ≤40 字；三折叠三屏横/平板横 ≤52 字（TH-116）",
+      "thresholdIds": [
+        "TH-116"
+      ],
+      "devices": "折叠屏、平板、2in1",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "7.2.2.1.7  docx:3.2.1.7、docx:一多UX标准.docx",
+      "benchEvidence": "—",
+      "docxStandardId": "3.2.1.7",
+      "keywords": [
+        "单行",
+        "文本",
+        "字数",
+        "宽屏"
+      ]
+    },
+    {
+      "id": "UX-05-04",
+      "category": "沉浸与文本",
+      "item": "留白率",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "页面/控件内留白比例 ≤70%（截图非背景色像素占比 ≥30%，像素采样）（TH-117）",
+      "thresholdIds": [
+        "TH-117"
+      ],
+      "devices": "折叠屏、平板、2in1",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "7.1.1.2.5，docx:3.2.1.9、docx:一多UX标准.docx",
+      "benchEvidence": "—",
+      "docxStandardId": "3.2.1.9",
+      "keywords": [
+        "留白",
+        "空白",
+        "未全屏",
+        "留白率",
+        "占比"
+      ]
+    },
+    {
+      "id": "UX-05-06",
+      "category": "沉浸与文本",
+      "item": "弹框跟随触发元素",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "上下文触发的弹出框位置跟随触发元素（触发控件中心与弹窗中心距离 ≤ 弹窗短边；带键盘或无上下文关联的弹窗豁免）",
+      "thresholdIds": [],
+      "devices": "折叠屏、平板、2in1",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "7.2.3.1.3  docx:3.3.1.3、docx:一多UX标准.docx",
+      "benchEvidence": "—",
+      "docxStandardId": "3.3.1.3",
+      "keywords": [
+        "弹框",
+        "弹出",
+        "跟随",
+        "触发",
+        "位置"
+      ]
+    },
+    {
+      "id": "UX-06-01",
+      "category": "响应式布局",
+      "item": "栅格列数断点切换",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "sm 4 / md 8 / lg 12 列（GridRow 默认；工程自定义 breakpoints 时按声明值）（TH-03）",
+      "thresholdIds": [
+        "TH-03"
+      ],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "ref:multi-device-guide.md",
+      "benchEvidence": "CaseWeather",
+      "docxStandardId": "—",
+      "keywords": [
+        "栅格",
+        "列数",
+        "GridRow",
+        "columns",
+        "断点",
+        "切换"
+      ]
+    },
+    {
+      "id": "UX-06-02",
+      "category": "响应式布局",
+      "item": "Margin/Gutter 断点策略",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "通用型 sm 16/8、md 24/12、lg 32/16；宽松型 gutter sm16/lg20（TH-04/TH-05）",
+      "thresholdIds": [
+        "TH-04",
+        "TH-05"
+      ],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "ref:ux-design-spec.md",
+      "benchEvidence": "CaseResponsiveRepeatGridLayout",
+      "docxStandardId": "—",
+      "keywords": [
+        "Margin",
+        "Gutter",
+        "断点",
+        "间距",
+        "栅格参数"
+      ]
+    },
+    {
+      "id": "UX-06-03",
+      "category": "响应式布局",
+      "item": "大屏缩进与最大宽",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "lg+ 内容占 8 列 offset 2 居中；栅格最大使用宽度 2220vp（TH-06）",
+      "thresholdIds": [
+        "TH-06"
+      ],
+      "devices": "平板、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "ref:ux-design-spec.md、ref:multi-device-guide.md",
+      "benchEvidence": "CaseResponsiveIndentationLayout",
+      "docxStandardId": "—",
+      "keywords": [
+        "缩进",
+        "居中",
+        "限宽",
+        "offset",
+        "span",
+        "大屏",
+        "最大宽",
+        "2220"
+      ]
+    },
+    {
+      "id": "UX-06-04",
+      "category": "响应式布局",
+      "item": "重复布局列数",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "Grid/List/WaterFlow 按断点切换列数（如 2/3/5）；item 尺寸与间距符合断点策略精确值（Math.round 后 assertEqual）",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseResponsiveRepeatGridLayout、ref:ux-design-spec.md",
+      "benchEvidence": "CaseResponsiveRepeatGridLayout、CaseResponsiveRepeatListLayout、CaseResponsiveRepeatWaterFlowLayout",
+      "docxStandardId": "—",
+      "keywords": [
+        "重复",
+        "列数",
+        "lanes",
+        "WaterFlow",
+        "Grid",
+        "List",
+        "断点",
+        "切换"
+      ]
+    },
+    {
+      "id": "UX-06-05",
+      "category": "响应式布局",
+      "item": "分栏布局（Split）",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "≥600vp 切 Split：navBar 宽占比 (0.4,0.6) 且 <0.7×容器宽（排除 Stack 全宽）；sm 保持单栏（TH-50/TH-55）",
+      "thresholdIds": [
+        "TH-50",
+        "TH-55"
+      ],
+      "devices": "折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "ref:harmony-navigation-ux.md、bench:CaseResponsiveSplitViewLayout",
+      "benchEvidence": "CaseResponsiveSplitViewLayout",
+      "docxStandardId": "—",
+      "keywords": [
+        "分栏",
+        "Split",
+        "Navigation",
+        "navBar",
+        "双栏",
+        "单栏"
+      ]
+    },
+    {
+      "id": "UX-06-06",
+      "category": "响应式布局",
+      "item": "断点临界无闪烁",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "600/840/1440vp 及 h/w 0.8/1.2 边界往复切换，布局稳定采样连续 3 帧一致（TH-07）",
+      "thresholdIds": [
+        "TH-07"
+      ],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "ref:detection-prompts.md#responsive-layout",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "断点",
+        "临界",
+        "闪烁",
+        "切换",
+        "稳定",
+        "600",
+        "840",
+        "1440"
+      ]
+    },
+    {
+      "id": "UX-06-07",
+      "category": "响应式布局",
+      "item": "宽屏不留白",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "lg 下内容区/Navigation 全宽：占比 ≥0.95 且左右合计留白 ≤5%（不要求精确双缘贴边）",
+      "thresholdIds": [],
+      "devices": "平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseSpaceOnBothSides、bench:CasePageSpaceBothSide",
+      "benchEvidence": "CaseSpaceOnBothSides、CasePageSpaceBothSide",
+      "docxStandardId": "—",
+      "keywords": [
+        "宽屏",
+        "留白",
+        "全宽",
+        "Navigation",
+        "内容区"
+      ]
+    },
+    {
+      "id": "UX-06-08",
+      "category": "响应式布局",
+      "item": "纵向断点适配",
+      "level": "涉及则必须",
+      "plevel": "P3",
+      "criteria": "h/w<0.8 横屏布局 / ≥1.2 竖屏布局切换正确；纵-Medium(0.8-1.2) 重点专测（TH-02）",
+      "thresholdIds": [
+        "TH-02"
+      ],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "ref:breakpoint-mapping.md、bench:CaseVerticalBreakpointsLandscapeAdapter",
+      "benchEvidence": "CaseVerticalBreakpointsLandscapeAdapter、CaseVerticalBreakpointSmallWindow",
+      "docxStandardId": "—",
+      "keywords": [
+        "纵向",
+        "断点",
+        "横竖屏",
+        "h/w",
+        "高宽比"
+      ]
+    },
+    {
+      "id": "UX-06-09",
+      "category": "响应式布局",
+      "item": "挪移布局（垂直↔水平迁移）",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "功能区随断点/宽高比变化从垂直堆叠迁移为水平排列（或反向）：迁移后按行/列方向断言排列关系（同行 top 相等±10vp 且 left 递增；同列 left 相等±10vp 且 top 递增）；官方触发参考：宽高比变化 >200% 触发挪移（TH-09）",
+      "thresholdIds": [
+        "TH-09"
+      ],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "ref:ux-design-spec.md、bench:CaseResponsiveOrientationLayout",
+      "benchEvidence": "CaseResponsiveOrientationLayout",
+      "docxStandardId": "—",
+      "keywords": [
+        "挪移",
+        "迁移",
+        "垂直",
+        "水平",
+        "排列",
+        "方向"
+      ]
+    },
+    {
+      "id": "UX-06-10",
+      "category": "响应式布局",
+      "item": "Swiper 轮播重复布局",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "轮播子项随断点重复增列（如 sm 1 项/页 → md 2 项/页 → lg 3 项/页，按产品声明）：断点守卫后断言同页可见 item 数量与策略值一致，且 item 完整落于 Swiper 容器内（容差 5px）",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "ref:ux-design-spec.md(9 种响应式布局方法：放大 >150% 触发重复)、bench:CaseSwiperRepeatLayout",
+      "benchEvidence": "CaseSwiperRepeatLayout、CaseSwiperVideoPlayer",
+      "docxStandardId": "—",
+      "keywords": [
+        "Swiper",
+        "轮播",
+        "displayCount",
+        "重复",
+        "增列",
+        "断点"
+      ]
+    },
+    {
+      "id": "UX-07-01",
+      "category": "安全区避让",
+      "item": "系统返回",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "一级界面响应系统返回回桌面；除一级页外所有全屏非沉浸式界面提供返回/关闭/取消按钮",
+      "thresholdIds": [],
+      "devices": "手机、平板、2in1、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "xlsx:7.1.1.1.1",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "系统返回",
+        "返回",
+        "回桌面",
+        "关闭",
+        "取消"
+      ]
+    },
+    {
+      "id": "UX-07-04",
+      "category": "安全区避让",
+      "item": "导航模式断点切换",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "<600vp 底部 Tab；600-840 可收起侧栏 0/200vp；≥840 固定侧栏 240vp（>1200 加分组 280vp）；侧边导航固定显示要求窗口 ≥840vp（TH-50）",
+      "thresholdIds": [
+        "TH-50"
+      ],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "7.2.2.2.2 ref:harmony-navigation-ux.md",
+      "benchEvidence": "CaseNewsCover、CaseNavigationSettings",
+      "docxStandardId": "—",
+      "keywords": [
+        "导航",
+        "Tab",
+        "底部",
+        "侧边",
+        "断点",
+        "切换",
+        "导航模式"
+      ]
+    },
+    {
+      "id": "UX-07-05",
+      "category": "安全区避让",
+      "item": "底部 Tab 规格",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "高 56vp、图标 24×24vp、文字 10fp、2-5 个、最小宽 64vp、指示器 20×4vp 圆角（平板指示器 16×4）（TH-51/TH-56）",
+      "thresholdIds": [
+        "TH-51",
+        "TH-56"
+      ],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "ref:harmony-navigation-ux.md、ref:tablet-landscape-portrait.md",
+      "benchEvidence": "CaseWeather",
+      "docxStandardId": "—",
+      "keywords": [
+        "底部",
+        "Tab",
+        "规格",
+        "高度",
+        "图标",
+        "文字",
+        "页签"
+      ]
+    },
+    {
+      "id": "UX-07-06",
+      "category": "安全区避让",
+      "item": "侧边栏规格",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "可收起 0/200vp、固定 240vp、扩展 280vp；导航项高 40/选中 48vp、图标 20/24vp、分组标题 12fp 高 32vp（TH-53）",
+      "thresholdIds": [
+        "TH-53"
+      ],
+      "devices": "折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "ref:harmony-navigation-ux.md",
+      "benchEvidence": "CaseNavigationSettings",
+      "docxStandardId": "—",
+      "keywords": [
+        "侧边栏",
+        "规格",
+        "宽度",
+        "收起",
+        "固定",
+        "扩展"
+      ]
+    },
+    {
+      "id": "UX-07-07",
+      "category": "安全区避让",
+      "item": "Master-Detail 比例",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "Master 20-30% : Detail 70-80%（2:8/3:7/4:6）；平板横屏固定侧栏 240vp、顶部栏 48vp（TH-55）",
+      "thresholdIds": [
+        "TH-55"
+      ],
+      "devices": "平板、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "ref:tablet-landscape-portrait.md",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "Master",
+        "Detail",
+        "比例",
+        "主从",
+        "分栏"
+      ]
+    },
+    {
+      "id": "UX-07-08",
+      "category": "安全区避让",
+      "item": "Tab 排列方向断点迁移",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "小屏底部水平（top 相等±10 且 left 递增）；大屏侧边垂直（left 相等±10 且 top 递增）",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseNewsCover、bench:CaseWeather",
+      "benchEvidence": "CaseNewsCover、CaseWeather",
+      "docxStandardId": "—",
+      "keywords": [
+        "Tab",
+        "排列",
+        "方向",
+        "底部",
+        "侧边",
+        "迁移"
+      ]
+    },
+    {
+      "id": "UX-07-09",
+      "category": "安全区避让",
+      "item": "底部导航条适配",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "底部固定控件/键盘/悬浮按钮向上抬高避让（28vp）；滚动内容可显示于导航条下方且滚到底可用；弹窗/半模态避让导航条；沉浸场景导航条可自动隐藏且上滑恢复；导航条背景色与 App 底部融合",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.1.2.1.1、ref:multi-device-guide.md",
+      "benchEvidence": "CaseImmersiveNavBar",
+      "docxStandardId": "—",
+      "keywords": [
+        "底部",
+        "导航条",
+        "避让",
+        "抬高",
+        "28vp",
+        "键盘",
+        "悬浮"
+      ]
+    },
+    {
+      "id": "UX-07-10",
+      "category": "安全区避让",
+      "item": "状态栏适配",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "沉浸一体化背景（状态栏背景色与相邻内容一致）；状态栏文字与背景对比度 >3:1；避免左右半区对比差异过大",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.1.2.6.1",
+      "benchEvidence": "CaseImmersiveStatusBar",
+      "docxStandardId": "—",
+      "keywords": [
+        "状态栏",
+        "适配",
+        "背景",
+        "对比度",
+        "沉浸"
+      ]
+    },
+    {
+      "id": "UX-07-12",
+      "category": "安全区避让",
+      "item": "键盘易操作",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "拉起键盘后输入框可见不被遮挡，距键盘/屏底 ≥8vp（TH-90）",
+      "thresholdIds": [
+        "TH-90"
+      ],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "7.2.3.1.2  ref:multi-device-guide.md、bench:CaseWindowKeyboard",
+      "benchEvidence": "CaseWindowKeyboard",
+      "docxStandardId": "—",
+      "keywords": [
+        "键盘",
+        "输入框",
+        "遮挡",
+        "可见",
+        "8vp"
+      ]
+    },
+    {
+      "id": "UX-08-01",
+      "category": "多设备窗口",
+      "item": "折叠开合后安全区刷新",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "折叠开合切换后 avoidArea 重新获取生效，内容无遮挡",
+      "thresholdIds": [],
+      "devices": "折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "7.3.1.1.1 ref:multi-device-guide.md",
+      "benchEvidence": "CaseFoldHalfScreenBlank",
+      "docxStandardId": "—",
+      "keywords": [
+        "折叠",
+        "开合",
+        "安全区",
+        "刷新",
+        "避让"
+      ]
+    },
+    {
+      "id": "UX-08-02",
+      "category": "多设备窗口",
+      "item": "多窗适配",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "适配竖向悬浮窗/左右分屏/上下分屏且可完成全流程交互（弹窗可关闭/内容不过大）；视频游戏类适配横向悬浮窗；平板支持窗口大小变化",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板、2in1",
+      "appType": "应用、元服务",
+      "automation": "自动(待验收)",
+      "source": "xlsx:7.2.1.2.1",
+      "benchEvidence": "CaseWindowModeSplit、CaseWindowModeFloating",
+      "docxStandardId": "—",
+      "keywords": [
+        "分屏",
+        "多窗",
+        "悬浮窗",
+        "窗口",
+        "适配"
+      ]
+    },
+    {
+      "id": "UX-08-03",
+      "category": "多设备窗口",
+      "item": "分屏图标隐藏",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "分屏后 displayPriority 图标双态择一：隐藏（findComponent null）或完整可见且宽高比偏差 <5%",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseWindowModeSplit",
+      "benchEvidence": "CaseWindowModeSplit",
+      "docxStandardId": "—",
+      "keywords": [
+        "分屏",
+        "图标",
+        "隐藏",
+        "displayPriority"
+      ]
+    },
+    {
+      "id": "UX-08-04",
+      "category": "多设备窗口",
+      "item": "分屏视频宽高比保持",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "分屏前后 XComponent 宽高比相对偏差 <10%",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseWindowModeSplit",
+      "benchEvidence": "CaseWindowModeSplit",
+      "docxStandardId": "—",
+      "keywords": [
+        "分屏",
+        "视频",
+        "宽高比",
+        "XComponent"
+      ]
+    },
+    {
+      "id": "UX-08-05",
+      "category": "多设备窗口",
+      "item": "悬浮窗形态匹配",
+      "level": "推荐",
+      "plevel": "P4",
+      "criteria": "内容宽高比 >1 时悬浮窗宽高比 >1（横窗），<1 时竖窗；WindowMode==FLOATING",
+      "thresholdIds": [],
+      "devices": "手机",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "7.2.3.2.1  bench:CaseWindowModeFloating、ref:parallel-vision-guide.md(TH-87)",
+      "benchEvidence": "CaseWindowModeFloating",
+      "docxStandardId": "—",
+      "keywords": [
+        "悬浮窗",
+        "形态",
+        "横窗",
+        "竖窗",
+        "宽高比"
+      ]
+    },
+    {
+      "id": "UX-08-06",
+      "category": "多设备窗口",
+      "item": "悬浮窗内可用性",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "悬浮窗内核心控件（如搜索栏）完整落于窗口 bounds 内，不与顶部悬浮窗控制区重叠",
+      "thresholdIds": [],
+      "devices": "手机",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseWindowModeFloating",
+      "benchEvidence": "CaseWindowModeFloating",
+      "docxStandardId": "—",
+      "keywords": [
+        "悬浮窗",
+        "可用",
+        "控件",
+        "bounds",
+        "控制区"
+      ]
+    },
+    {
+      "id": "UX-08-07",
+      "category": "多设备窗口",
+      "item": "半模态（Sheet）避让与尺寸",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "半模态高度档位：Peek 30-40% 屏高 / Expanded 80-90% 屏高（TH-63）；Sheet 内容不与状态栏/导航条重叠；Sheet 内底部操作按钮完整可见（内容底边 ≤ 按钮顶边，不被键盘/导航条遮挡）",
+      "thresholdIds": [
+        "TH-63"
+      ],
+      "devices": "手机、折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "ref:harmony-popup-ux.md、bench:CaseWindowAndDirectionNormalSheet、bench:CaseWindowAndDirectionVideoBindSheet",
+      "benchEvidence": "CaseWindowAndDirectionNormalSheet、CaseWindowAndDirectionVideoBindSheet",
+      "docxStandardId": "—",
+      "keywords": [
+        "半模态",
+        "Sheet",
+        "高度",
+        "档位",
+        "Peek",
+        "Expanded"
+      ]
+    },
+    {
+      "id": "UX-09-01",
+      "category": "折叠开合",
+      "item": "横竖屏适配",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "支持横竖屏切换，切换前后显示正常内容完整控件一致且响应正常；屏幕比例接近 1:1 的设备横竖屏布局基本一致",
+      "thresholdIds": [],
+      "devices": "折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.2.1.1.1",
+      "benchEvidence": "CaseWindowAndDirectionLandscapePortraitSwitch",
+      "docxStandardId": "—",
+      "keywords": [
+        "横竖屏",
+        "旋转",
+        "切换",
+        "方向",
+        "适配"
+      ]
+    },
+    {
+      "id": "UX-09-02",
+      "category": "折叠开合",
+      "item": "折叠屏各形态显示正常",
+      "level": "必须",
+      "plevel": "P2",
+      "criteria": "折叠/展开/横竖屏切换前后图片视频等元素无错位/截断/变形/模糊",
+      "thresholdIds": [],
+      "devices": "折叠屏、平板",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "xlsx:7.2.2.1.1",
+      "benchEvidence": "CaseFoldHalfScreenBlank、CaseCameraPhotoRotaion",
+      "docxStandardId": "—",
+      "keywords": [
+        "折叠",
+        "展开",
+        "形态",
+        "显示正常",
+        "切换"
+      ]
+    },
+    {
+      "id": "UX-09-03",
+      "category": "折叠开合",
+      "item": "展开态铺满",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "折叠态基线内容宽/屏宽 ≥0.95；展开后同断言保持（不出现半屏空白）（TH-83）",
+      "thresholdIds": [
+        "TH-83"
+      ],
+      "devices": "折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseFoldHalfScreenBlank",
+      "benchEvidence": "CaseFoldHalfScreenBlank",
+      "docxStandardId": "—",
+      "keywords": [
+        "展开",
+        "铺满",
+        "半屏",
+        "空白",
+        "基线"
+      ]
+    },
+    {
+      "id": "UX-09-04",
+      "category": "折叠开合",
+      "item": "三态布局策略",
+      "level": "必须",
+      "plevel": "P1",
+      "criteria": "折叠态单列紧凑+底部 Tab；悬停态上下分区；展开态多列/侧边栏/Master-Detail",
+      "thresholdIds": [],
+      "devices": "折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "ref:foldable-dev-guide.md",
+      "benchEvidence": "CaseHoverFolderStack",
+      "docxStandardId": "—",
+      "keywords": [
+        "折叠",
+        "展开",
+        "悬停",
+        "布局",
+        "策略",
+        "三态"
+      ]
+    },
+    {
+      "id": "UX-09-05",
+      "category": "折叠开合",
+      "item": "悬停态上下分区",
+      "level": "涉及则必须",
+      "plevel": "P2",
+      "criteria": "铰链 30°-150° 判悬停（TH-80）；视频底边距半屏 ≤15% 屏高、视频高与半屏差 ≤15% 屏高、视频中心 ≤40% 屏高、控制区中心 >50% 屏高（TH-82）",
+      "thresholdIds": [
+        "TH-80",
+        "TH-82"
+      ],
+      "devices": "折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "7.3.1.2.1 ref:foldable-dev-guide.md、bench:CaseHoverFolderStack",
+      "benchEvidence": "CaseHoverFolderStack、CaseHoverCustomFolderStack",
+      "docxStandardId": "—",
+      "keywords": [
+        "悬停",
+        "铰链",
+        "30度",
+        "150度",
+        "分区"
+      ]
+    },
+    {
+      "id": "UX-09-06",
+      "category": "折叠开合",
+      "item": "悬停态折痕避让（几何）",
+      "level": "涉及则必须",
+      "plevel": "P1",
+      "criteria": "上屏组件 bottom ≤ 折痕 top+4vp；下屏组件 top ≥ 折痕 bottom−4vp；控制区与折痕矩形不相交（TH-81）",
+      "thresholdIds": [
+        "TH-81"
+      ],
+      "devices": "折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "7.3.1.2.2 bench:CaseCameraFoldStack、ref:ux-design-spec.md(4.1.4)",
+      "benchEvidence": "CaseCameraFoldStack",
+      "docxStandardId": "—",
+      "keywords": [
+        "悬停",
+        "折痕",
+        "避让",
+        "几何",
+        "上屏",
+        "下屏"
+      ]
+    },
+    {
+      "id": "UX-09-07",
+      "category": "折叠开合",
+      "item": "折痕区控件避让",
+      "level": "涉及则必须",
+      "plevel": "P1",
+      "criteria": "上半屏避让 16vp(3mm)、下半屏 40vp(7mm)；折痕区无交互控件（TH-81）",
+      "thresholdIds": [
+        "TH-81"
+      ],
+      "devices": "折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "ref:detection-prompts.md#crease-avoidance",
+      "benchEvidence": "CaseCameraFoldStack",
+      "docxStandardId": "—",
+      "keywords": [
+        "折痕",
+        "避让",
+        "16vp",
+        "40vp",
+        "控件",
+        "交互"
+      ]
+    },
+    {
+      "id": "UX-09-08",
+      "category": "折叠开合",
+      "item": "悬停重复约束",
+      "level": "涉及则必须",
+      "plevel": "P3",
+      "criteria": "悬停→展开→再悬停（不经折叠态），两次均满足分区约束",
+      "thresholdIds": [],
+      "devices": "折叠屏",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "bench:CaseHoverFolderStack",
+      "benchEvidence": "CaseHoverFolderStack",
+      "docxStandardId": "—",
+      "keywords": [
+        "悬停",
+        "展开",
+        "再悬停",
+        "约束",
+        "分区"
+      ]
+    },
+    {
+      "id": "UX-09-09",
+      "category": "阔折叠专项",
+      "item": "阔折叠标题栏适配",
+      "level": "涉及则必须",
+      "plevel": "P2",
+      "criteria": "阔折叠（Pura X 类，h/w 0.8-1.2 纵-Medium）标题栏适当缩小字号减少留白：标题栏高度 ≤72vp 且顶部固定区域 ≤1/4 窗高（TH-114）",
+      "thresholdIds": [
+        "TH-114"
+      ],
+      "devices": "折叠屏(阔折叠)",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "docx:4.2.1、docx:一多UX标准.docx",
+      "benchEvidence": "—",
+      "docxStandardId": "4.2.1",
+      "keywords": [
+        "阔折叠",
+        "标题栏",
+        "缩小",
+        "留白",
+        "Pura X"
+      ]
+    },
+    {
+      "id": "UX-09-10",
+      "category": "阔折叠专项",
+      "item": "阔折叠搜索框适配",
+      "level": "涉及则必须",
+      "plevel": "P2",
+      "criteria": "阔折叠场景搜索框切换为搜索图标并与标题栏同行显示：搜索图标 bounds 与标题栏垂直中心偏差 ≤10vp、同一行（top 差 ≤10vp）（TH-115）",
+      "thresholdIds": [
+        "TH-115"
+      ],
+      "devices": "折叠屏(阔折叠)",
+      "appType": "应用、元服务",
+      "automation": "自动(高置信)",
+      "source": "docx:4.2.2、docx:一多UX标准.docx",
+      "benchEvidence": "—",
+      "docxStandardId": "4.2.2",
+      "keywords": [
+        "阔折叠",
+        "搜索框",
+        "搜索图标",
+        "同行",
+        "Pura X"
+      ]
+    },
+    {
+      "id": "UX-09-11",
+      "category": "阔折叠专项",
+      "item": "阔折叠索引条适配",
+      "level": "涉及则必须",
+      "plevel": "P3",
+      "criteria": "阔折叠场景采用分段式索引条：长按分段可滑动选取字母（长按注入 400-650ms 后索引条可交互）；索引条贴右缘且分段 ≥2",
+      "thresholdIds": [],
+      "devices": "折叠屏(阔折叠)",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "docx:4.2.3、docx:一多UX标准.docx",
+      "benchEvidence": "—",
+      "docxStandardId": "4.2.3",
+      "keywords": [
+        "阔折叠",
+        "索引条",
+        "分段",
+        "字母",
+        "Pura X"
+      ]
+    },
+    {
+      "id": "UX-09-12",
+      "category": "阔折叠专项",
+      "item": "阔折叠底部页签悬浮化",
+      "level": "涉及则必须",
+      "plevel": "P3",
+      "criteria": "阔折叠场景底部页签由上下结构切换为悬浮式页签：页签栏与屏底存在内容透出间隙（页签 bounds.bottom - 屏高绝对值 <0 即悬浮）或页签栏高压缩 ≤56vp",
+      "thresholdIds": [],
+      "devices": "折叠屏(阔折叠)",
+      "appType": "应用、元服务",
+      "automation": "自动(低置信,需人工复核)",
+      "source": "docx:4.2.4、docx:一多UX标准.docx",
+      "benchEvidence": "—",
+      "docxStandardId": "4.2.4",
+      "keywords": [
+        "阔折叠",
+        "底部页签",
+        "悬浮",
+        "Pura X"
+      ]
+    },
+    {
+      "id": "UX-10-01",
+      "category": "元服务专项",
+      "item": "元服务胶囊避让",
+      "level": "必须",
+      "plevel": "P4",
+      "criteria": "静态/第一屏界面胶囊上下无内容遮挡、底部无热区冲突（滑动后不检查）",
+      "thresholdIds": [],
+      "devices": "手机、折叠屏、平板、2in1",
+      "appType": "元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.1.2.7.6",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "元服务",
+        "胶囊",
+        "避让",
+        "遮挡"
+      ]
+    },
+    {
+      "id": "UX-10-02",
+      "category": "元服务专项",
+      "item": "元服务头部导航栏",
+      "level": "必须",
+      "plevel": "P4",
+      "criteria": "一级标题栏 ≤2 元素/非一级 ≤3（点击热区最多 2）；高度 ≥44vp；单一元素左对齐且与胶囊中心水平对齐；左距手机 ≤16/折叠 ≤24/平板 ≤32vp；一级 ≥20fp、非一级 ≥18fp；非一级必有返回/关闭（TH-57）",
+      "thresholdIds": [
+        "TH-57"
+      ],
+      "devices": "手机、折叠屏、平板、2in1",
+      "appType": "元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.1.2.7.5、ref:atomic-service-ux-guide.md",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "元服务",
+        "标题栏",
+        "导航栏",
+        "头部"
+      ]
+    },
+    {
+      "id": "UX-10-03",
+      "category": "元服务专项",
+      "item": "元服务底部导航栏",
+      "level": "必须",
+      "plevel": "P4",
+      "criteria": "页签 2≤X≤5；栏高 40-70vp（±5vp，不含导航条）；平板/2in1 变侧边导航时仅查页签数量（TH-58）",
+      "thresholdIds": [
+        "TH-58"
+      ],
+      "devices": "手机、折叠屏、平板、2in1",
+      "appType": "元服务",
+      "automation": "自动(高置信)",
+      "source": "xlsx:7.1.2.7.7",
+      "benchEvidence": "—",
+      "docxStandardId": "—",
+      "keywords": [
+        "元服务",
+        "底部",
+        "导航",
+        "页签"
+      ]
+    }
+  ],
+  "domainToCategories": {
+    "size-layout": [
+      "基础体验",
+      "自适应布局",
+      "响应式布局"
+    ],
+    "global-adaptation": [
+      "基础体验",
+      "交互易用",
+      "布局合理美观",
+      "元服务专项"
+    ],
+    "avoid-area": [
+      "安全区避让"
+    ],
+    "window-form": [
+      "多设备窗口"
+    ],
+    "fold-form": [
+      "折叠开合",
+      "阔折叠专项"
+    ],
+    "orientation": [
+      "折叠开合",
+      "响应式布局"
+    ],
+    "immersive-text": [
+      "沉浸与文本"
+    ]
+  }
+}

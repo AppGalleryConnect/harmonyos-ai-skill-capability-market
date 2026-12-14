@@ -184,13 +184,13 @@ def load_route_map(
 
 
 def validate_verification_routes(data: dict[str, Any], ledger: dict[str, Any]) -> None:
-    """校验 verificationPlan.routeId 存在并真正到达问题影响页面。"""
+    """校验 verification.routeId 存在并真正到达问题影响页面。"""
     routes = {item["routeId"]: item for item in data["routes"]}
     invalid: list[str] = []
     for issue in ledger.get("issues", []):
         if not isinstance(issue, dict):
             continue
-        for plan in issue.get("verificationPlan", []):
+        for plan in issue.get("verification", []):
             if not isinstance(plan, dict):
                 continue
             route_id = plan.get("routeId")
@@ -208,15 +208,10 @@ def validate_verification_routes(data: dict[str, Any], ledger: dict[str, Any]) -
                     f"{issue.get('issueId', 'unknown')}/{plan.get('form')}/"
                     f"{plan.get('checkId')}->{route_id}"
                 )
-            elif not route["steps"] and any(
-                result.get("form") == plan.get("form")
-                and result.get("checkId") == plan.get("checkId")
-                and result.get("status") == "passed"
-                for result in issue.get("verificationResults", [])
-            ):
+            elif not route["steps"] and plan.get("status") == "passed":
                 invalid.append(f"{issue.get('issueId')}/{route_id}: 不可执行路径不得标记 passed")
     if invalid:
         raise RouteMapError(
-            "verificationPlan 存在缺失、跨批次或未到达问题影响页面的 routeId: "
+            "verification 存在缺失、跨批次或未到达问题影响页面的 routeId: "
             f"{invalid}"
         )

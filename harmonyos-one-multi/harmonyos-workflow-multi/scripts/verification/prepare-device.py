@@ -18,6 +18,9 @@ from typing import Any
 SCRIPT_DIR = Path(__file__).resolve().parent
 PREFLIGHT = SCRIPT_DIR / "preflight.py"
 
+sys.path.insert(0, str(SCRIPT_DIR.parent))
+from onemulti.proc import child_env, strip_ansi  # noqa: E402
+
 
 class PrepareError(ValueError):
     def __init__(self, message: str, *, command: list[str] | None = None,
@@ -29,14 +32,17 @@ class PrepareError(ValueError):
 
 def run(command: list[str], *, timeout: float) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(
+        result = subprocess.run(
             command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, timeout=timeout, check=False,
+            text=True, timeout=timeout, check=False, env=child_env(),
         )
     except subprocess.TimeoutExpired as error:
         raise PrepareError(f"命令超时: {' '.join(command)}", command=command) from error
     except OSError as error:
         raise PrepareError(f"命令无法执行: {' '.join(command)}: {error}", command=command) from error
+    result.stdout = strip_ansi(result.stdout)
+    result.stderr = strip_ansi(result.stderr)
+    return result
 
 
 def require_success(result: subprocess.CompletedProcess[str], action: str) -> str:
@@ -64,7 +70,7 @@ def current_plans(root: Path, batch_id: str) -> list[dict[str, str]]:
         {"issueId": issue["issueId"], "form": plan["form"], "checkId": plan["checkId"]}
         for issue in ledger.get("issues", []) if issue.get("batchId") == batch_id
         and issue.get("changeStatus") == "modified"
-        for plan in issue.get("verificationPlan", [])
+        for plan in issue.get("verification", [])
     ]
 
 
@@ -107,7 +113,7 @@ def target_types(plans: list[dict[str, str]]) -> list[str]:
         return ["tablet"]
     if phone:
         return ["phone"]
-    raise PrepareError("无法从冻结 verificationPlan 推导代表设备类型")
+    raise PrepareError("无法从冻结 verification 推导代表设备类型")
 
 
 def matching(row: dict[str, str], candidates: list[str]) -> bool:

@@ -140,18 +140,22 @@ python3 $OM/scripts/project-scan.py . --json
 
 ## 与验证计划关联
 
-路由表不保存 `checks`。第二步生成 SPEC 时，在每个 `verificationPlan` 项中引用已有 `routeId`：
+路由表不保存 `checks`。第二步生成 SPEC 时，在每个 `verification` 项中引用已有 `routeId`，明确验收目标页的访问路径：
 
 ```json
 {
-  "form": "unfolded",
+  "form": "foldable",
+  "orientation": "portrait",
+  "foldState": "expanded",
   "checkId": "detail-two-column",
   "routeId": "R-B02-NEWS-DETAIL",
-  "check": "展开态新闻详情位于左栏，相关推荐位于右栏，两栏同时可见且无截断"
+  "check": "展开态新闻详情位于左栏，相关推荐位于右栏，两栏同时可见且无截断",
+  "status": "not_verified",
+  "reason": "尚未执行"
 }
 ```
 
-职责固定为：
+`builtin` 职责为：
 
 ```text
 route-map.json：routeId → 如何到达页面
@@ -161,7 +165,9 @@ evidence/index.json：实际步骤、证据和结果
 
 同一路径可被多个验证项复用，但 `routeId` 的 `targetPage` 必须等于该 issue 的 `page`，或属于其
 `affectedPages`；仅处于同一批次不算有效关联。没有页面导航需求的构建或静态检查不写入
-`verificationPlan`，也不虚构 `routeId`。
+`verification`，也不虚构 `routeId`。
+
+`pipeline` 的实际用例也通过 `routeId` 引用已核实路径，不改写路由文件；执行与回写规则集中在第四步的 [验证入口](verification.md)。
 
 ## 未解析项
 
@@ -179,5 +185,5 @@ evidence/index.json：实际步骤、证据和结果
 
 1. `routes` 必须覆盖全部批次；每个 `targetPage`、`batchId` 和步骤都要来自工程事实。缺运行条件用 `unavailableReason` 表达，不要求补齐全工程路由。
 2. 禁止保留 `TODO`、`TBD`、`待规划`或空定位器；无法确认的内容写入 `unresolved`。
-3. 第四步按 `verificationPlan.routeId` 查找路径；不可执行项记为未验证，其余逐步执行。每个带 `expectPage` 的步骤执行后先确认页面；任一步失败即停止该路径，并记录 `routeId + stepId + expected + actual`。
+3. `builtin` 第四步按 `verification.routeId` 查找并逐步执行路径；不可执行项记为未验证，带 `expectPage` 的步骤先确认页面，失败时停止该路径并记录 `routeId + stepId + expected + actual`。`pipeline` 按实际用例的访问步骤执行与记录。
 4. 测试只读取已通过校验且哈希已冻结的 `route-map.json`，不得在第四步重新生成、修改或搜索替代路由文件。

@@ -11,12 +11,13 @@
 | 症状 | 查本文 |
 |---|---|
 | 首页/应用级“跟随系统、受系统开关控制”旋转策略选型 | 见下文「先判断：跟随桌面型需求，还是自定义分叉」 |
+| 强制竖屏、页面退出后方向未恢复、旋转策略失效 | [配置层级与页面交接](#配置层级与页面交接)，详细资料与示例见 [window-rotation-configuration.md](../references/window-rotation-configuration.md) |
 | 旋转后布局没跟着变 | [旋转不等于断点变化](#旋转不等于断点变化) |
 | 旋转后页面重置 | 见 `fold-form.md` 的开合连续性，机制相同 |
 | 横屏后组件没变宽 | 见 `size-layout.md` |
 | 改了显示大小后判断失效 | [遗留 348vp 业务判据与它的坑](#遗留-348vp-业务判据与它的坑) |
 
-根因案例查 `../references/root-causes.md` 的 **RC-orient** 段。
+本域优先沿场景文档核实根因与方案；只有现有场景和分析无法满足用户目标、且用户需要历史根因说明时，才按命中 ID 补充读取 `../references/root-causes.md` 的 **RC-orient** 段。
 
 ---
 
@@ -70,6 +71,10 @@
 `module.json5` 的 `orientation` 与运行时 `setPreferredOrientation()` 使用同一组策略语义。
 首页/入口全局旋转策略配置在 **`entry/src/main/module.json5`** 中。
 
+### 配置层级与页面交接
+
+根据已命中的强制竖屏或旋转失效场景，读取 [三级配置对比与示例](../references/window-rotation-configuration.md#三级配置与方案对比)，核对应用启动基线、运行时窗口状态和页面声明的职责、版本与生效前提。沿用工程已有路由与方向控制入口；页面属性与手动窗口恢复不要叠加。
+
 **`SM` 是窗口断点，不是设备类型或折叠形态。** 把 “SM” 当作设备时，先拆分窗口宽度要求
 与设备形态要求，再依据文档选型，不能只凭断点名称确定旋转枚举。
 
@@ -89,15 +94,7 @@
 ability 节点**（多 product 工程为 `products/<product>/src/main/module.json5`），不要在页面里
 调用 `setPreferredOrientation`：
 
-```json5
-"abilities": [
-  {
-    "orientation": "follow_desktop",
-    "supportWindowMode": ["fullscreen", "splitScreen", "floating"]
-    // ...
-  }
-]
-```
+字段位置和 JSON5 示例统一见 [应用级配置](../references/window-rotation-configuration.md#应用级配置启动方向与统一基线)。
 
 声明式配置启动即生效，`getPreferredOrientation()` 读到的就是 `FOLLOW_DESKTOP`，各形态行为
 由系统分别判定。若再在首页运行时 `setPreferredOrientation(PORTRAIT / AUTO_ROTATION_RESTRICTED)`
@@ -128,7 +125,9 @@ ability 节点**（多 product 工程为 `products/<product>/src/main/module.jso
 
 ### 每页改方向必须还原
 
-页面级方向设置是**窗口级全局副作用**：某页设了横屏，不还原的话后续所有页面都是横屏，
+本节指手动调用窗口 API 的路径。API 19+ 的 Navigation 若满足页面级属性前提，可用 `NavDestination.preferredOrientation` 让系统在路由切换和返回时交接策略，见 [页面级配置](../references/window-rotation-configuration.md#页面级配置navigation-自动交接)，不再叠加本节的手动恢复。
+
+在页面生命周期中手动设置方向是**窗口级全局副作用**：某页设了横屏，不还原的话后续所有页面都是横屏，
 页面跳转也不会自动恢复。
 
 进入临时页面前保存的是 `getPreferredOrientation()` 返回的**策略枚举**，退出时恢复该策略；
@@ -138,6 +137,8 @@ ability 节点**（多 product 工程为 `products/<product>/src/main/module.jso
 
 还原值不能硬编码成 `UNSPECIFIED`：不同工程的全局策略不同。只有进入前策略确实是
 `UNSPECIFIED(0)` 时才恢复 0。这与键盘避让模式的处理方式一致（见 `avoid-area.md`）。
+
+`getPreferredOrientation()` 从 API 12 开始支持；更旧的目标版本由工程方向管理器记录已设置的策略。页面缓存、隐藏不等于销毁，控制权交接应匹配实际路由生命周期，不能只等 `aboutToDisappear`。
 
 ---
 
@@ -189,6 +190,10 @@ win.setPreferredOrientation(
 对照上表看这个判据的取舍：`md` 且非扁（折叠内屏、小平板竖屏）允许转；
 `lg` 且扁（平板横屏）允许转；`sm` 一律不转（直板机与各种外屏）。
 用 `AUTO_ROTATION_RESTRICTED` 而不是 `AUTO_ROTATION`，是为了尊重用户的系统旋转锁开关。
+
+### 方向策略的响应式来源
+
+当问题表现为折叠展开态或平板被误套用手机竖屏策略时，优先检查窗口语义而不是设备类型：使用 `getWindowWidthBreakpoint()` 和 `getWindowHeightBreakpoint()` 组合判断，并在 `windowSizeChange` 后重新消费断点。设备类型只能作为辅助能力信息，不能单独决定方向锁。
 
 ---
 

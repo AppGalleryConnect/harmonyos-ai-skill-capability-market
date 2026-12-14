@@ -15,7 +15,7 @@
 | 官方文档检索 | `devecocli docs search <关键词>` 查候选；`devecocli docs read <documentId>` 读全文 |
 | 截图与设备操作 | `devecocli` 或设备控制工具 |
 
-本 Skill 负责工程扫描、状态账本和全部验证动作，并内置少量确定性的 UI 静态检查。不要重复实现领域 Skill 已提供的根因与修法，也不要重复实现 ArkTS 语法、类型、命名、性能或通用质量检查。
+本 Skill 负责工程扫描、状态账本、基础检查与验证编排；设备测试统一按第四步的 [验证入口](verification.md) 执行。不要重复实现领域 Skill 的根因与修法，也不要重复实现 ArkTS 语法、类型、命名、性能或通用质量检查。
 
 文档检索由当前领域 Skill 判断是否需要，Workflow 只控制调用阶段。搜索摘要不是结论，不能代替工程源码、当前 SDK 编译或设备验证。
 
@@ -56,17 +56,16 @@ H5/RN 风险筛查脚本位于 `scripts/scanners/`，只输出候选风险；不
 
 ## 回归
 
-`evals/` 只存在于 Skill 源目录，不安装到工程，也不是应用适配步骤。日常修改只跑快速检查和受影响模块，不每次全量回归；领域知识 Skill 在各自目录单独回归。
+`evals/` 只保留账本读写和报告渲染两项轻量冒烟，按需手动运行；不安装到工程，也不属于应用适配步骤。普通文档修改、无冲突同步、提交和推送不自动运行验证。
 
 ```bash
 cd <skill源目录>
-python3 evals/run_evals.py                    # 快速检查：结构、链接、安装边界、设备准备
-python3 evals/run_evals.py --only device      # 仅设备准备；多个模块可并列指定
-python3 evals/run_evals.py --only report      # 仅报告
-python3 evals/run_evals.py --full             # 提交或跨模块修改时完整回归
+python3 evals/run_evals.py                    # 两项轻量冒烟
+python3 evals/run_evals.py --only ledger      # 仅账本读写
+python3 evals/run_evals.py --only report      # 仅报告渲染
 ```
 
-模块选项见 `--help`；账本用 `ledger`，框架接入用 `framework`，扫描用 `inventory/rn-scanner`，静态检查用 `ui-static/device-types`。按实际执行范围说明结果，不把快速检查称为全量回归。
+修改运行脚本时仅执行相关冒烟，按实际范围说明结果，不将其称为完整回归。
 
 修改 `scripts/onemulti/` 后，把结果重新安装到目标工程的 `.onemulti/`：
 

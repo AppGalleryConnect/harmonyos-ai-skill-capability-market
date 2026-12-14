@@ -360,6 +360,10 @@ def font_size_lpx(rel: str, text: str) -> list[Issue]:
     suffixes=("module.json5",),
 )
 def module_device_types(rel: str, text: str) -> list[Issue]:
+    # ohosTest 是 hypium 测试包，不参与业务交付装机；其声明问题不阻断
+    # 适配检查，与 check-device-types.py 的 src/main 枚举口径一致。
+    if "ohosTest" in rel.replace("\\", "/").split("/"):
+        return []
     module = module_object(loads_json5(text))
     if module is None:
         return []  # 配置语法错误由 devecocli build 负责

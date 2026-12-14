@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "一多 Case 回归请求",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mode", "sourceRun", "caseIds"],
+  "properties": {
+    "mode": {"const": "regression"},
+    "sourceRun": {"type": "string", "minLength": 1, "description": "当前工程内历史 run 的绝对路径，由脚本校验"},
+    "caseIds": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"},
+      "description": "精确 Case ID，重复 ID 由脚本去重"
+    }
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "version": "2.2.2",
+  "source_of_truth": "assets/agent_ux_health.md + references/UX-base/agent_*.md define the standard; this JSON defines rule configuration and references editable Markdown prompts in prompts/. Synchronize standards and runtime prompts when changing judgment criteria.",
+  "prompt_structure": "v2.0 结构化分节模板：每项 prompt 统一按【目标】【判定标准】【检查步骤/规则】【跳过条件】【输出要求】分节——判定标准数值与 v1.x 完全一致（同源 agent_ux_health.md），仅呈现结构化；【输出要求】节与 prompts/system.md 的 checks 审计链契约对齐（pass 也必须逐意图/逐区域给证据）。",
+  "items": [
+    {
+      "id": "UX-H-01",
+      "name": "页面留白检查",
+      "objective": "页面是否未全屏显示（两侧留白异常）",
+      "uses_layout_tree": true,
+      "evidenceRequirements": [
+        {
+          "role": "page_top",
+          "min": 1,
+          "description": "页面顶部首屏"
+        }
+      ],
+      "prompt_file": "prompts/UX-H-01.md"
+    },
+    {
+      "id": "UX-H-02",
+      "name": "页面上下滑动区域检查",
+      "objective": "上下滑动区域占比是否 ≥ 50%",
+      "uses_layout_tree": true,
+      "evidenceRequirements": [
+        {
+          "role": "before_scroll",
+          "min": 1,
+          "description": "同一区域滑动前"
+        },
+        {
+          "role": "after_scroll",
+          "min": 1,
+          "description": "同一区域滑动后"
+        }
+      ],
+      "prompt_file": "prompts/UX-H-02.md"
+    },
+    {
+      "id": "UX-H-03",
+      "name": "大图大字、页面布局问题",
+      "objective": "字体/图片尺寸是否超标；排版是否异常",
+      "uses_layout_tree": true,
+      "evidenceRequirements": [
+        {
+          "role": "page_views",
+          "min": 1,
+          "description": "页面顶部及逐屏滚动截图，覆盖被测图片和布局"
+        }
+      ],
+      "prompt_file": "prompts/UX-H-03.md"
+    },
+    {
+      "id": "UX-H-04",
+      "name": "键盘遮挡输入框问题",
+      "objective": "键盘是否遮挡输入框本身",
+      "uses_layout_tree": true,
+      "evidenceRequirements": [
+        {
+          "role": "before_keyboard",
+          "min": 1,
+          "description": "键盘弹出前基线"
+        },
+        {
+          "role": "keyboard_shown",
+          "min": 1,
+          "description": "逐个输入框聚焦且键盘弹出后"
+        }
+      ],
+      "prompt_file": "prompts/UX-H-04.md"
+    },
+    {
+      "id": "UX-H-05",
+      "name": "弹出框遮挡问题（弹窗/对话框/菜单/气泡）",
+      "objective": "弹出框是否遮挡状态栏/屏幕边缘/内部控件裁切",
+      "uses_layout_tree": true,
+      "evidenceRequirements": [
+        {
+          "role": "popup_open",
+          "min": 1,
+          "description": "各弹窗打开状态，含必要的弹窗内滚动"
+        }
+      ],
+      "prompt_file": "prompts/UX-H-05.md"
+    },
+    {
+      "id": "UX-H-06",
+      "name": "页面重叠&遮挡问题",
+      "objective": "页面内容是否重叠遮挡/裁切（顶部/页内/边缘/底部）",
+      "uses_layout_tree": true,
+      "evidenceRequirements": [
+        {
+          "role": "page_views",
+          "min": 1,
+          "description": "页面顶部及逐屏滚动截图（至少 1 张，2~4 张常见）"
+        }
+      ],
+      "prompt_file": "prompts/UX-H-06.md"
+    }
+  ],
+  "aggregation": {
+    "case_pass_rule": "全部检测项 verdict ∈ {pass, skip} 则用例通过；任一 fail 则用例不通过",
+    "audit_rule": "llm_judge.py 对 pass/fail 判定做输出合规 lint：checks 审计链缺失或 reason 命中笼统话术黑名单 → judgment 标 audit_warning（不否决，供人工复核定位「pass 不可审计」）；UX-H-03 的背景图豁免证据链缺项或与内容图分类矛盾时标 bg_exempt_ungrounded 并重判一次；UX-H-01 fail 判定的留白声称（>10%）与自引宽体容器 bounds 算出的两侧留白（≤10%）矛盾时标 fabricated-geometry 并重判一次（P1 自老线 v2.2.86 移植）；verdict 为 fail 而 checks 非空且无任何 fail 检查项时标 unsubstantiated-fail 并重判一次（fail 无审计链支撑，终态由复核层处置）；checks 含 fail 而总体声明非 fail 时总体校正为 fail"
+  }
+}

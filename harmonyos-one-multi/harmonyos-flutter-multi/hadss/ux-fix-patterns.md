@@ -6,6 +6,7 @@
 - 悬停的相机、视频、地图控制区用 `FolderStack` 或 `FoldSplitContainer`，并验证折痕区域为空。
 - Sheet、日历、地图卡和设置列表仍需最大高度钳制与内部滚动。
 - Sheet 比例竞态、设计缩放和亚像素溢出在 Widget 层修复，不能用断点切换掩盖。
+- 圆角裁剪同理是 Widget 层缺陷：`decoration.borderRadius` 不裁剪 child，补 `clipBehavior` + padding（`P-CLIP-RRECT`），与断点路线无关。
 
 系统兼容信箱直接转 OHOS 平台专项。
 

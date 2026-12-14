@@ -1,7 +1,7 @@
 # 原生 Flutter 响应式布局
 
 - 重复布局：`GridView`、`SliverGridDelegateWithMaxCrossAxisExtent` 或按断点改变列数。
-- 多卡轮播（重复布局变体）：`PageController(viewportFraction: 1/同屏数)` + `PageView(padEnds: false, itemCount: 卡数)`；吸附页数 = 卡数 − 同屏数 + 1（仅用于指示器圆点与自动播放取模），`viewportFraction` 随断点变化须重建控制器并保留 `initialPage`；默认 `padEnds: true` 或 `itemCount` 误用吸附页数都会导致静置态留白（见工程规范 16）。
+- 多卡轮播（重复布局变体）：`PageController(viewportFraction: 1/同屏数)` + `PageView(padEnds: false, itemCount: 卡数)`；吸附页数 = 卡数 - 同屏数 + 1（仅用于指示器圆点与自动播放取模），`viewportFraction` 随断点变化须重建控制器并保留 `initialPage`；默认 `padEnds: true` 或 `itemCount` 误用吸附页数都会导致静置态留白（见工程规范16）。
 - 挪移布局：`Flex(direction:)` 在 Column/Row 间切换。
 - 导航：md 及更窄保留 `NavigationBar`，达到 lg（≥840）才迁 `NavigationRail` 或自定义侧栏；迁移后默认垂直居中、高度占可用高度 80%、页签均分排列，背景色保持默认（跟随主题，勿随意设色）。
 - 缩进布局：只对阅读/表单正文使用有业务依据的 `maxWidth`，不要限制地图、网格和主容器。

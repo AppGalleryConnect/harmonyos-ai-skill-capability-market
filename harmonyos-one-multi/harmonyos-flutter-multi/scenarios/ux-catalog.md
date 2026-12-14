@@ -29,6 +29,7 @@
 | UX-23 | 弹层字号相对外层过小/过大 | 裸 design vs `.sc` | `P-SCALE-CAP` |
 | UX-24 | 亚像素 OVERFLOW 0.00x | 浮点高度 | `P-EMPTY-SCROLL`（minH-1） |
 | UX-25 | 多卡轮播首图空白占位 | 首部空白占位 + initialPage/控制器未随断点重置 | `P-CAROUSEL-PLACEHOLDER` |
+| UX-26 | 卡片内容溢出圆角外/被圆角曲线切 | `decoration.borderRadius` 不裁剪 child 且无 padding | `P-CLIP-RRECT` |
 
 ## 优先级
 
@@ -54,5 +55,6 @@
 | 地图设置 RIGHT OVERFLOW | UX-17 | 固定宽 `.sc` 并排 Row |
 | 轨迹返回偶现 Sheet 断言 | UX-22 | `DraggableScrollableSheet` ratio 竞态 |
 | 宽断点多卡轮播首图空白 | UX-25 | 轮播 PageView 占位/controller |
+| 功能卡圆角切图标/文字 | UX-26 | Container 圆角无 clip/padding |
 
 验收至少覆盖窄高、窄矮、展开横屏、键盘弹出和动态窗口缩放。设备形态风险表（外屏矮高/内屏横屏/悬停/分屏）见 [../references/pura-x-guide.md](../references/pura-x-guide.md) 第 2 节。

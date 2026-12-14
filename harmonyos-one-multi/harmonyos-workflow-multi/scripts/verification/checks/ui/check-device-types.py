@@ -31,6 +31,10 @@ def inspect(project: Path, target_forms: list[str]) -> dict[str, Any]:
     issues: list[dict[str, Any]] = []
     for raw_path in iter_files(str(project), ("module.json5",)):
         path = Path(raw_path)
+        # ohosTest 是 hypium 测试包，不参与业务交付装机；其 deviceTypes
+        # 缺失不应阻断适配检查，与 module-device-types.md 的 src/main 枚举口径一致。
+        if "ohosTest" in path.parts:
+            continue
         relative = path.relative_to(project).as_posix()
         try:
             data = loads_json5(path.read_text(encoding="utf-8"))

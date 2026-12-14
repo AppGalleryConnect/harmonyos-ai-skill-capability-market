@@ -12,7 +12,8 @@ from pathlib import Path
 import re
 from typing import Any
 
-from .ledger import validate_ledger
+from .ledger import validate_ledger, verification_status
+from .test_backend import report_projection
 
 
 class ReportError(ValueError):
@@ -24,7 +25,7 @@ STATUS_LABELS = {
     "failed": "未通过",
     "incomplete": "验证未完成",
     "not_verified": "未验证",
-    "not_applicable": "不适用",
+    "not_applicable": "跳过",
     "modified": "已修改",
     "not_modified": "未修改",
     "blocked": "阻塞",
@@ -78,7 +79,7 @@ def validate_evidence(index: dict[str, Any], ledger: dict[str, Any], om_root: Pa
     plan_keys = {
         (issue["issueId"], plan["form"], plan["checkId"])
         for issue in ledger["issues"]
-        for plan in issue.get("verificationPlan", [])
+        for plan in issue.get("verification", [])
     }
     evidence_ids: set[str] = set()
     for entry in entries:
@@ -137,6 +138,32 @@ def validate_evidence(index: dict[str, Any], ledger: dict[str, Any], om_root: Pa
             for link in entry["links"]
         ):
             raise ReportError(f"{evidence_id} 截图必须关联 issueId/form/checkId")
+        if entry["type"] == "verification_result":
+            data = entry.get("data")
+            if (
+                round_number is None or not isinstance(data, dict)
+                or not {"status", "reason"} <= set(data)
+                or set(data) - {"status", "reason", "method", "repairSummary"}
+                or len(entry["links"]) != 1
+                or set(entry["links"][0]) != {"issueId", "form", "checkId"}
+            ):
+                raise ReportError(f"{evidence_id} 验证判定必须包含轮次、结果及单个精确计划关联")
+            status = data["status"]
+            if not isinstance(status, str) or status not in {"passed", "failed", "not_verified", "not_applicable"}:
+                raise ReportError(f"{evidence_id} 验证判定 status 无效")
+            reason = data["reason"]
+            if (status == "passed" and reason is not None) or (
+                status != "passed" and (not isinstance(reason, str) or not reason.strip())
+            ):
+                raise ReportError(f"{evidence_id} 验证判定 reason 与 status 不一致")
+            if "method" in data and data["method"] != "multimodal":
+                raise ReportError(f"{evidence_id} 验证判定 method 只接受 multimodal")
+            if "repairSummary" in data and (
+                data.get("method") != "multimodal"
+                or not isinstance(data["repairSummary"], str)
+                or not data["repairSummary"].strip()
+            ):
+                raise ReportError(f"{evidence_id} repairSummary 须为多模态重测前的实际代码修复说明")
 
 
 def esc(value: object) -> str:
@@ -207,32 +234,16 @@ def entries_for(index: dict[str, Any], ledger: dict[str, Any], batch_id: str) ->
 
 
 def plan_rows(issue: dict[str, Any], evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    result_map = {
-        (item["form"], item["checkId"]): item
-        for item in issue.get("verificationResults", [])
-    }
     rows: list[dict[str, Any]] = []
-    for plan in issue.get("verificationPlan", []):
-        key = (plan["form"], plan["checkId"])
-        result = result_map.get(key)
-        if result is None:
-            if issue.get("changeStatus") == "not_modified":
-                result = {
-                    "status": "not_applicable",
-                    "reason": issue.get("notChangedReason") or "未施工",
-                }
-            elif issue.get("changeStatus") == "blocked":
-                result = {
-                    "status": "not_verified",
-                    "reason": issue.get("notChangedReason") or "问题阻塞",
-                }
-            else:
-                raise ReportError(
-                    f"{issue['issueId']}/{plan['form']}/{plan['checkId']} 缺少验证结果"
-                )
+    for plan in issue.get("verification", []):
+        result = plan
+        if issue.get("changeStatus") in {"not_modified", "blocked"}:
+            result = {"status": "not_applicable" if issue["changeStatus"] == "not_modified" else "not_verified",
+                      "reason": issue.get("notChangedReason") or "未施工或问题阻塞"}
         evidence_ids = sorted({
             entry["evidenceId"]
             for entry in evidence
+            if entry.get("type") != "verification_result"
             for link in entry.get("links", [])
             if isinstance(link, dict)
             and link.get("issueId") == issue["issueId"]
@@ -314,16 +325,26 @@ def foundation_state(evidence: list[dict[str, Any]]) -> dict[str, Any]:
 def batch_model(
     ledger: dict[str, Any], index: dict[str, Any], om_root: Path, batch_id: str
 ) -> dict[str, Any]:
+    # Bound external reports are read again here, including missing/changed reports.
+    # Unbound legacy tasks retain their original evidence-based behavior.
+    ledger, index, test_sources = report_projection(om_root, ledger, index)
     batch = batch_for(ledger, batch_id)
     issues = issues_for(ledger, batch_id)
     evidence = entries_for(index, ledger, batch_id)
+    test_source = test_sources.get(batch_id)
+    pipeline = batch.get("testBackend") == "pipeline" or bool(test_source and test_source.get("backend") == "pipeline")
+    if pipeline and not test_source:
+        test_source = {"backend": "pipeline", "runs": []}
+    latest_run = (test_source.get("runs") or [{}])[-1] if pipeline else {}
     stopped = batch.get("status") == "stopped"
     if not issues and not stopped:
         raise ReportError(f"{batch_id} 没有问题清单，不能生成报告")
     if not stopped and any(item.get("changeStatus") == "pending" for item in issues):
         raise ReportError(f"{batch_id} 仍有 pending 问题，不能生成报告")
 
-    all_rows: list[dict[str, Any]] = []
+    # Pipeline cases are the test contract. Issue associations are views only:
+    # a shared page-health case must not be counted once per associated Issue.
+    all_rows: list[dict[str, Any]] = deepcopy(latest_run.get("effectiveResults", latest_run.get("results", []))) if pipeline else []
     issue_models: list[dict[str, Any]] = []
     for issue in issues:
         normalized_issue = issue
@@ -331,28 +352,40 @@ def batch_model(
             normalized_issue = deepcopy(issue)
             normalized_issue["changeStatus"] = "blocked"
             normalized_issue["notChangedReason"] = "批次已停止"
-        if normalized_issue.get("changeStatus") == "modified" and not normalized_issue.get(
-            "verificationPlan"
+        if not pipeline and normalized_issue.get("changeStatus") == "modified" and not normalized_issue.get(
+            "verification"
         ):
-            raise ReportError(f"{issue['issueId']} 已修改但没有 verificationPlan")
-        rows = plan_rows(normalized_issue, evidence)
-        all_rows.extend({"issueId": issue["issueId"], **row} for row in rows)
-        issue_models.append({**deepcopy(normalized_issue), "planRows": rows})
+            raise ReportError(f"{issue['issueId']} 已修改但没有 verification")
+        if pipeline:
+            rows = [row for row in all_rows if issue["issueId"] in row.get("issueIds", [])]
+        else:
+            rows = plan_rows(normalized_issue, evidence)
+            all_rows.extend({"issueId": issue["issueId"], **row} for row in rows)
+        issue_models.append({**deepcopy(normalized_issue), "planRows": rows,
+                             **({"testBackend": "pipeline"} if pipeline else {})})
 
     foundation = foundation_state(evidence)
     statuses = [item["status"] for item in all_rows]
+    only_skipped = pipeline and bool(statuses) and all(status == "not_applicable" for status in statuses)
     failed = statuses.count("failed")
     not_verified = statuses.count("not_verified")
     blocked = sum(item.get("changeStatus") == "blocked" for item in issue_models)
+    sync_gap = pipeline and any(
+        not latest_run.get("finished") or latest_run.get("interrupted")
+        or verification_status(issue, "pipeline") not in {"passed", "not_applicable"}
+        or not any(issue["issueId"] in r.get("issueIds", []) and r.get("category") == "adaptTestCases"
+                   for r in all_rows)
+        for issue in issues if issue.get("changeStatus") == "modified"
+    )
     conclusion = "failed" if (
         stopped
         or
         foundation["status"] != "passed" or failed or not_verified or blocked
+        or (pipeline and not all_rows) or only_skipped or sync_gap
     ) else "passed"
     changed_files = sorted({
         path for issue in issue_models for path in issue.get("changedFiles", [])
     })
-    baseline = [item for item in issue_models if item.get("source") == "baseline"]
     counts = {
         "issues": len(issue_models),
         "modified": sum(item.get("changeStatus") == "modified" for item in issue_models),
@@ -369,7 +402,7 @@ def batch_model(
         verification_state = "blocked"
     elif foundation["status"] == "failed" or failed:
         verification_state = "failed"
-    elif foundation["status"] != "passed" or not_verified:
+    elif foundation["status"] != "passed" or not_verified or (pipeline and not all_rows) or only_skipped or sync_gap:
         verification_state = "incomplete"
     else:
         verification_state = "passed"
@@ -386,7 +419,9 @@ def batch_model(
     compact = (
         total_batches == 1
         and len(batch.get("pages", [])) <= 3
-        and not failed and not not_verified and not blocked and not baseline
+        and not failed and not not_verified and not blocked
+        and not sync_gap
+        and (not pipeline or bool(all_rows))
     )
     tier = "compact" if compact else "standard"
     return {
@@ -398,17 +433,218 @@ def batch_model(
         "issues": issue_models,
         "rows": all_rows,
         "evidence": evidence,
-        "runtimeGroups": runtime_groups(all_rows, evidence),
+        "runtimeGroups": ({"设备验证": {
+            status: statuses.count(status)
+            for status in ("passed", "failed", "not_verified", "not_applicable")
+        }} if pipeline and all_rows else {} if pipeline else runtime_groups(all_rows, evidence)),
         "foundation": foundation,
         "conclusion": conclusion,
         "flowStatus": "stopped" if stopped else "completed",
         "verificationState": verification_state,
         "onlyMultimodalSkipped": only_multimodal_skipped_state,
         "counts": counts,
+        "multimodal": pipeline_multimodal_state(issue_models, test_source) if pipeline
+                      else multimodal_state(issue_models, evidence, om_root),
         "changedFiles": changed_files,
-        "baselineIssues": baseline,
-        "screenshots": screenshots(evidence, om_root),
-        "artifacts": artifact_paths(ledger, om_root, batch_id),
+        "screenshots": pipeline_screenshots(latest_run, om_root) if pipeline else screenshots(evidence, om_root),
+        "artifacts": artifact_paths(ledger, om_root, batch_id) + test_artifacts(test_sources, batch_id),
+        "testSource": test_source,
+        "testBackend": "pipeline" if pipeline else "builtin",
+    }
+
+
+def pipeline_screenshots(run: dict[str, Any], om_root: Path) -> list[dict[str, Any]]:
+    """Embed the testing Skill's captures as an in-memory view, not legacy evidence."""
+    result = []
+    root = om_root.resolve()
+    for row in run.get("effectiveResults", run.get("results", [])):
+        for number, relative in enumerate(row.get("screenshots", [])):
+            target = (root / relative).resolve()
+            if not target.is_relative_to(root) or not target.is_file():
+                continue
+            mime = mimetypes.guess_type(target.name)[0]
+            if mime not in IMAGE_MIMES:
+                continue
+            result.append({
+                "evidenceId": f"TEST-{row.get('sourceRound', run.get('round', 1))}-{row['caseId']}-{number}",
+                "fileKey": str(target), "round": row.get("sourceRound", run.get("round")),
+                "links": [{"issueId": iid, "form": row.get("form", ""),
+                           "checkId": row["caseId"]} for iid in row.get("issueIds", [])],
+                "src": f"data:{mime};base64,{base64.b64encode(target.read_bytes()).decode('ascii')}",
+                "reportHref": row.get("sourceReportHref", run.get("reportHref")),
+            })
+    return result
+
+
+def pipeline_multimodal_state(issues: list[dict[str, Any]], source: dict[str, Any]) -> dict[str, Any]:
+    """Track original Issue repairs from actual ADAPT items, never page-health failures."""
+    histories: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    issue_map = {issue["issueId"]: issue for issue in issues}
+    allowed = set(issue_map)
+    runs = source.get("runs", [])
+    current: dict[str, dict[tuple[str, str], str]] = defaultdict(dict)
+    current_cases: dict[str, list[str]] = defaultdict(list)
+    latest = runs[-1] if runs else {}
+    for row in latest.get("effectiveResults", latest.get("results", [])):
+        if row.get("category") not in {"ux-adapt", "adaptTestCases"}:
+            continue
+        for iid in allowed.intersection(row.get("issueIds", [])):
+            current_cases[iid].append(row["status"])
+            for item in row.get("items", []):
+                current[iid][(row["caseId"], item["itemId"])] = item.get("status", "not_verified")
+    recorded = False
+    for run in runs:
+        repair = run.get("repairSummary")
+        repair = repair.strip() if isinstance(repair, str) else ""
+        for row in run.get("results", []):
+            if row.get("category") not in {"ux-adapt", "adaptTestCases"}:
+                continue
+            for iid in allowed.intersection(row.get("issueIds", [])):
+                for item in row.get("items", []):
+                    key = (row["caseId"], item["itemId"])
+                    visual = (item.get("method") == "multimodal" or row.get("method") == "multimodal") \
+                        and bool(row.get("screenshots"))
+                    recorded = recorded or visual
+                    status = item.get("status", "not_verified")
+                    histories[iid].append({
+                        "round": run.get("round"), "form": row.get("form", ""),
+                        "checkId": f"{row['caseId']} / {item['itemId']}", "key": key,
+                        "status": status, "reason": item.get("reason"),
+                        "repairSummary": repair, "multimodal": visual,
+                    })
+    items = []
+    for iid, history in sorted(histories.items()):
+        failures = [entry for entry in history if entry["multimodal"] and entry["status"] == "failed"]
+        if not failures:
+            continue
+        repaired: dict[tuple[str, str], bool] = {}
+        failure_rounds: dict[tuple[str, str], int] = {}
+        summaries = []
+        for entry in history:
+            key = entry["key"]
+            if key in repaired and entry["status"] != "passed":
+                repaired[key] = False
+            if not entry["multimodal"]:
+                continue
+            if entry["status"] == "failed":
+                repaired[key] = False
+                failure_rounds[key] = entry["round"]
+            if key in repaired and entry["repairSummary"] and entry["round"] > failure_rounds[key]:
+                if entry["repairSummary"] not in summaries:
+                    summaries.append(entry["repairSummary"])
+                if entry["status"] == "passed":
+                    repaired[key] = True
+        latest = current_cases.get(iid, [])
+        applicable = [status for status in latest if status != "not_applicable"]
+        resolved = bool(applicable) and all(status == "passed" for status in applicable) and all(
+            value and current[iid].get(key) == "passed" for key, value in repaired.items()
+        )
+        issue = issue_map[iid]
+        if issue.get("testBackend") == "pipeline":
+            resolved = resolved and bool(runs and runs[-1].get("finished")) \
+                and not runs[-1].get("interrupted") \
+                and verification_status(issue, "pipeline") == "passed"
+        items.append({
+            "issueId": iid, "resolved": resolved, "failures": failures,
+            "repairSummary": "；".join(summaries), "history": history,
+            "retestStatus": "passed" if resolved else "failed" if "failed" in latest else "not_verified",
+        })
+    detected = len(items) if recorded else None
+    resolved = sum(item["resolved"] for item in items) if recorded else None
+    return {
+        "recorded": recorded, "issueTotal": len(issues),
+        "modifiedTotal": sum(issue.get("changeStatus") == "modified" for issue in issues),
+        "detected": detected, "resolved": resolved,
+        "pending": detected - resolved if recorded else None, "items": items,
+    }
+
+
+def multimodal_state(
+    issues: list[dict[str, Any]], evidence: list[dict[str, Any]], om_root: Path,
+) -> dict[str, Any]:
+    """按原 Issue 去重统计发现与重修，保留判定历史而不改写当前结果。"""
+    issue_map = {issue["issueId"]: issue for issue in issues}
+    modified_total = sum(issue.get("changeStatus") == "modified" for issue in issues)
+    screenshot_keys: set[tuple[Any, str, str, str]] = set()
+    for entry in evidence:
+        if entry.get("type") != "screenshot" or not isinstance(entry.get("path"), str):
+            continue
+        path = (om_root / entry["path"]).resolve()
+        if not path.is_file() or mimetypes.guess_type(path.name)[0] not in IMAGE_MIMES:
+            continue
+        for link in entry.get("links", []):
+            if {"issueId", "form", "checkId"} <= set(link):
+                screenshot_keys.add((entry.get("round"), link["issueId"], link["form"], link["checkId"]))
+
+    histories: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    recorded = False
+    # 补测可重新从 round 1 开始，必须保留 entries 的追加顺序。
+    for entry in evidence:
+        if entry.get("type") != "verification_result":
+            continue
+        data = entry["data"]
+        for link in entry["links"]:
+            issue_id = link["issueId"]
+            if issue_id not in issue_map:
+                continue
+            visual = data.get("method") == "multimodal" and (
+                entry["round"], issue_id, link["form"], link["checkId"]
+            ) in screenshot_keys
+            recorded = recorded or visual
+            histories[issue_id].append({
+                "evidenceId": entry["evidenceId"], "round": entry["round"],
+                "form": link["form"], "checkId": link["checkId"],
+                "status": data["status"], "reason": data["reason"],
+                "repairSummary": data.get("repairSummary"), "multimodal": visual,
+            })
+
+    items: list[dict[str, Any]] = []
+    for issue_id in sorted(histories):
+        history = histories[issue_id]
+        failures = [item for item in history if item["multimodal"] and item["status"] == "failed"]
+        if not failures:
+            continue
+        # 每次再次失败都会使该检查项原有的修复成功记录失效。
+        repaired: dict[tuple[str, str], bool] = {}
+        summaries: list[str] = []
+        for item in history:
+            key = (item["form"], item["checkId"])
+            if key in repaired and item["status"] != "passed":
+                repaired[key] = False
+            if not item["multimodal"]:
+                continue
+            if item["status"] == "failed":
+                repaired[key] = False
+            if key in repaired and item.get("repairSummary"):
+                summary = item["repairSummary"].strip()
+                if summary not in summaries:
+                    summaries.append(summary)
+                if item["status"] == "passed":
+                    repaired[key] = True
+        issue = issue_map[issue_id]
+        rows = issue["planRows"]
+        applicable = [row for row in rows if row["status"] != "not_applicable"]
+        current = {(row["form"], row["checkId"]): row["status"] for row in rows}
+        resolved = (
+            issue.get("changeStatus") == "modified" and bool(applicable)
+            and all(row["status"] == "passed" for row in applicable)
+            and all(value and current.get(key) == "passed" for key, value in repaired.items())
+        )
+        retest_status = "passed" if resolved else (
+            "failed" if any(row["status"] == "failed" for row in rows) else "not_verified"
+        )
+        items.append({
+            "issueId": issue_id, "resolved": resolved, "failures": failures,
+            "repairSummary": "；".join(summaries), "retestStatus": retest_status,
+            "history": history,
+        })
+    detected = len(items) if recorded else None
+    resolved_count = sum(item["resolved"] for item in items) if recorded else None
+    return {
+        "recorded": recorded, "issueTotal": len(issues), "modifiedTotal": modified_total,
+        "detected": detected, "resolved": resolved_count,
+        "pending": detected - resolved_count if recorded else None,
+        "items": items,
     }
 
 
@@ -432,8 +668,11 @@ def summary_model(ledger: dict[str, Any], index: dict[str, Any], om_root: Path) 
             "foundation": model["foundation"],
             "runtimeGroups": model["runtimeGroups"],
             "counts": model["counts"],
+            "multimodal": model["multimodal"],
             "report": report_name,
             "unresolved": unresolved_items(model),
+            "testSource": model.get("testSource"),
+            "testBackend": model.get("testBackend", "builtin"),
         })
     conclusion = "passed" if batches and all(
         item["conclusion"] == "passed" and item["batch"].get("status") == "completed"
@@ -477,8 +716,36 @@ def summary_model(ledger: dict[str, Any], index: dict[str, Any], om_root: Path) 
         "verificationState": verification_state,
         "onlyMultimodalSkipped": only_multimodal_skipped_state,
         "counts": counts,
+        "testBackend": "pipeline" if all(item["testBackend"] == "pipeline" for item in batches) else "builtin",
+        "multimodal": summary_multimodal_state(batches),
         "runtimeGroups": merge_runtime_groups(batches),
-        "artifacts": artifact_paths(ledger, om_root, None),
+        "artifacts": artifact_paths(ledger, om_root, None) + [
+            item for b in batches for item in test_artifacts(
+                {b["batch"]["batchId"]: b.get("testSource")}, b["batch"]["batchId"])],
+    }
+
+
+def test_artifacts(sources: dict, batch_id: str) -> list[dict[str, str]]:
+    source = sources.get(batch_id) or {}
+    return [{"name": f"{batch_id} 测试报告 · 第 {run['round']} 轮", "href": run["reportHref"]}
+            for run in source.get("runs", []) if run.get("reportHref")]
+
+
+def summary_multimodal_state(batches: list[dict[str, Any]]) -> dict[str, Any]:
+    """仅聚合有记录的批次，不将未记录批次当作零缺陷。"""
+    recorded = [item["multimodal"] for item in batches if item["multimodal"]["recorded"]]
+    return {
+        "recorded": bool(recorded),
+        "issueTotal": sum(item["counts"]["issues"] for item in batches),
+        "modifiedTotal": sum(item["counts"]["modified"] for item in batches),
+        **{
+            key: sum(item[key] for item in recorded) if recorded else None
+            for key in ("detected", "resolved", "pending")
+        },
+        "recordedBatches": len(recorded), "totalBatches": len(batches),
+        "unrecordedBatches": [
+            item["batch"]["batchId"] for item in batches if not item["multimodal"]["recorded"]
+        ],
     }
 
 
@@ -494,6 +761,7 @@ def screenshots(evidence: list[dict[str, Any]], om_root: Path) -> list[dict[str,
         encoded = base64.b64encode(target.read_bytes()).decode("ascii")
         result.append({
             "evidenceId": entry["evidenceId"],
+            "fileKey": str(target),
             "round": entry.get("round"),
             "links": entry.get("links", []),
             "src": f"data:{mime};base64,{encoded}",
@@ -522,6 +790,15 @@ def artifact_paths(
 
 
 def unresolved_items(model: dict[str, Any]) -> list[dict[str, str]]:
+    if model.get("testBackend") == "pipeline":
+        return ([{"issueId": issue["issueId"],
+                  "component": str(issue.get("component") or issue.get("page")),
+                  "reason": str(issue.get("notChangedReason") or "问题阻塞")}
+                 for issue in model["issues"] if issue.get("changeStatus") == "blocked"]
+                + [{"issueId": "、".join(row.get("issueIds", [])),
+                    "component": row.get("check") or row["caseId"],
+                    "reason": human_reason(row.get("reason"))}
+                   for row in model.get("rows", []) if row["status"] == "failed"])
     items: list[dict[str, str]] = []
     for issue in model["issues"]:
         statuses = {row["status"] for row in issue["planRows"]}
@@ -536,17 +813,6 @@ def unresolved_items(model: dict[str, Any]) -> list[dict[str, str]]:
                 "reason": "；".join(reasons) or str(issue.get("notChangedReason") or "仍有未闭环项"),
             })
     return items
-
-
-def pending_validation_items(model: dict[str, Any]) -> list[dict[str, Any]]:
-    grouped: dict[str, int] = defaultdict(int)
-    for row in model["rows"]:
-        if row["status"] == "not_verified":
-            grouped[human_reason(row.get("reason"))] += 1
-    return [
-        {"reason": reason, "count": count}
-        for reason, count in sorted(grouped.items())
-    ]
 
 
 def render(template: str, model: dict[str, Any]) -> str:
@@ -604,12 +870,6 @@ def render_navigation(model: dict[str, Any]) -> str:
             sections.append(("构建与执行", "#execution"))
             if unresolved_items(model):
                 sections.append(("未解决问题", "#unresolved"))
-            if pending_validation_items(model):
-                sections.append(("待补充验证", "#pending-validation"))
-            if any(issue.get("deferredRegressions") for issue in model["issues"]):
-                sections.append(("跨批次影响", "#deferred"))
-            if model["baselineIssues"]:
-                sections.append(("历史问题", "#history"))
         sections.append(("相关产物", "#artifacts"))
         links = "".join(
             f'<a href="{href}">{esc(name)}</a>' for name, href in sections
@@ -630,6 +890,7 @@ def render_navigation(model: dict[str, Any]) -> str:
             ("范围与决策", "#decisions"),
             ("相关产物", "#artifacts"),
         )
+        if href != "#incomplete-batches" or render_incomplete_batches(model["batches"])
     )
     batch_links = "".join(
         '<a class="nav-batch" '
@@ -703,25 +964,48 @@ def verification_class(model: dict[str, Any]) -> str:
 def render_metrics(model: dict[str, Any]) -> str:
     counts = model["counts"]
     if model["kind"] == "batch":
-        pending_target = "#pending-validation" if counts["notVerified"] else "#validation"
-        targets = ("#changes", "#changes", "#validation", pending_target, "#changes")
+        targets = ("#changes", "#changes", "#validation", "#validation", "#changes")
     else:
         targets = ("#batch-overview",) * 5
     items = (
         ("问题", counts["issues"]),
         ("已修改", counts["modified"]),
-        ("验证项", counts["plans"]),
+        ("测试用例" if model.get("testBackend") == "pipeline" else "验证项", counts["plans"]),
         ("未验证", counts["notVerified"]),
         ("修改文件", counts["changedFiles"]),
     )
-    return "".join(
+    metrics = "".join(
         f'<a class="metric" href="{target}"><strong>{value}</strong><span>{esc(name)}</span></a>'
         for (name, value), target in zip(items, targets)
+    )
+    state = model["multimodal"]
+    detail_target = "#validation" if model["kind"] == "batch" else "#batch-overview"
+    if state["detected"]:
+        detail_target = "#multimodal-testing"
+    note = "按原 Issue 去重，仅统计已登记截图的多模态判定；未验证项不计为通过。"
+    if model["kind"] == "summary":
+        note += f'统计覆盖 {state["recordedBatches"]} / {state["totalBatches"]} 个批次。'
+        if state["unrecordedBatches"]:
+            note += f'未记录批次：{"、".join(state["unrecordedBatches"])}。'
+    values = [("多模态问题发现", state["detected"] if state["recorded"] else 0)]
+    if state["detected"]:
+        values.extend((("再次修改后解决", state["resolved"]), ("待闭环", state["pending"])))
+    return metrics + "".join(
+        f'<a class="metric" href="{detail_target}" title="{esc(note)}">'
+        f'<strong>{value}</strong><span>{esc(name)}</span></a>'
+        for name, value in values
     )
 
 
 def conclusion_text(model: dict[str, Any]) -> str:
     counts = model["counts"]
+    if model.get("testBackend") == "pipeline":
+        if not model.get("rows"):
+            return "本批流程已完成，测试报告缺失或尚未完成，未形成用例结论。"
+        if counts["plans"] == counts["notApplicable"]:
+            return "本批流程已完成，全部测试用例均已跳过，尚无实际测试结论。"
+        if model["verificationState"] == "passed":
+            return "本批流程已完成，基础检查及全部适用测试用例均已通过。"
     if model["verificationState"] == "passed":
         return "本批流程已完成，基础构建和全部适用验证项均已通过。"
     if model["verificationState"] == "blocked":
@@ -740,13 +1024,27 @@ def conclusion_text(model: dict[str, Any]) -> str:
     return "本批流程已完成，但验证信息仍不完整。"
 
 
+def render_decisions(items: list[dict[str, Any]]) -> str:
+    """只展示已记录的范围说明，不从问题来源或施工状态推断范围外问题。"""
+    return "".join(
+        f'<li><code>{esc(item.get("decisionId"))}</code><span>{esc(item.get("summary"))}</span></li>'
+        for item in items
+    )
+
+
 def render_batch(model: dict[str, Any]) -> str:
     batch = model["batch"]
+    decisions = (
+        '<details><summary>范围说明与决策</summary><ul class="status-list decision-list">'
+        f'{render_decisions(model["decisions"])}</ul></details>'
+        if model["decisions"] else ""
+    )
     overview = (
         '<section class="section" id="overview"><h2>适配概述</h2>'
         f'<p><strong>范围：</strong>{esc("；".join(batch.get("pages", [])))}</p>'
         f'<p><strong>公共依赖：</strong>{esc("；".join(batch.get("dependencies", [])) or "无")}</p>'
         f'<p><strong>风险：</strong>{esc(batch.get("risk", "unknown"))}</p>'
+        f'{decisions}'
         '</section>'
     )
     conclusion = (
@@ -758,22 +1056,23 @@ def render_batch(model: dict[str, Any]) -> str:
         f'{esc(verification_label(model["verificationState"], model))}</span>'
         f'<p>{esc(conclusion_text(model))}</p>{render_runtime_groups(model)}</div></section>'
     )
+    rendered_screenshots: dict[str, str] = {}
     issues = '<section class="section" id="changes"><h2>本批修改内容</h2>' + "".join(
-        render_issue(issue, model["screenshots"]) for issue in model["issues"]
+        render_issue(issue, model["screenshots"], rendered_screenshots) for issue in model["issues"]
     ) + '</section>'
-    validation = render_validation(model)
+    validation = render_validation(model) + render_test_source(model.get("testSource"))
     execution = render_execution(model)
     unresolved = render_unresolved(model)
-    pending_validation = render_pending_validation(model)
-    deferred = render_deferred(model["issues"])
-    history = render_history(model["baselineIssues"])
     artifacts = render_artifacts(model["artifacts"])
     if model["tier"] == "compact":
         return conclusion + overview + issues + validation + artifacts
-    return conclusion + overview + issues + validation + execution + unresolved + pending_validation + deferred + history + artifacts
+    return conclusion + overview + issues + validation + execution + unresolved + artifacts
 
 
-def render_issue(issue: dict[str, Any], all_screenshots: list[dict[str, Any]]) -> str:
+def render_issue(
+    issue: dict[str, Any], all_screenshots: list[dict[str, Any]],
+    rendered_screenshots: dict[str, str],
+) -> str:
     rows = issue["planRows"]
     counts = defaultdict(int)
     for row in rows:
@@ -783,9 +1082,9 @@ def render_issue(issue: dict[str, Any], all_screenshots: list[dict[str, Any]]) -
         item for item in all_screenshots
         if any(link.get("issueId") == issue["issueId"] for link in item["links"])
     ]
-    gallery = render_gallery(screenshots_for_issue, issue["issueId"]) if screenshots_for_issue else ""
+    gallery = render_gallery(screenshots_for_issue, issue, rendered_screenshots)
     return (
-        '<article class="issue-card">'
+        f'<article class="issue-card" id="issue-{esc(issue["issueId"])}">'
         '<header>'
         f'<div><span class="issue-id">{esc(issue["issueId"])}</span>'
         f'<h3>{esc(issue.get("component") or issue.get("page"))}</h3></div>'
@@ -799,8 +1098,9 @@ def render_issue(issue: dict[str, Any], all_screenshots: list[dict[str, Any]]) -
         f'<div class="file-list">{files or "<span class=\"muted\">无实际修改文件</span>"}</div></div>'
         '</div>'
         '<div class="issue-result">'
-        f'验证结果：{counts["passed"]} 通过 / {counts["failed"]} 失败 / '
-        f'{counts["not_verified"]} 未验证 / {counts["not_applicable"]} 不适用'
+        f'{"关联测试" if issue.get("testBackend") == "pipeline" else "验证结果"}：'
+        f'{counts["passed"]} 通过 / {counts["failed"]} 失败 / '
+        f'{counts["not_verified"]} 未验证 / {counts["not_applicable"]} 跳过'
         '</div>'
         '<details><summary>查看已确认方案</summary>'
         f'<p>{esc(issue.get("proposal"))}</p></details>'
@@ -808,15 +1108,148 @@ def render_issue(issue: dict[str, Any], all_screenshots: list[dict[str, Any]]) -
     )
 
 
-def render_gallery(items: list[dict[str, Any]], issue_id: str) -> str:
-    cards = "".join(
-        '<figure><img loading="lazy" '
-        f'src="{item["src"]}" alt="{esc(item["evidenceId"])}">'
-        f'<figcaption>{esc(item["evidenceId"])} · {esc(screenshot_check(item, issue_id))}'
-        f' · round {esc(item.get("round"))}</figcaption></figure>'
-        for item in items
+def render_multimodal(model: dict[str, Any]) -> str:
+    if model["kind"] == "summary":
+        return render_summary_multimodal(model)
+    state = model.get("multimodal", {})
+    if not state.get("recorded") or not state["detected"]:
+        return ""
+    rows: list[str] = []
+    histories: list[str] = []
+    for item in state["items"]:
+        issue_id = esc(item["issueId"])
+        first = item["failures"][0]
+        discovery = f'第 {first["round"]} 轮：{human_reason(first["reason"])}'
+        if item["resolved"]:
+            retest = "已解决"
+        elif item["retestStatus"] == "failed":
+            retest = "重测仍有失败"
+        else:
+            retest = "尚未满足修复闭环条件"
+        rows.append(
+            f'<tr><td><a href="#issue-{issue_id}">{issue_id}</a></td>'
+            f'<td>{esc(discovery)}</td><td>{esc(item["repairSummary"] or "未记录实际代码修复")}</td>'
+            f'<td><span class="badge {status_class(item["retestStatus"])}">{esc(retest)}</span></td></tr>'
+        )
+        history_rows = "".join(
+            f'<tr><td>{position}</td><td>第 {record["round"]} 轮</td>'
+            f'<td>{esc(record["form"])} · {esc(record["checkId"])}</td>'
+            f'<td>{"多模态" if record["multimodal"] else "其他或证据不足"}</td>'
+            f'<td>{esc(label(record["status"]))}</td>'
+            f'<td>{esc(human_reason(record["reason"]))}</td>'
+            f'<td>{esc(record["repairSummary"] or "—")}</td></tr>'
+            for position, record in enumerate(item["history"], 1)
+        )
+        histories.append(
+            f'<details><summary>{issue_id} · 查看全部判定记录（{len(item["history"])} 条）</summary>'
+            '<div class="table-wrap"><table><thead><tr><th>顺序</th><th>轮次</th>'
+            '<th>形态 / 检查项</th><th>方式</th><th>结果</th><th>原因</th><th>本次重测前修复</th>'
+            f'</tr></thead><tbody>{history_rows}</tbody></table></div></details>'
+        )
+    return (
+        '<details id="multimodal-testing" open><summary>多模态修复明细</summary>'
+        '<div class="table-wrap"><table><thead><tr><th>原 Issue</th>'
+        '<th>首次发现轮次 / 原因</th><th>再次修改摘要</th><th>重测结果</th></tr></thead>'
+        f'<tbody>{"".join(rows)}</tbody></table></div>{"".join(histories)}</details>'
     )
-    return f'<div class="gallery"><h4>验证截图</h4><div>{cards}</div></div>'
+
+
+def render_summary_multimodal(model: dict[str, Any]) -> str:
+    state = model["multimodal"]
+    if not state["recorded"] or not state["detected"]:
+        return ""
+    scope = (
+        f'<p class="muted">按原 Issue 去重，仅统计有记录的 {state["recordedBatches"]}'
+        f' / {state["totalBatches"]} 个批次；未记录不等于没有问题。'
+    )
+    if state["unrecordedBatches"]:
+        scope += f'暂无数据的批次：{esc("、".join(state["unrecordedBatches"]))}。'
+    scope += '</p>'
+    rows: list[str] = []
+    for item in model["batches"]:
+        batch_state = item["multimodal"]
+        values = (
+            [str(batch_state[key]) for key in ("detected", "resolved", "pending")]
+            if batch_state["recorded"] else ["0", "—", "—"]
+        )
+        rows.append(
+            f'<tr><td><a href="{esc(item["report"])}">{esc(item["batch"]["batchId"])}</a></td>'
+            f'<td>{batch_state["issueTotal"]}</td>'
+            + "".join(f'<td>{esc(value)}</td>' for value in values) + '</tr>'
+        )
+    return (
+        '<details id="multimodal-testing" open><summary>多模态修复明细</summary>'
+        + scope + '<div class="table-wrap"><table><thead><tr>'
+        '<th>批次报告</th><th>问题总数</th><th>多模态问题发现</th><th>再次修改后解决</th><th>待闭环</th>'
+        f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div></details>'
+    )
+
+
+def select_issue_screenshots(
+    items: list[dict[str, Any]], issue: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """精选不改变验证覆盖：失败优先，其次不同形态；每个计划键取追加顺序最新图。"""
+    candidates = []
+    for row in issue["planRows"]:
+        latest = next((item for item in reversed(items) if any(
+            link.get("issueId") == issue["issueId"]
+            and link.get("form") == row["form"] and link.get("checkId") == row["checkId"]
+            for link in item["links"]
+        )), None)
+        if latest:
+            candidates.append((row, latest))
+    selected: list[dict[str, Any]] = []
+    selected_files: set[str] = set()
+    selected_forms: set[str] = set()
+
+    def add(row: dict[str, Any], item: dict[str, Any]) -> None:
+        if len(selected) < 2 and item["fileKey"] not in selected_files:
+            selected.append(item)
+            selected_files.add(item["fileKey"])
+            selected_forms.add(row["form"])
+
+    for row, item in candidates:
+        if row["status"] == "failed":
+            add(row, item)
+    for row, item in candidates:
+        if row["form"] not in selected_forms:
+            add(row, item)
+    for row, item in candidates:
+        add(row, item)
+    return selected
+
+
+def render_gallery(
+    items: list[dict[str, Any]], issue: dict[str, Any], rendered_screenshots: dict[str, str],
+) -> str:
+    selected = select_issue_screenshots(items, issue)
+    if not selected:
+        return ""
+    cards = []
+    for item in selected:
+        key = item["fileKey"]
+        if key in rendered_screenshots:
+            cards.append(
+                f'<p><a href="#screenshot-{esc(rendered_screenshots[key])}">'
+                f'查看共用截图 {esc(item["evidenceId"])}</a></p>'
+            )
+            continue
+        rendered_screenshots[key] = item["evidenceId"]
+        cards.append(
+            f'<figure id="screenshot-{esc(item["evidenceId"])}"><img loading="lazy" '
+            f'src="{item["src"]}" alt="{esc(item["evidenceId"])}">'
+            f'<figcaption>{esc(item["evidenceId"])} · {esc(screenshot_check(item, issue["issueId"]))}'
+            f' · round {esc(item.get("round"))}</figcaption></figure>'
+        )
+    total = len({item["fileKey"] for item in items})
+    return (
+        f'<details class="gallery"><summary>验证截图（精选 {len(selected)} / 共 {total} 张）</summary>'
+        f'<div>{"".join(cards)}</div><p class="muted">仅展示代表截图，不代表全部验证覆盖；'
+        + (f'<a href="{esc(next((item.get("reportHref") for item in items if item.get("reportHref")), "#validation"))}">'
+           '其他截图见原始测试报告</a>。' if issue.get("testBackend") == "pipeline"
+           else '<a href="evidence/index.json">其他截图见证据索引</a>。')
+        + '</p></details>'
+    )
 
 
 def screenshot_check(item: dict[str, Any], issue_id: str) -> str:
@@ -831,7 +1264,57 @@ def screenshot_check(item: dict[str, Any], issue_id: str) -> str:
     return " / ".join(keys) or issue_id
 
 
+def render_pipeline_validation(model: dict[str, Any]) -> str:
+    """Show every actual case and its original item verdicts, including health and instances."""
+    body = []
+    verdict_labels = {"pass": "通过", "fail": "失败", "skip": "跳过"}
+    categories = {"ux-adapt": "适配验证", "adaptTestCases": "适配验证",
+                  "ux-health": "健康检查", "uxHealthTestCases": "健康检查"}
+    for row in model["rows"]:
+        item_rows = []
+        for item in row.get("items", []):
+            audit = item.get("auditWarning")
+            note = human_reason(item.get("reason"))
+            if audit:
+                note += f"；审计提示：{audit}"
+            item_rows.append(
+                f'<tr><td><code>{esc(item["itemId"])}</code></td>'
+                f'<td>{esc(verdict_labels.get(item.get("verdict"), label(item.get("status", "not_verified"))))}</td>'
+                f'<td>{esc(label(item.get("status", "not_verified")))}</td>'
+                f'<td>{esc(note)}</td></tr>'
+            )
+        details = (
+            f'<details><summary>查看检测项（{len(item_rows)} 项）</summary>'
+            '<div class="table-wrap"><table class="pipeline-test-exmple"><thead><tr><th>检测项</th><th>原始结果</th><th>有效状态</th><th>原因 / 审计</th>'
+            f'</tr></thead><tbody>{"".join(item_rows)}</tbody></table></div></details>'
+        ) if item_rows else ""
+        instance = (f'<br><small>基本用例：{esc(row["instanceOf"])}</small>'
+                    if row.get("instanceOf") else "")
+        if row.get("carriedForward"):
+            instance += f'<br><small>沿用第 {esc(row["sourceRound"])} 轮，未在本轮重测；来源：{esc(row["sourceRun"])}</small>'
+        links = "、".join(row.get("issueIds", [])) or "—"
+        body.append(
+            '<tr>'
+            f'<td><code>{esc(row["caseId"])}</code>{instance}</td>'
+            f'<td>{esc(categories.get(row.get("category"), row.get("category", "测试")))}</td>'
+            f'<td>{esc(links)}</td><td>{esc(row.get("form", ""))}</td>'
+            f'<td>{esc(row.get("check", row["caseId"]))}{details}</td>'
+            f'<td><span class="badge {status_class(row["status"])}">{esc(label(row["status"]))}</span></td>'
+            f'<td>{esc(human_reason(row.get("reason")))}</td></tr>'
+        )
+    empty = '<p>尚无可读取的测试用例结果，请查看测试来源说明。</p>'
+    table = (
+        '<div class="table-wrap"><table class="pipeline-result"><thead><tr><th>测试用例 / 实例</th><th>类别</th>'
+        '<th>关联 Issue</th><th>设备类型</th><th>测试内容</th><th>结果</th><th>原因</th>'
+        f'</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
+    ) if body else empty
+    return ('<section class="section" id="validation"><h2>测试结果</h2>'
+            + table + render_multimodal(model) + '</section>')
+
+
 def render_validation(model: dict[str, Any]) -> str:
+    if model.get("testBackend") == "pipeline":
+        return render_pipeline_validation(model)
     show_evidence = any(row["evidenceIds"] for row in model["rows"])
     body = "".join(
         '<tr>'
@@ -848,7 +1331,7 @@ def render_validation(model: dict[str, Any]) -> str:
         '<section class="section" id="validation"><h2>验证结果矩阵</h2><div class="table-wrap"><table>'
         '<thead><tr><th>Issue</th><th>形态</th><th>检查内容</th><th>结果</th><th>原因</th>'
         f'{evidence_heading}</tr></thead>'
-        f'<tbody>{body}</tbody></table></div></section>'
+        f'<tbody>{body}</tbody></table></div>{render_multimodal(model)}</section>'
     )
 
 
@@ -859,7 +1342,7 @@ def execution_result(status: str) -> str:
         "not_verified": "未执行",
         "not_recorded": "未登记",
         "partial": "部分完成",
-        "not_applicable": "不适用",
+        "not_applicable": "跳过",
     }.get(status, status)
 
 
@@ -908,19 +1391,35 @@ def merge_runtime_groups(batches: list[dict[str, Any]]) -> dict[str, dict[str, i
     return groups
 
 
-def runtime_group_text(values: dict[str, int]) -> str:
-    return "，".join(f"{count} 项{label(status)}" for status, count in values.items() if count)
+def runtime_group_text(values: dict[str, int], device_skips: int = 0) -> str:
+    parts = []
+    for status, count in values.items():
+        if not count:
+            continue
+        text = f"{count} 项{label(status)}"
+        if status == "not_applicable" and device_skips:
+            text += "（缺少匹配设备）" if device_skips == count else f"（其中 {device_skips} 项缺少匹配设备）"
+        parts.append(text)
+    return "，".join(parts)
 
 
 def render_runtime_groups(model: dict[str, Any]) -> str:
     groups = model.get("runtimeGroups", {})
-    text = "；".join(f"{name}：{runtime_group_text(groups[name])}"
+    sources = model.get("batches", [model])
+    device_skips = sum(
+        row.get("status") == "not_applicable" and row.get("executionStatus") == "not_executed_gated"
+        for item in sources for run in (item.get("testSource") or {}).get("runs", [])[-1:]
+        for row in run.get("results", [])
+    )
+    text = "；".join(f"{name}：{runtime_group_text(groups[name], device_skips if name == '设备验证' else 0)}"
                     for name in ("浏览器检查", "设备验证", "其他运行检查", "运行态验证") if name in groups)
     return f'<p>{esc(text)}</p>' if text else ""
 
 
 def runtime_execution_summary(model: dict[str, Any]) -> tuple[str, str]:
     counts = model["counts"]
+    if model.get("testBackend") == "pipeline" and not model.get("rows"):
+        return "not_verified", "尚未读取到完整的测试用例结果"
     if counts["failed"]:
         return "failed", f'{counts["failed"]} 项运行或视觉检查失败'
     if counts["notVerified"]:
@@ -933,7 +1432,7 @@ def runtime_execution_summary(model: dict[str, Any]) -> tuple[str, str]:
             return "partial", f'{counts["passed"]} 项通过，{counts["notVerified"]} 项未验证；{note}'
         return "not_verified", note
     if counts["plans"] == counts["notApplicable"]:
-        return "not_applicable", "本批没有适用的运行态检查"
+        return "not_applicable", "本批运行态检查均已跳过，具体原因见验证矩阵"
     return "passed", f'{counts["passed"]} 项适用检查均已通过'
 
 
@@ -1026,55 +1525,47 @@ def render_unresolved(model: dict[str, Any]) -> str:
     return f'<section class="section" id="unresolved"><h2>未解决问题</h2><ul class="status-list two-column">{body}</ul></section>'
 
 
-def render_pending_validation(model: dict[str, Any]) -> str:
-    items = pending_validation_items(model)
-    if not items:
-        return ""
-    body = "".join(
-        '<li>'
-        f'<strong>{item["count"]} 项运行态检查尚未完成</strong>'
-        f'<span>{esc(item["reason"])}</span></li>'
-        for item in items
-    )
-    return f'<section class="section" id="pending-validation"><h2>待补充验证</h2><ul class="status-list two-column">{body}</ul></section>'
-
-
-def render_deferred(issues: list[dict[str, Any]]) -> str:
-    items = [
-        {"issueId": issue["issueId"], **item}
-        for issue in issues for item in issue.get("deferredRegressions", [])
-    ]
-    if not items:
-        return ""
-    body = "".join(
-        '<tr>'
-        f'<td>{esc(item["issueId"])}</td><td>{esc(item.get("page"))}</td>'
-        f'<td>{esc(item.get("batchId"))}</td><td>{esc(item.get("reason"))}</td>'
-        f'<td>{esc(item.get("suggestedCheck"))}</td></tr>'
-        for item in items
-    )
-    return (
-        '<section class="section" id="deferred"><h2>跨批次潜在影响</h2><div class="table-wrap"><table>'
-        '<thead><tr><th>Issue</th><th>页面</th><th>批次</th><th>原因</th><th>建议检查</th></tr></thead>'
-        f'<tbody>{body}</tbody></table></div></section>'
-    )
-
-
-def render_history(items: list[dict[str, Any]]) -> str:
-    if not items:
-        return ""
-    body = "".join(
-        f'<li><code>{esc(item["issueId"])}</code><span>{esc(item.get("problem"))}</span></li>'
-        for item in items
-    )
-    return f'<section class="section" id="history"><h2>历史问题</h2><ul class="status-list">{body}</ul></section>'
-
-
 def render_artifacts(items: list[dict[str, str]]) -> str:
     links = "".join(
         f'<a href="{esc(item["href"])}">{esc(item["name"])}</a>' for item in items
     )
     return f'<section class="section" id="artifacts"><h2>相关产物</h2><div class="artifact-list">{links}</div></section>'
+
+
+def render_test_source(source: dict | None) -> str:
+    if not source:
+        return ""
+    if source["backend"] == "builtin":
+        return '<p class="muted">测试方式：Workflow 原有多模态测试</p>'
+    runs = source.get("runs", [])
+    latest = runs[-1] if runs else {}
+    rows = latest.get("results", [])
+    cases = {status: sum(row["status"] == status for row in rows)
+             for status in ("passed", "failed", "not_verified", "not_applicable")}
+    item_counts = latest.get("itemCounts")
+    if not isinstance(item_counts, dict):
+        item_counts = dict.fromkeys(("passed", "failed", "notVerified", "notApplicable"), 0)
+        for row in rows:
+            for item in row.get("items", []):
+                metric = {"not_verified": "notVerified", "not_applicable": "notApplicable"}.get(
+                    item.get("status"), item.get("status", "notVerified"))
+                item_counts[metric] = item_counts.get(metric, 0) + 1
+    audits = []
+    for row in rows:
+        for item in row.get("items", []):
+            if item.get("auditWarning"):
+                audits.append(f'{row["caseId"]} / {item["itemId"]}：{item["auditWarning"]}')
+    warnings = "".join(f'<li>{esc(w)}</li>' for w in dict.fromkeys([
+        *latest.get("warnings", []), *latest.get("sourceNotes", []), *audits]))
+    total_items = sum(item_counts.get(key, 0) for key in ("passed", "failed", "notVerified", "notApplicable"))
+    item_note = (f'<p>检测项有效状态：{total_items} 项，{item_counts.get("passed", 0)} 通过 / '
+                 f'{item_counts.get("failed", 0)} 失败 / {item_counts.get("notApplicable", 0)} 跳过 / '
+                 f'{item_counts.get("notVerified", 0)} 未验证；审计提示 {len(audits)} 项。</p>')
+    return ('<details><summary>测试来源：multi-form-test-pipeline</summary>'
+            f'<p>全部测试用例：{len(rows)} 个，{cases["passed"]} 通过 / {cases["failed"]} 失败 / '
+            f'{cases["not_verified"]} 未验证 / {cases["not_applicable"]} 跳过。</p>'
+            + item_note
+            + (f'<ul>{warnings}</ul>' if warnings else '') + '</details>')
 
 
 def render_summary(model: dict[str, Any]) -> str:
@@ -1088,10 +1579,7 @@ def render_summary(model: dict[str, Any]) -> str:
         f'<p>{esc(summary_verification_text(model))}</p>{render_runtime_groups(model)}</div></section>'
     )
     cards = "".join(render_batch_card(item) for item in model["batches"])
-    decisions = "".join(
-        f'<li><code>{esc(item.get("decisionId"))}</code><span>{esc(item.get("summary"))}</span></li>'
-        for item in model["decisions"]
-    )
+    decisions = render_decisions(model["decisions"])
     task = model["task"]
     task_overview = (
         '<section class="section" id="task-overview"><h2>任务总览</h2>'
@@ -1103,9 +1591,9 @@ def render_summary(model: dict[str, Any]) -> str:
     return (
         conclusion
         + task_overview
-        + f'<section class="section" id="batch-overview"><h2>批次总览</h2><div class="batch-grid">{cards}</div></section>'
+        + f'<section class="section" id="batch-overview"><h2>批次总览</h2><div class="batch-grid">{cards}</div>{render_multimodal(model)}</section>'
         + render_incomplete_batches(model["batches"])
-        + f'<section class="section" id="decisions"><h2>已确认范围与决策</h2><ul class="status-list">{decisions or "<li>无结构决策</li>"}</ul></section>'
+        + f'<section class="section" id="decisions"><h2>范围说明与决策</h2><ul class="status-list decision-list">{decisions or "<li>无结构决策</li>"}</ul></section>'
         + render_artifacts(model["artifacts"])
     )
 
@@ -1118,9 +1606,11 @@ def render_batch_card(item: dict[str, Any]) -> str:
         f'<article class="batch-card" id="batch-{esc(safe_batch_id(batch["batchId"]))}">'
         f'<header><h3>{esc(batch["batchId"])}</h3><span class="badge {verification_class(item)}">{esc(verification_label(item["verificationState"], item))}</span></header>'
         f'<p>任务流程：{esc(flow_label(item["flowStatus"]))}</p>'
-        f'<p>{counts["issues"]} 个问题 · {counts["modified"]} 个已修改 · {counts["plans"]} 项验证</p>'
+        f'<p>{counts["issues"]} 个问题 · {counts["modified"]} 个已修改 · {counts["plans"]} '
+        f'{"个测试用例" if item.get("testBackend") == "pipeline" else "项验证"}</p>'
         f'<p>{counts["passed"]} 通过 · {counts["failed"]} 失败 · {counts["notVerified"]} 未验证 · {unresolved} 个未闭环</p>'
         f'{render_runtime_groups(item)}'
+        f'{render_test_source(item.get("testSource"))}'
         f'<a class="primary-link" href="{esc(item["report"])}">打开批次报告</a>'
         '</article>'
     )
@@ -1130,6 +1620,8 @@ def summary_verification_text(model: dict[str, Any]) -> str:
     counts = model["counts"]
     state = model["verificationState"]
     if state == "passed":
+        if model.get("testBackend") == "pipeline":
+            return "全部批次流程均已完成，基础检查及全部适用测试用例均已通过。"
         return "全部批次流程均已完成，所有适用验证项均已通过。"
     if state == "failed":
         if counts["failed"] == 0:
@@ -1140,6 +1632,8 @@ def summary_verification_text(model: dict[str, Any]) -> str:
             return f"任务流程已完成，但基础检查未通过{pending}。"
         return f"任务流程已完成，但仍有 {counts['failed']} 项验证失败。"
     if state == "incomplete":
+        if model.get("testBackend") == "pipeline" and not counts["notVerified"]:
+            return "任务流程已完成，仍有批次未形成完整的测试用例结果。"
         if only_multimodal_skipped(model):
             return "全部批次已登记的基础检查通过；未进行多模态验证（用户跳过）。"
         return f"任务流程已完成，但仍有 {counts['notVerified']} 项运行或视觉检查未验证。"
@@ -1149,7 +1643,7 @@ def summary_verification_text(model: dict[str, Any]) -> str:
 def render_incomplete_batches(items: list[dict[str, Any]]) -> str:
     stopped = [item for item in items if item["batch"].get("status") == "stopped"]
     if not stopped:
-        return '<section class="section" id="incomplete-batches"><h2>未完成批次</h2><p>无。</p></section>'
+        return ""
     body = "".join(
         '<li>'
         f'<code>{esc(item["batch"]["batchId"])}</code>'

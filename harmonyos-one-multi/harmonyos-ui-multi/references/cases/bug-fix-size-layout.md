@@ -1,5 +1,7 @@
 # Bug 修复场景指南
 
+> 适用场景：`布局适配` 域的元素错位、变形、截断、留白、遮挡和重叠。
+
 本文档合并了尺寸异常、位置异常、布局异常三类修复场景，每个场景附有唯一 ID 供路由引用。
 
 ## 分类总览与判断规则
@@ -319,7 +321,7 @@ Row() {
 
 **问题 B：displayPriority 缺失导致截断而非按需隐藏**
 
-Flex 单行模式（`Row` 或 `Flex` 未设 `wrap: FlexWrap.Wrap`）下，子组件总尺寸超出容器宽度时，子组件被截断而非按优先级自动隐藏低优先级组件，导致内容显示不完整。注意：`displayPriority` 仅在 Flex 单行模式生效，`Column` 和 `Flex` 多行换行模式下不生效。
+`Row`、`Column` 或 `Flex` 单行模式下，子组件总尺寸超出容器主轴空间时，子组件被截断而非按优先级自动隐藏低优先级组件，导致内容显示不完整。注意：`displayPriority` 对这些容器的直接子节点生效，`Flex` 多行换行模式下不生效。
 
 ```typescript
 // 问题代码（Row 或 Flex 单行模式）
@@ -356,7 +358,7 @@ Row() {
 
 **方案 B：配置 displayPriority（适合空间不足时按优先级隐藏整个组件）**
 
-适用场景：Flex 单行模式（`Row` 或 `Flex` 未设 `wrap: FlexWrap.Wrap`）下排列多个固定宽度子组件，空间不足时需要按优先级隐藏低优先级组件，而非压缩。注意：`displayPriority` 仅在 Flex 单行模式生效。
+适用场景：`Row`、`Column` 或 `Flex` 单行模式下排列多个固定宽度直接子组件，空间不足时需要按优先级隐藏低优先级组件，而非压缩。`Flex` 设置多行换行时不生效。
 
 `displayPriority` 已经是可见数量的唯一事实源：始终把完整 `items` 交给 `ForEach`，让框架按实际
 测量宽度决定隐藏哪些子组件。不要同时通过 `windowSizeChange` / `onAreaChange` 维护容器宽度，
@@ -372,7 +374,7 @@ Row() {
 只有产品要求固定显示 N 个，或隐藏项必须进入“更多”入口时，才改用手动分组/计数并移除
 `displayPriority`。
 
-完整案例对照（goodcase: displayPriority 按优先级隐藏 vs badcase: 标签截断）见 [row-displaypriority-truncation.ets](../../assets/size-layout/row-displaypriority-truncation.ets)。
+主要案例（固定尺寸子项按优先级隐藏的 goodcase 与缺少优先级的 badcase）见 [displaypriority-container-priority.ets](../../assets/size-layout/displaypriority-container-priority.ets)；标签栏的业务变体见 [row-displaypriority-truncation.ets](../../assets/size-layout/row-displaypriority-truncation.ets)。
 
 ```typescript
 // 修复后：完整渲染数据；值越大越优先显示
@@ -395,7 +397,7 @@ Row({ space: 12 }) {
 | **适用场景** | 精确控制谁被压缩、谁保持完整 | 空间不足时按优先级隐藏整个组件 |
 | **压缩行为** | 可压缩组件按比例收缩，配合省略号 | 低优先级组件完全隐藏，不显示 |
 | **文本处理** | 配合 textOverflow 显示省略号 | 隐藏整个组件（含文本） |
-| **容器要求** | 必须设置主轴尺寸约束（Row 设 width，Column 设 height） | 仅 Flex 单行模式生效（Row 或 Flex 未设 wrap），容器必须设置 `.width('100%')` 或固定宽度；完整渲染数据，不另算可见数量 |
+| **容器要求** | 必须设置主轴尺寸约束（Row 设 width，Column 设 height） | 对 Row/Column/Flex 单行模式的直接子节点生效；Flex 多行换行时无效。容器必须设置主轴尺寸约束，完整渲染数据，不另算可见数量 |
 | **典型场景** | 昵称+标签、标题+按钮等混合内容 | 标签栏、工具栏等同类固定宽度项 |
 
 ---
@@ -918,6 +920,70 @@ Column() {                    // 页面根容器
 
 ---
 
+### SIZE-39 组件无尺寸基准（宽度或高度）导致 constraintSize 失效
+
+#### 问题描述
+
+组件设置了 `.constraintSize({ maxWidth, maxHeight })`，但 `maxWidth`/`maxHeight` 不生效：内容横向或纵向溢出。本案例只讨论 constraintSize 未生效的通用机制，不绑定具体场景——组件处于弹窗、浮层还是滚动内容等具体环境，由场景索引另行路由。
+
+#### 根因分析
+
+`constraintSize` 约束的是组件**自身**的最终尺寸，生效前提是组件在该方向已有**尺寸基准**。宽度与高度**各自独立判断**，基准各有三种来源，满足其一即可：
+
+1. 自身显式 `.width()` / `.height()`；
+2. 父容器在该方向给定的**有界约束**（普通页面容器链的正常透传）；
+3. `layoutWeight`（在主轴上分配父容器剩余空间）。
+
+当某一方向的基准来源都不存在时，父子约束关系反转：**不是父组件约束子组件，而是子组件把父组件撑开**——子组件不被父组件约束，按自身自然尺寸布局，`maxWidth`/`maxHeight` 没有基准可触发。无界环境（组件不处于任何有尺寸约束的父容器内）中，宽高两个方向通常同时无基准。
+
+来源 3 的 `layoutWeight` 有**通用条件链**，逐方向核对时不能一见 `layoutWeight` 就算有基准：① 仅 `Row`/`Column` 生效——`Flex`/`Stack`/`Grid` 中不生效；② 只在**父容器主轴**方向提供基准：Column 分配剩余高度、Row 分配剩余宽度，**交叉轴不提供**（Column 里的 `layoutWeight` 不解决宽度基准，Row 里反之亦然）；③ 父容器主轴自身**有界**才有剩余空间可分，无界环境中静默失效。
+
+**辨析：未设置尺寸 ≠ 失效**——判断标准是"该方向有没有基准"，不是"有没有写 width/height"。组件处在普通页面的有界容器链中时（例如 `Scroll` 的非滚动方向会把父容器的有界约束透传给内容列），即使不写 `.width()`，`maxWidth` 也正常生效。不要看到"没写 width"就盲目补 width——先确认组件是否处于无界环境，三个基准来源确实全无才是本案例。
+
+```typescript
+// ❌ 问题代码：无界环境中的组件宽高都没有基准
+Column() {
+  Row() { /* 标题栏 */ }
+  Column() {
+    TextInput()
+    TextArea()   // 内容超高时直接把组件撑出可视区
+  }
+}
+.constraintSize({
+  minWidth: 300,
+  maxWidth: this.screenWidthVp * 0.85,   // 无法生效：宽度方向无基准
+  maxHeight: this.screenHeightVp * 0.65  // 同理失效：高度方向无基准
+})
+```
+
+#### 修复方案
+
+给组件补上该方向的显式尺寸基准，`constraintSize` 随即恢复生效：
+
+```typescript
+// ✅ 修复后：补显式宽度基准，宽度方向约束恢复生效
+Column() {
+  Row() { /* 标题栏 */ }
+  Column() {
+    TextInput()
+    TextArea()
+  }
+}
+.width("90%")                            // 宽度基准
+.constraintSize({
+  minWidth: 300,
+  maxWidth: this.screenWidthVp * 0.85    // 生效：已有宽度基准
+})
+```
+
+#### 要点
+
+- `maxWidth`/`maxHeight` 需要组件在该方向有尺寸基准才能生效，宽高各自独立判断，三来源满足其一即可。
+- `layoutWeight` 不是无条件基准：仅 `Row`/`Column` 的**主轴方向**、且父容器主轴**有界**时才算数；交叉轴、`Flex`/`Stack`/`Grid`、无界父容器中都不算——无界环境补基准只能用显式尺寸。
+- 无基准的本质是**父子约束关系反转**：组件尺寸由子内容决定，子组件不被父组件约束、反而把父组件撑开，max 约束无从触发。
+
+---
+
 ### 尺寸异常 AI 判断规则
 
 1. 如果页面主内容区通过 `RelativeContainer`、`Stack` 或其他布局被顶部区和底部区同时约束，先检查底部区是否保留固定垂直占位，不要只看 `.height(...)`。
@@ -931,13 +997,14 @@ Column() {                    // 页面根容器
    - **固定 padding/margin 占比过大**：容器高度动态收缩时，组件内固定 padding/margin 未同步调整
    - 注意区分"容器高度约束不足"与"未做系统栏避让"两类根因
 7. **检查旋转后尺寸状态同步**：组件在屏幕旋转后出现截断时，先判断宽度是否使用了从窗口尺寸计算出的固定值（如 `px2vp(windowRect.width * 0.65)`、`vp2px(windowWidth)` 等）。优先检查能否使用响应式方式替代（如 `.width('100%')`、`layoutWeight`、百分比宽高），仅在确实无法用响应式方式表达（如需要基于窗口物理尺寸按特定系数计算的自定义布局）时，才需要 `windowSizeChange` 回调中同步更新状态变量。**不要在不必要的情况下引入 `windowSizeChange` 监听来维护一个可以用 `'100%'` 替代的宽度变量**。
-8. **检查 flex 容器溢出截断**：`Row`/`Column`/`Flex` 内子组件被截断或意外压缩时，检查是否正确配置了 `flexShrink`（控制谁被压缩）和 `displayPriority`（控制谁被隐藏，仅在 Flex 单行模式生效），并确保容器设置了主轴尺寸约束。已经使用 `displayPriority` 时还要检查并移除基于宽度推导 `visibleCount`、再 `slice` / `filter` 子元素的重复显隐逻辑。详见 SIZE-04。
+8. **检查 flex 容器溢出截断**：`Row`/`Column`/`Flex` 内子组件被截断或意外压缩时，检查是否正确配置了 `flexShrink`（控制谁被压缩）和 `displayPriority`（控制谁被隐藏，Flex 多行换行模式下无效），并确保容器设置了主轴尺寸约束。已经使用 `displayPriority` 时还要检查并移除基于宽度推导 `visibleCount`、再 `slice` / `filter` 子元素的重复显隐逻辑。详见 SIZE-04。
 9. **检查 DPI 变化后断点计算**：退出自由多窗等场景导致 DPI 变化时，若仅监听 `windowSizeChange` 而 `getWindowDensityInfo()` 返回旧值，VP 宽度计算会出错。必须同时监听 `systemDensityChange`。详见 SIZE-06。
 10. **检查启动页图标截断**：启动页图标显示不全时，检查 `module.json5` 中 `startWindowIcon` 引用的图片尺寸是否超过 256×256。简易启动页模式下图标以原始尺寸居中不缩放，超大图片会被截断。修复方式：替换为合适尺寸图标（方案一）或配置增强启动页 `startWindow`（方案二，API 19+）。详见 SIZE-07。
 11. **检查外层组件宽度**：组件设置了 `.constraintSize()` 但子组件仍溢出时，检查外层组件是否设置了显式 `.width()`。如果外层组件不在任何有宽度约束的父容器内（如弹窗根节点、浮层根节点），则 `constraintSize` 的 `maxWidth`/`maxHeight` 无法生效。必须为外层组件设置 `.width()`。详见 SIZE-08。
 12. **检查旋转后尺寸获取方式**：屏幕旋转后布局未正确更新时，检查是否使用了 `display.on('change')` + `getDefaultDisplaySync()` 获取尺寸。该组合存在回调时 display 属性未更新的风险，应替换为 `window.on('windowSizeChange')`，回调直接携带最新尺寸。详见 SIZE-09。
 13. **检查最小高度与子组件百分比高度的组合**：列表单条记录占满整屏时，检查列表项容器（`ListItem`）是否设置了 `constraintSize({ minHeight })` 且其子组件设置了 `.height('100%')`。设了最小高度后组件高度会和父组件一致，子组件 `100%` 再继承这个被撑大的高度。修法：去掉子组件的百分比高度。详见 SIZE-10。
 14. **检查 layoutWeight 的父容器参照系**：组件使用 `layoutWeight` 之后，有同级组件被截取、无法显示完整，且无法滚动（不限于键盘弹出场景，正常窗口下同样出现）时，检查是否为「固定头栏 + Column(height 100%) + Scroll(layoutWeight 1)」结构——权重参照的父容器高度没扣同级头栏占位，底部内容被顶出视口。修法：父组件 Column 也改设 `layoutWeight(1)` 占剩余空间；不要调 `KeyboardAvoidMode`。详见 SIZE-11。
+15. **检查 constraintSize 的尺寸基准（宽度与高度）**：`maxWidth`/`maxHeight` 不生效时，逐方向核对基准三来源（自身显式尺寸、父容器该方向有界约束、`layoutWeight`）。有界容器链中不写尺寸 max 约束也生效，先辨析再动手；确认无界环境后补对应方向基准。详见 SIZE-39。
 
 ---
 
@@ -1399,7 +1466,7 @@ build() {
 1. **检查容器选择**：页面需要"轮播图/主内容 + 底部固定栏"垂直排列时使用 `Column`；需要"背景 + 悬浮按钮/浮层"层叠效果时使用 `Stack`。
 2. **检查 GridRow 参考系**：变化的是整个页面或窗口时使用 `BreakpointsReference.WindowSize`；变化的是局部面板、卡片、抽屉、底部区域等组件宽度时使用 `BreakpointsReference.ComponentSize`。
 3. **检查遮挡关系**：底部区域遮挡主内容时，检查根容器是否为 `Stack` + `Alignment.Bottom/Top`。
-4. **检查 flex 容器溢出截断**：`Row`/`Column`/`Flex` 中子组件总尺寸超出容器时，检查是否正确配置了 `flexShrink` 和 `displayPriority`（仅 Flex 单行模式生效，详见 SIZE-04）。
+4. **检查 flex 容器溢出截断**：`Row`/`Column`/`Flex` 中子组件总尺寸超出容器时，检查是否正确配置了 `flexShrink` 和 `displayPriority`（Flex 多行换行模式下无效，详见 SIZE-04）。
 5. **检查 DPI 与断点联动**：代码通过 `getWindowDensityInfo()` 获取 DPI 手动计算 VP 宽度来判断断点时，必须同时监听 `windowSizeChange` 和 `systemDensityChange` 两个事件（详见 SIZE-06）。
 6. **检查 Navigation 与分区容器的嵌套顺序**：`Navigation` 与任何分区容器（`SideBarContainer`、`Tabs`、自定义分栏 `Row`/`Column`）组合使用时，Navigation 必须在内层，分区容器在外层。Navigation 包裹分区容器会导致宽屏内容区空白（详见 LAYOUT-06）。
 7. **检查侧边 Tabs 的页签项间距**：LG 下每个自定义 `tabBar` Builder 的页签项根节点必须同时设置 `top`、`bottom` margin（详见 LAYOUT-07）。

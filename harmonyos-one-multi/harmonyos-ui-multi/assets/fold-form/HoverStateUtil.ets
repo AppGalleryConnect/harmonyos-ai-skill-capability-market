@@ -1,221 +1,241 @@
-import display from '@ohos.display';
-import { window, UIContext } from '@kit.ArkUI';
-import { Callback } from '@ohos.base';
+import { display, window, UIContext } from '@kit.ArkUI';
 
 /**
- * HoverStateUtil.ets —— 悬停态判定与折痕几何写入 AppStorage
- *
- * 官方 API：
- * - display.getFoldStatus() / display.getCurrentFoldCreaseRegion()
- * - display.getDefaultDisplaySync().orientation
- * - display.on/off('foldStatusChange') · window.on/off('windowSizeChange')
- *
- * 职责边界：本文件只负责**判定与状态写入**，不负责布局。
- * 分区怎么切、内容保护间距怎么加，见 CreaseAvoidance.ets 与
- * domains/fold-form.md「折痕避让」。
- *
- * 只处理**横折痕**（上下分区）。竖折痕设备的方向判定要走三级检测
- * （轴比 1.35 → 几何评分 0.22 → 方向锁定），见 domains/fold-form.md
- * 「折痕方向要三级判定」，本模板不含方向检测。
- *
- * 相对参考实现修正的四处（均对应 domains/fold-form.md 里已写明的约束）：
- * 1. 方向判定改用 display.Orientation 枚举，不再用裸数字 1/3。
- *    数值本身是对的（LANDSCAPE=1、LANDSCAPE_INVERTED=3），但裸数字读不出语义，
- *    后续维护者无法判断它是否还与 SDK 一致。
- * 2. 折痕厚度按屏幕对应维度的 35% 钳位，超限回退 8vp。与 CreaseAvoidance.ets
- *    同口径——少这道保险时，一次几何误算就让折痕带吃掉整个内容区（悬停态黑屏）。
- * 3. 拿不到折痕数据时回退到「屏幕 50% 分割 + 8vp 薄边估算」，
- *    不再硬编码 topHeight=300 / creaseHeight=24。那两个数字不对应任何设备的实测值，
- *    在小折叠上会把分界线推到屏幕外。
- * 4. 监听按引用注销。参考实现只 on 不 off，页面反复进出会累积监听；
- *    且裸 off('windowSizeChange') 会连带删掉别的组件注册的回调。
- *
- * 换算说明：px→vp 需要 UIContext（全局 px2vp 已废弃，且在多窗口/分屏下基准不对），
- * 所以本文件的换算函数要求调用方传入 UIContext。
+ * 自定义悬停状态参考，Stage / API 20+（Display.getLiveCreaseRegion）。
+ * 范围：手机、折叠屏、平板的单折痕上下分区；多折痕、左右分区另行实现。
+ * 与 CreaseAvoidance.ets 配套；已有窗口/方向服务时合并这些处理，不重复注册。
+ * 只保存 FoldStatus、窗口状态及分区尺寸；不保存播放、输入等业务状态，不统一强制横屏。
+ * enterOrientation 由页面策略指定；undefined 表示沿用现有方向策略。
+ * 旧 SDK 不直接复制本文件，也不将旧折痕接口原样替换为实时接口。
  */
-
-/** 折痕带占屏幕对应维度的上限；超过判定为几何数据异常。 */
-const MAX_CREASE_RATIO: number = 0.35;
-/** 异常或无数据时回退用的折痕物理短边估算值（vp）。 */
-const FALLBACK_CREASE_VP: number = 8;
-
-/**
- * 折痕厚度安全钳位：折痕带不应超过屏幕对应维度的 35%。
- * 超限说明几何数据异常，回退到折痕物理短边的估算值 8vp。
- */
-function clampCreaseThickness(creaseHeightVp: number, screenDimensionVp: number): number {
-  if (screenDimensionVp <= 0) {
-    return creaseHeightVp;
-  }
-  const maxThickness: number = screenDimensionVp * MAX_CREASE_RATIO;
-  if (creaseHeightVp > maxThickness) {
-    return Math.min(creaseHeightVp, FALLBACK_CREASE_VP);
-  }
-  return creaseHeightVp;
+export enum HoverPhase {
+  NORMAL,           // 未半折，或窗口不满足本方案条件。
+  WAITING_GEOMETRY,  // 已半折，根尺寸/折痕暂不能用于上下分区；仍显示普通布局。
+  ACTIVE            // 已按根容器内的折痕边界算出两个高度大于 0 的区域。
 }
 
-/** 悬停态的第二个判定条件：必须是横屏。竖向半折不进悬停布局。 */
-function isLandscapeOrientation(orientation: display.Orientation): boolean {
-  return orientation === display.Orientation.LANDSCAPE
-    || orientation === display.Orientation.LANDSCAPE_INVERTED;
+/** 根容器布局数据；位置相对于当前窗口，单位 vp，未经绘制变换。 */
+export class HoverViewport {
+  widthVp: number = 0;
+  heightVp: number = 0;
+  leftInWindowVp: number = 0;
+  topInWindowVp: number = 0;
 }
 
-function resetHoverState(): void {
-  AppStorage.setOrCreate('isHover', false);
-  AppStorage.setOrCreate('isHoverLandscape', false);
-  AppStorage.setOrCreate('hoverTopHeight', 0);
-  AppStorage.setOrCreate('hoverCreaseHeight', 0);
-  AppStorage.setOrCreate('hoverHasCrease', false);
+export class HoverLayoutState {
+  phase: HoverPhase = HoverPhase.NORMAL;
+  widthVp: number = 0;
+  heightVp: number = 0;
+  displayHeightVp: number = 0;
+  creaseHeightVp: number = 0;
+  actionTopVp: number = 0;
+  actionHeightVp: number = 0;
 }
 
-/**
- * 更新折叠屏悬停状态到 AppStorage。
- *
- * 写入的 key：
- * - isHover           折叠状态是否为 HALF_FOLDED
- * - isHoverLandscape  是否横屏。**悬停布局的判定是 isHover && isHoverLandscape 两个条件**
- * - hoverTopHeight    折痕上边界距根容器顶部的距离（vp）
- * - hoverCreaseHeight 折痕带厚度（vp，已钳位）
- * - hoverHasCrease    折痕几何是否来自真实数据；false 表示走了 50% 兜底
- *
- * 调用时机：
- * 1. 页面 aboutToAppear 时
- * 2. display.on('foldStatusChange') 触发时
- * 3. window.on('windowSizeChange') 触发时（屏幕旋转）
- *
- * @param uiContext 换算 px→vp 用。必须在 loadContent 回调之后才能取到。
- */
-export function updateFoldStatusFromDisplay(uiContext: UIContext): void {
-  let status: display.FoldStatus;
-  try {
-    status = display.getFoldStatus();
-  } catch (e) {
-    console.error('HoverStateUtil: getFoldStatus failed', e);
-    resetHoverState();
-    return;
-  }
-
-  if (status !== display.FoldStatus.FOLD_STATUS_HALF_FOLDED) {
-    resetHoverState();
-    AppStorage.setOrCreate('hoverLayoutDirty', true);
-    return;
-  }
-
-  let topHeightVp: number = 0;
-  let creaseHeightVp: number = 0;
-  let hasCrease: boolean = false;
-  let isHoverLandscape: boolean = false;
-  let screenHeightVp: number = 0;
-
-  try {
-    const disp: display.Display = display.getDefaultDisplaySync();
-    screenHeightVp = uiContext.px2vp(disp.height);
-    isHoverLandscape = isLandscapeOrientation(disp.orientation);
-  } catch (e) {
-    console.error('HoverStateUtil: read display failed', e);
-  }
-
-  try {
-    const region: display.FoldCreaseRegion = display.getCurrentFoldCreaseRegion();
-    if (region && region.creaseRects && region.creaseRects.length > 0) {
-      const rect = region.creaseRects[0];
-      const rawTopVp: number = uiContext.px2vp(rect.top);
-      const rawHeightVp: number = uiContext.px2vp(rect.height);
-      topHeightVp = rawTopVp;
-      creaseHeightVp = clampCreaseThickness(rawHeightVp, screenHeightVp);
-      hasCrease = true;
-    }
-  } catch (e) {
-    console.error('HoverStateUtil: getCurrentFoldCreaseRegion failed', e);
-  }
-
-  if (!hasCrease) {
-    // 无折痕数据仍然进入悬停态：按屏幕 50% 分割 + 薄边估算兜底。
-    // 上层可通过 hoverHasCrease=false 得知这不是真实折痕几何。
-    creaseHeightVp = FALLBACK_CREASE_VP;
-    topHeightVp = screenHeightVp > 0
-      ? Math.max(0, screenHeightVp * 0.5 - creaseHeightVp * 0.5)
-      : 0;
-  }
-
-  AppStorage.setOrCreate('isHover', true);
-  AppStorage.setOrCreate('isHoverLandscape', isHoverLandscape);
-  AppStorage.setOrCreate('hoverTopHeight', topHeightVp);
-  AppStorage.setOrCreate('hoverCreaseHeight', creaseHeightVp);
-  AppStorage.setOrCreate('hoverHasCrease', hasCrease);
-  // 可选通用标记：上层可按需监听此标记触发布局重算。
-  AppStorage.setOrCreate('hoverLayoutDirty', true);
+export interface HoverPolicy {
+  enterOrientation?: window.Orientation;
+  isWindowSupported: (status: window.WindowStatusType) => boolean;
 }
 
-/**
- * 悬停状态监听器。
- *
- * 用法（EntryAbility）：
- *   private hoverListener = new HoverStateListener();
- *
- *   onWindowStageCreate(windowStage: window.WindowStage): void {
- *     windowStage.loadContent('pages/Index', (err) => {
- *       if (err.code) { return; }
- *       // getUIContext 依赖 UIContent，必须在 loadContent 回调内取
- *       this.hoverListener.register(windowStage, windowStage.getMainWindowSync().getUIContext());
- *     });
- *   }
- *
- *   onWindowStageDestroy(): void {
- *     this.hoverListener.unregister();
- *   }
- */
+export type HoverStateCallback = (state: HoverLayoutState) => void;
+
 export class HoverStateListener {
-  private uiContext?: UIContext;
-  private mainWindow?: window.Window;
-  // 保存回调引用，注销时按引用移除；裸 off('事件名') 会删掉别的组件的监听。
-  private sizeChangeCallback?: Callback<window.Size>;
-  private foldStatusCallback?: Callback<display.FoldStatus>;
+  private mainWindow: window.Window;
+  private uiContext: UIContext;
+  private policy: HoverPolicy;
+  private onChange: HoverStateCallback;
+  private viewport: HoverViewport = new HoverViewport();
+  private foldStatus: display.FoldStatus = display.FoldStatus.FOLD_STATUS_UNKNOWN;
+  private windowStatus: window.WindowStatusType = window.WindowStatusType.UNDEFINED;
+  private listening: boolean = false;
+  private disposed: boolean = false;
+  private lastState: string = '';
+  private originalOrientation: window.Orientation | undefined = undefined;
+  private desiredOrientation: window.Orientation | undefined = undefined;
+  private hasOrientationOverride: boolean = false;
+  private orientationRevision: number = 0;
+  private orientationQueue: Promise<void> = Promise.resolve();
 
-  register(windowStage: window.WindowStage, uiContext: UIContext): void {
-    this.uiContext = uiContext;
-    try {
-      this.mainWindow = windowStage.getMainWindowSync();
-    } catch (e) {
-      console.error('HoverStateListener: getMainWindowSync failed', e);
+  private readonly foldCallback: (status: display.FoldStatus) => void = (status) => {
+    this.foldStatus = status;
+    this.refresh();
+  };
+  private readonly sizeCallback: (size: window.Size) => void = () => this.refresh();
+  private readonly displayCallback: (id: number) => void = () => this.refresh();
+  private readonly modeCallback: (mode: display.FoldDisplayMode) => void = () => this.refresh();
+  private readonly statusCallback: (status: window.WindowStatusType) => void = (status) => {
+    this.windowStatus = status;
+    this.refresh();
+  };
+
+  constructor(mainWindow: window.Window, policy: HoverPolicy, onChange: HoverStateCallback) {
+    this.mainWindow = mainWindow;
+    this.uiContext = mainWindow.getUIContext();
+    this.policy = policy;
+    this.onChange = onChange;
+  }
+
+  /** 初始取值与后续事件走同一刷新入口；每个实例只启动一次。 */
+  start(): void {
+    if (this.listening || this.disposed) {
       return;
     }
-
-    updateFoldStatusFromDisplay(uiContext);
-
-    this.sizeChangeCallback = (_size: window.Size) => {
-      if (this.uiContext) {
-        updateFoldStatusFromDisplay(this.uiContext);
-      }
-    };
-    this.foldStatusCallback = (_status: display.FoldStatus) => {
-      if (this.uiContext) {
-        updateFoldStatusFromDisplay(this.uiContext);
-      }
-    };
-
+    this.listening = true;
     try {
-      this.mainWindow.on('windowSizeChange', this.sizeChangeCallback);
-      display.on('foldStatusChange', this.foldStatusCallback);
-    } catch (e) {
-      console.error('HoverStateListener: register failed', e);
+      this.originalOrientation = this.mainWindow.getPreferredOrientation();
+      this.windowStatus = this.mainWindow.getWindowStatus();
+      this.mainWindow.on('windowSizeChange', this.sizeCallback);
+      this.mainWindow.on('windowStatusChange', this.statusCallback);
+      display.on('change', this.displayCallback);
+      if (display.isFoldable()) {
+        display.on('foldStatusChange', this.foldCallback);
+        display.on('foldDisplayModeChange', this.modeCallback);
+        this.foldStatus = display.getFoldStatus();
+      }
+      this.refresh();
+    } catch (error) {
+      console.error(`HoverStateListener start: ${JSON.stringify(error)}`);
+      this.dispose();
     }
   }
 
-  unregister(): void {
-    try {
-      if (this.mainWindow && this.sizeChangeCallback) {
-        this.mainWindow.off('windowSizeChange', this.sizeChangeCallback);
-      }
-      if (this.foldStatusCallback) {
-        display.off('foldStatusChange', this.foldStatusCallback);
-      }
-    } catch (e) {
-      console.error('HoverStateListener: unregister failed', e);
+  /** 由 onAreaChange 提供根容器宽高及窗口内位置；所有相关事件均触发 refresh。 */
+  setViewport(viewport: HoverViewport): void {
+    this.viewport = viewport;
+    this.refresh();
+  }
+
+  private refresh(): void {
+    if (!this.listening) {
+      return;
     }
-    this.sizeChangeCallback = undefined;
-    this.foldStatusCallback = undefined;
-    this.mainWindow = undefined;
-    this.uiContext = undefined;
+    const state: HoverLayoutState = new HoverLayoutState();
+    state.widthVp = Number.isFinite(this.viewport.widthVp) ? Math.max(0, this.viewport.widthVp) : 0;
+    state.heightVp = Number.isFinite(this.viewport.heightVp) ? Math.max(0, this.viewport.heightVp) : 0;
+    state.displayHeightVp = state.heightVp;
+    state.actionHeightVp = state.heightVp;
+    try {
+      const candidate: boolean = this.foldStatus === display.FoldStatus.FOLD_STATUS_HALF_FOLDED &&
+        this.policy.isWindowSupported(this.windowStatus);
+      // 半折且窗口条件满足就按配置请求方向；不能等到已横屏才请求横屏。
+      this.syncOrientation(candidate);
+      if (candidate) {
+        state.phase = HoverPhase.WAITING_GEOMETRY;
+        this.updateRegions(state);
+      }
+    } catch (error) {
+      console.error(`HoverStateListener refresh: ${JSON.stringify(error)}`);
+    }
+    const signature: string = JSON.stringify(state);
+    if (signature !== this.lastState) {
+      this.lastState = signature;
+      this.onChange(state);
+    }
+  }
+
+  private updateRegions(state: HoverLayoutState): void {
+    try {
+      const view: HoverViewport = this.viewport;
+      if (!Number.isFinite(view.widthVp) || !Number.isFinite(view.heightVp) ||
+        !Number.isFinite(view.leftInWindowVp) || !Number.isFinite(view.topInWindowVp) ||
+        view.widthVp <= 0 || view.heightVp <= 0) {
+        return;
+      }
+      const properties: window.WindowProperties = this.mainWindow.getWindowProperties();
+      const currentDisplay: display.Display = properties.displayId === undefined ?
+        display.getDefaultDisplaySync() : display.getDisplayByIdSync(properties.displayId);
+      const region: display.FoldCreaseRegion = currentDisplay.getLiveCreaseRegion();
+      if (!region || region.displayId !== currentDisplay.id || region.creaseRects.length !== 1) {
+        return;
+      }
+      const rect: display.Rect = region.creaseRects[0];
+      // 实时屏幕坐标 px -> 窗口坐标 vp -> 根容器局部坐标 vp。
+      const left: number = this.uiContext.px2vp(rect.left - properties.windowRect.left) - view.leftInWindowVp;
+      const top: number = this.uiContext.px2vp(rect.top - properties.windowRect.top) - view.topInWindowVp;
+      const width: number = this.uiContext.px2vp(rect.width);
+      const height: number = this.uiContext.px2vp(rect.height);
+      // 将 1px 换成 vp 作为边界比较容差；不是折痕厚度、设计间距或设备断点。
+      const epsilon: number = this.uiContext.px2vp(1);
+      const windowWidth: number = this.uiContext.px2vp(properties.windowRect.width);
+      const windowHeight: number = this.uiContext.px2vp(properties.windowRect.height);
+      if (view.leftInWindowVp < -epsilon || view.topInWindowVp < -epsilon ||
+        view.leftInWindowVp + view.widthVp > windowWidth + epsilon ||
+        view.topInWindowVp + view.heightVp > windowHeight + epsilon ||
+        !Number.isFinite(left) || !Number.isFinite(top) || !Number.isFinite(width) || !Number.isFinite(height) ||
+        height <= 0 || width <= height || left > epsilon || left + width < view.widthVp - epsilon ||
+        top <= 0 || top + height >= view.heightVp) {
+        return;
+      }
+      state.phase = HoverPhase.ACTIVE;
+      state.displayHeightVp = top;
+      state.creaseHeightVp = height;
+      state.actionTopVp = top + height;
+      state.actionHeightVp = view.heightVp - state.actionTopVp;
+    } catch (error) {
+      console.error(`HoverStateListener crease: ${JSON.stringify(error)}`);
+    }
+  }
+
+  private syncOrientation(candidate: boolean): void {
+    if (this.policy.enterOrientation === undefined || this.originalOrientation === undefined) {
+      return;
+    }
+    if (candidate) {
+      this.hasOrientationOverride = true;
+      this.enqueueOrientation(this.policy.enterOrientation);
+    } else if (this.hasOrientationOverride) {
+      this.enqueueOrientation(this.originalOrientation);
+    }
+  }
+
+  /** 请求序号跳过未执行的旧请求；已发出的请求等待完成后再执行恢复，不假定可取消。 */
+  private enqueueOrientation(target: window.Orientation): void {
+    if (this.desiredOrientation === target) {
+      return;
+    }
+    this.desiredOrientation = target;
+    const revision: number = ++this.orientationRevision;
+    this.orientationQueue = this.orientationQueue.then(async () => {
+      if (revision !== this.orientationRevision) {
+        return;
+      }
+      if (this.mainWindow.getPreferredOrientation() !== target) {
+        await this.mainWindow.setPreferredOrientation(target);
+      }
+    }).catch((error: Error) => {
+      if (revision === this.orientationRevision) {
+        this.desiredOrientation = undefined;
+      }
+      console.error(`HoverStateListener orientation: ${JSON.stringify(error)}`);
+    });
+  }
+
+  /** 按注册时的回调引用逐项 off；仅覆盖过方向时恢复保存的策略，返回队列以便再次接入前等待。 */
+  dispose(): Promise<void> {
+    if (this.disposed) {
+      return this.orientationQueue;
+    }
+    this.disposed = true;
+    this.listening = false;
+    // 分别回收，单个 API 失败不能阻止其余监听被注销。
+    try { this.mainWindow.off('windowSizeChange', this.sizeCallback); } catch (error) {
+      console.error(`HoverStateListener size cleanup: ${JSON.stringify(error)}`);
+    }
+    try { this.mainWindow.off('windowStatusChange', this.statusCallback); } catch (error) {
+      console.error(`HoverStateListener status cleanup: ${JSON.stringify(error)}`);
+    }
+    try { display.off('change', this.displayCallback); } catch (error) {
+      console.error(`HoverStateListener display cleanup: ${JSON.stringify(error)}`);
+    }
+    try { display.off('foldStatusChange', this.foldCallback); } catch (error) {
+      console.error(`HoverStateListener fold cleanup: ${JSON.stringify(error)}`);
+    }
+    try { display.off('foldDisplayModeChange', this.modeCallback); } catch (error) {
+      console.error(`HoverStateListener mode cleanup: ${JSON.stringify(error)}`);
+    }
+    if (this.hasOrientationOverride && this.originalOrientation !== undefined) {
+      this.enqueueOrientation(this.originalOrientation);
+    }
+    return this.orientationQueue;
   }
 }

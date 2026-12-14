@@ -1,0 +1,230 @@
+{
+  "suite": {
+    "id": "MULTIFORM-SUITE",
+    "name": "一多适配测试用例集（UX适配 + UX健康）"
+  },
+  "adaptTestCases": [
+    {
+      "id": "ADAPT-SIZE-001-FOLD",
+      "issueId": "B02-UI-001",
+      "title": "进入景点页并在折叠屏展开态下检查列表双列居中限宽",
+      "level": "L1",
+      "form": "foldable",
+      "verifyStates": [
+        { "orientation": "collapsed", "breakpoint": "sm" },
+        { "orientation": "expanded", "breakpoint": "md" }
+      ],
+      "domain": "size-layout",
+      "ruleIds": [
+        "R-SL-01",
+        "R-SL-04"
+      ],
+      "page": "features/home/src/main/ets/pages/Attractions.ets",
+      "routeId": "R-B02-ATTRACTIONS",
+      "requires": {
+        "foldable": true
+      },
+      "chainSource": {
+        "issueId": "B02-UI-001",
+        "batchId": "B02",
+        "rootCause": "列表未按断点递增列数、未限宽居中"
+      },
+      "preconditions": {
+        "firstLaunch": false,
+        "loginState": "any",
+        "availableStartAnchors": [
+          "home"
+        ],
+        "startAnchor": {
+          "type": "home",
+          "text": "首页"
+        }
+      },
+      "test_steps": [
+        {
+          "action": "点击底部「首页」入口",
+          "checkpoint": "进入 HomeView，轮播图与首页内容区展示"
+        },
+        {
+          "action": "在首页热门景点区点击「更多」入口",
+          "checkpoint": "进入 Attractions 景点列表页，景点以单列展示"
+        },
+        {
+          "action": "展开折叠屏使窗口宽度进入 md 断点",
+          "checkpoint": "屏幕已展开，窗口宽度处于 md 断点，页面布局发生重排"
+        },
+        {
+          "action": "查看页面 UI 结构判定滑动：区分水平/垂直滚动组件；对垂直滚动组件下滑回顶（连续2次无变化即停），逐屏上滑检查中间区域，到底检查底部导航栏遮挡",
+          "checkpoint": "景点列表双列居中限宽，各区域无重叠压盖、无边缘裁切，滚动条随内容收窄不贴屏幕边缘"
+        }
+      ],
+      "expected_result": "折叠屏展开 md 断点下景点列表双列、内容居中限宽、滚动条不贴边",
+      "postconditions": "设备形态已恢复初始状态；可继续其他测试"
+    },
+    {
+      "id": "ADAPT-SIZE-001-TAB",
+      "issueId": "B02-UI-001",
+      "title": "进入景点页并在平板横屏 lg 下检查列表三列居中限宽",
+      "level": "L1",
+      "form": "tablet",
+      "verifyStates": [
+        { "orientation": "portrait", "breakpoint": "sm" },
+        { "orientation": "landscape", "breakpoint": "lg" }
+      ],
+      "domain": "size-layout",
+      "ruleIds": [
+        "R-SL-01",
+        "R-SL-04"
+      ],
+      "page": "features/home/src/main/ets/pages/Attractions.ets",
+      "routeId": "R-B02-ATTRACTIONS",
+      "requires": {
+        "models": [
+          "<横屏可达lg的设备model>"
+        ]
+      },
+      "chainSource": {
+        "issueId": "B02-UI-001",
+        "batchId": "B02",
+        "rootCause": "列表未按断点递增列数、未限宽居中"
+      },
+      "preconditions": {
+        "firstLaunch": false,
+        "loginState": "any",
+        "availableStartAnchors": [
+          "home"
+        ],
+        "startAnchor": {
+          "type": "home",
+          "text": "首页"
+        }
+      },
+      "test_steps": [
+        {
+          "action": "点击底部「首页」入口",
+          "checkpoint": "进入 HomeView，首页内容区展示"
+        },
+        {
+          "action": "在首页热门景点区点击「更多」入口",
+          "checkpoint": "进入 Attractions 景点列表页"
+        },
+        {
+          "action": "旋转设备至横屏使窗口宽度跨过 840vp 进入 lg 断点",
+          "checkpoint": "屏幕已横屏，窗口宽度处于 lg 断点，页面布局发生重排"
+        },
+        {
+          "action": "查看页面 UI 结构判定滑动并逐屏检查遮挡",
+          "checkpoint": "景点列表三列居中限宽，滚动条随内容收窄不贴屏幕边缘"
+        }
+      ],
+      "expected_result": "平板横屏 lg 断点下景点列表三列、内容居中限宽、滚动条不贴边",
+      "postconditions": "设备形态已恢复初始状态；可继续其他测试"
+    },
+    {
+      "id": "ADAPT-GLOB-001-PHONE",
+      "issueId": "B03-GLOB-001",
+      "title": "在当前设备启动应用检查入口页加载与导航栏展示",
+      "level": "L1",
+      "form": "phone",
+      "domain": "global-adaptation",
+      "ruleIds": [
+        "R-GA-01"
+      ],
+      "page": "entry/src/main/ets/pages/Index.ets",
+      "routeId": "R-ENTRY",
+      "chainSource": {
+        "issueId": "B03-GLOB-001",
+        "batchId": "B03",
+        "rootCause": "module.json5 deviceTypes 声明"
+      },
+      "preconditions": {
+        "firstLaunch": false,
+        "loginState": "any",
+        "availableStartAnchors": [
+          "home"
+        ],
+        "startAnchor": {
+          "type": "home",
+          "text": "首页"
+        }
+      },
+      "test_steps": [
+        {
+          "action": "启动应用进入入口页",
+          "checkpoint": "应用启动无闪退，Index 入口页加载完成"
+        },
+        {
+          "action": "观察入口页底部导航栏与内容区",
+          "checkpoint": "底部四 Tab（首页/门票/导览/我的）可见，首页内容区展示"
+        }
+      ],
+      "expected_result": "应用在当前设备安装并启动成功，入口页完整加载",
+      "postconditions": "操作完成；可继续其他测试"
+    }
+  ],
+  "funcTestCases": [],
+  "uxHealthTestCases": [
+    {
+      "id": "UX-HEALTH-HOME-001-PHONE",
+      "issueIds": [
+        "B01-UI-001",
+        "B01-UI-002"
+      ],
+      "title": "首页执行UX健康检查 - phone",
+      "level": "L1",
+      "category": "ux-health",
+      "form": "phone",
+      "page": "features/home/src/main/ets/pages/HomeView.ets",
+      "routeId": "R-B01-HOME",
+      "requires": {
+        "phone": true
+      },
+      "preconditions": {
+        "firstLaunch": false,
+        "loginState": "any",
+        "availableStartAnchors": [
+          "home"
+        ],
+        "startAnchor": {
+          "type": "home",
+          "text": "首页"
+        }
+      },
+      "test_steps": [
+        {
+          "action": "从本例起始锚点按路由进入目标页面，并设置本例要求的设备形态",
+          "checkpoint": "目标页面及设备形态符合用例要求"
+        },
+        {
+          "action": "按所选 ux-judge 的公开证据要求采集页面、滚动、键盘及弹窗场景；不存在的场景记录不适用原因",
+          "checkpoint": "截图与布局树成对保存；阶段3填写 capturePoints 和每个检测项的 evidence，交由 ux-judge 判定"
+        }
+      ],
+      "expected_result": "所选 ux-judge 的检测项通过；不适用项由该 Skill 按其规则判定，不能用执行跳过代替",
+      "postconditions": null,
+      "detectionItems": [
+        "UX-H-01",
+        "UX-H-02",
+        "UX-H-03",
+        "UX-H-04",
+        "UX-H-05",
+        "UX-H-06"
+      ]
+    }
+  ],
+  "summary": {
+    "totalCases": 4,
+    "adapt": 3,
+    "funcL0": 0,
+    "uxHealth": 1,
+    "deviceTypeCoverage": {
+      "ADAPT-SIZE-001": [
+        "foldable",
+        "tablet"
+      ],
+      "ADAPT-GLOB-001": [
+        "phone"
+      ]
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "caseId": "HOME-SCROLL",
+  "evidence_schema": "ux-judge.evidence/v1",
+  "capturePoints": [
+    {
+      "id": "home_top",
+      "description": "首页滑动前"
+    },
+    {
+      "id": "home_scrolled",
+      "description": "首页向上滑动后"
+    }
+  ],
+  "detectionItems": [
+    {
+      "itemId": "UX-H-02",
+      "evidence": {
+        "before_scroll": [
+          "home_top"
+        ],
+        "after_scroll": [
+          "home_scrolled"
+        ]
+      }
+    }
+  ]
+}

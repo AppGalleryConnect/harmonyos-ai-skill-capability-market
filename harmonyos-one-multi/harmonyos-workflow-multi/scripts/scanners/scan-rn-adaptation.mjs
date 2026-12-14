@@ -5,7 +5,6 @@ import path from 'node:path';
 
 const target = path.resolve(process.argv[2] ?? '.');
 const scannerPath = path.resolve(process.argv[1]);
-const scannerTestPath = path.resolve(path.dirname(scannerPath), '../../evals/test-scan-rules.mjs');
 const ignored = new Set([
   '.git', '.hg', '.idea', '.hvigor', 'node_modules', 'oh_modules',
   'dist', 'build', 'out', 'coverage', '.rnohmulti', '.onemulti', '.preview',
@@ -385,7 +384,7 @@ const rules = [
 const warnings = [];
 
 function collectFiles(entry, files = []) {
-  if ([scannerPath, scannerTestPath].includes(path.resolve(entry))) return files;
+  if (path.resolve(entry) === scannerPath) return files;
   let stat;
   try {
     stat = fs.lstatSync(entry);

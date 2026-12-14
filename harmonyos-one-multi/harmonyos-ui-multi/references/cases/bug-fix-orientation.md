@@ -1,5 +1,7 @@
 # 方向适配实际案例
 
+> 适用场景：`方向与旋转` 域的方向策略、页面级方向锁、分屏边界和旋转性能。
+
 实际项目中遇到的设备方向适配问题及解决方案，供类似场景参考复用。
 
 ## 目录
@@ -324,6 +326,8 @@ this.windowClass.setPreferredOrientation(window.Orientation.AUTO_ROTATION_RESTRI
 
 ### 解决方案
 
+本案例是手动调用窗口 API 的方案。若工程使用 API 19+ 的 Navigation，且满足全屏主窗口、Navigation 占满应用页面、STANDARD 目的页条件，可改用每页 `preferredOrientation` 由系统交接，见 [三级配置与页面级示例](../window-rotation-configuration.md#页面级配置navigation-自动交接)；不要与本案例的手动恢复同时使用。以下查询策略的写法需要 API 12+，旧版本由现有方向管理器记录策略。
+
 进入特定方向页面时保存当前方向，退出时（`aboutToDisappear`）恢复。
 
 ```typescript
@@ -350,7 +354,7 @@ struct VideoPlayPage {
 }
 ```
 
-> 注意：如果使用 Navigation 组件进行页面导航，需要在每个需要特定方向的页面的 `onShown`/`onHidden` 中处理方向切换，因为 Navigation 页面切换时不会触发 `aboutToAppear`/`aboutToDisappear`（与 Tabs 的懒创建机制类似）。
+> 注意：Navigation 页面可能驻留在路由栈中，隐藏时未销毁，不能只依赖组件的 `aboutToAppear`/`aboutToDisappear`。继续使用窗口级 API 时，应在工程现有的路由显示/隐藏机制（如 `onShown`/`onHidden`）交接方向，并串行处理异步调用，避免旧页面回调覆盖新页面。
 
 ### Navigation 场景的适配
 
@@ -374,7 +378,7 @@ NavDestination() {
 |---|---|
 | **进入时保存、退出时恢复** | 必须成对调用 `setPreferredOrientation()` |
 | **窗口方向是全局状态** | 页面跳转不会自动恢复，需手动处理 |
-| **Navigation 场景用 `onShown`/`onHidden`** | Navigation 页面不触发 `aboutToAppear`/`aboutToDisappear` |
+| **Navigation 按所选层级交接** | 满足前提的 API 19+ 页面属性由系统交接；手动窗口 API 路径匹配显示/隐藏生命周期，不假设隐藏时必销毁 |
 | **Tabs 场景用 `onChange`** | 参考 [案例 2](#案例-2tabs--swiper-场景下短视频页方向锁定-bug) |
 
 ---

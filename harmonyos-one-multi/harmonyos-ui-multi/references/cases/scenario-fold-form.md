@@ -1,5 +1,7 @@
 # 场景开发案例集
 
+> 适用场景：`折叠形态与折痕` 域的折叠开合焦点、悬停分屏、折痕避让和转场。
+
 ## 目录
 
 - [场景1：列表与瀑布流折叠开合阅读焦点恢复](#场景1列表与瀑布流折叠开合阅读焦点恢复)
@@ -30,44 +32,79 @@
 
 > 来源：示例代码 [SmallWindowScene](https://gitcode.com/harmonyos_samples/SmallWindowScene)、[折叠屏应用开发 - 可滑动组件的阅读焦点不偏移](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-foldable-guide#section186893019118)
 
-### 步骤 1：List 组件——记录索引 + 折展后恢复
+### 步骤 1：List 组件——记录索引，在新布局完成后恢复
 
-通过 `onScrollIndex()` 监听当前可见的首项索引，在 `foldStatusChange` 回调中用 `scrollToIndex()` 恢复位置：
+优先保留同一个 List 节点和 Scroller，仅调整列数、尺寸等属性。确需恢复阅读位置时，用 `onScrollIndex` 记录首个可见项；切换前保存，完成新布局后再 `scrollToIndex`。不要在 `foldStatusChange` 中立即恢复，此时列表可能仍使用旧尺寸。
+
+下面的 API 12+ 示例由父页面传入 `columns` 和 `hovering`。它们变化时保存阅读位置，通过 `UIContext.postFrameCallback()` 的帧后空闲回调恢复；请求序号防止旧回调覆盖后一次切换，离场后停止恢复。业务数据保持原有稳定顺序；若会插入/删除，应按条目 ID 查找新的索引。
 
 ```typescript
-import display from '@ohos.display';
+import { FrameCallback } from '@kit.ArkUI';
 
-private listScroller: Scroller = new Scroller();
-@State currentIndex: number = 0;
+class ReadingRestoreFrame extends FrameCallback {
+  private restore: () => void;
 
-aboutToAppear(): void {
-  let callback: Callback<display.FoldStatus> = (data: display.FoldStatus) => {
-    if (data === display.FoldStatus.FOLD_STATUS_EXPANDED) {
-      this.listScroller.scrollToIndex(this.currentIndex);
-    } else if (data === display.FoldStatus.FOLD_STATUS_FOLDED) {
-      this.listScroller.scrollToIndex(this.currentIndex);
-    }
-  };
-  try {
-    display.on('foldStatusChange', callback);
-  } catch (error) {
-    hilog.error(0x0000, TAG, `Failed to register callback. Code: ${error.code}`);
+  constructor(restore: () => void) {
+    super();
+    this.restore = restore;
+  }
+
+  onIdle(_timeLeftInNano: number): void {
+    this.restore();
   }
 }
 
-build() {
-  List({ space: 16, scroller: this.listScroller }) {
-    // ...列表项
+@Component
+export struct ReadingListExample {
+  @Prop items: string[] = [];
+  @Prop @Watch('onLayoutChanged') columns: number = 1;
+  @Prop @Watch('onLayoutChanged') hovering: boolean = false;
+  private listScroller: Scroller = new Scroller();
+  private firstVisibleIndex: number = 0;
+  private pendingIndex: number = -1;
+  private restoreRevision: number = 0;
+  private active: boolean = false;
+
+  aboutToAppear(): void { this.active = true; }
+  aboutToDisappear(): void {
+    this.active = false;
+    this.restoreRevision += 1;
   }
-  .onScrollIndex((start: number) => {
-    this.currentIndex = start;
-  })
+
+  private onLayoutChanged(): void {
+    if (!this.active) { return; }
+    if (this.pendingIndex < 0) { this.pendingIndex = this.firstVisibleIndex; }
+    const revision: number = ++this.restoreRevision;
+    this.getUIContext().postFrameCallback(new ReadingRestoreFrame(() => {
+      if (!this.active || revision !== this.restoreRevision) { return; }
+      if (this.items.length === 0) { this.pendingIndex = -1; return; }
+      const index: number = Math.min(this.pendingIndex, this.items.length - 1);
+      this.listScroller.scrollToIndex(index, false, ScrollAlign.START);
+      this.firstVisibleIndex = index;
+      this.pendingIndex = -1;
+    }));
+  }
+
+  build() {
+    List({ scroller: this.listScroller }) {
+      ForEach(this.items, (item: string) => {
+        ListItem() { Text(item).width('100%') }
+      }, (item: string) => item)
+    }
+    .lanes(this.columns)
+    .width('100%').height('100%')
+    .onScrollIndex((start: number) => {
+      if (this.pendingIndex < 0) { this.firstVisibleIndex = start; }
+    })
+  }
 }
 ```
 
-关键点：`onScrollIndex()` 持续记录可见区域首项索引，`foldStatusChange` 回调中无论展开还是折叠，都用 `scrollToIndex()` 跳回到记录的索引，确保用户正在阅读的条目重新出现在视野中。
+此示例保持 ReadingListExample 实例存在。若整个组件会被条件分支销毁，应将阅读索引与待恢复状态提升到不被销毁的父页面/服务，新 List 创建后再恢复。
 
-> 来源：[Index.ets](https://gitcode.com/harmonyos_samples/SmallWindowScene/blob/master/entry/src/main/ets/pages/Index.ets)
+这是根据官方阅读焦点示例整理的保存/恢复写法；`hovering` 用于通知组件发生形态切换，不是用窗口宽度猜测悬停。工程已有布局完成通知或恢复调度时，接入现有方法，不再并存第二套恢复任务。只在两套 List 之间复用同一个 Scroller，不能替代上述处理。
+
+> 参考：[SmallWindowScene / Index.ets](https://gitcode.com/harmonyos_samples/SmallWindowScene/blob/master/entry/src/main/ets/pages/Index.ets)。
 
 ### 步骤 2：WaterFlow 组件——SLIDING_WINDOW 模式自动保持焦点
 
@@ -95,7 +132,7 @@ WaterFlow({ layoutMode: WaterFlowLayoutMode.SLIDING_WINDOW }) {
 
 ### 步骤 3：布局驱动——断点而非折叠状态
 
-上述 List 和 WaterFlow 的布局切换应通过 `windowSizeChange` 监听断点变化来驱动，而非直接使用 `foldStatusChange` 驱动布局。`foldStatusChange` 仅用于触发焦点恢复（`scrollToIndex`），布局本身的切换由断点系统统一管理：
+上述 List 和 WaterFlow 的布局切换应通过 `windowSizeChange` 监听断点变化来驱动，而非直接使用 `foldStatusChange` 驱动布局。`foldStatusChange` 可通知保存阅读位置，恢复应在列表新布局完成后执行；布局列数由断点系统统一管理。悬停分区另按场景3、4处理：
 
 ```typescript
 // EntryAbility 中注册窗口尺寸监听
@@ -113,7 +150,7 @@ get waterFlowColumnsTemplate() {
 }
 ```
 
-关键点：页面布局用断点驱动，焦点恢复用 `foldStatusChange` 驱动——两者职责分离。这样在分屏、悬浮窗等窗口变化但折叠状态未改变的场景下，布局也能正确响应。
+关键点：列数随实际窗口/容器宽度变化，阅读位置在切换前保存、新布局后恢复。分屏和悬浮窗也会改变列数，不能只监听折叠事件。
 
 > 来源：[EntryAbility.ets](https://gitcode.com/harmonyos_samples/SmallWindowScene/blob/master/entry/src/main/ets/entryability/EntryAbility.ets)、[折叠屏应用开发 - 适配应用界面开合连续](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-foldable-guide#section186893019118)
 
@@ -147,7 +184,7 @@ private switchLayout(nextMode: string) {
 }
 ```
 
-关键点：折展时布局模式的切换必须用 `animateTo` 包裹，框架会自动对受影响组件的宽度和位置做插值动画，满足 4.2"连续动效而非硬切换"的要求。
+关键点：需要对尺寸和位置变化添加过渡时，可在 `animateTo` 中更新可动画属性；列数等离散布局变化是否需要额外转场，按实际组件选择，不要求所有折展切换都套用同一动效。
 
 ### 步骤 2：TransitionEffect 为组件添加折展转场效果
 
@@ -169,263 +206,229 @@ ArticleCard({ item })
 
 ## 场景3：视频播放悬停态分屏适配
 
-**场景描述：**
+### 选型与官方代码来源
 
-视频播放类应用在折叠屏上运行。用户将设备半折后立在桌面上（悬停态），希望上半屏显示视频画面，下半屏显示播放控制按钮，实现免手持观看。进入悬停态后，页面需要重新布局——原有的全屏视频页面不再适用，需要将展示区（视频画面）和操作区（控制按钮）分别放到上半屏和下半屏，同时折痕区域不能放置任何内容。
+视频画面、专辑或通话画面适合移到上半屏，播放、收藏、进度等操作放在下半屏。适配需要同时处理系统分区与分区内的内容布局；业务数据、控制器和资源继续沿用原工程。
 
-问题的根因：悬停态下屏幕被折痕分为上下两部分，如果不做适配，视频画面和控制按钮可能横跨折痕，导致折痕处的内容变形、触摸不灵敏，且没有利用上下分区"上浏览下交互"的免手持优势。
+| 官方来源 | 适用内容 | 引用边界 |
+|---|---|---|
+| [FoldedHover](https://gitcode.com/HarmonyOS_Samples/FoldedHover)，参考版本 `2281d1da7edc28b81219f419d1a183984cca077a` | 三种实现路径；`Index.ets`、`WindowUtil.ets` 与悬停页面之间的完整依赖 | 历史示例的横屏/断点条件和页面重置逻辑不作为所有业务默认值；不能只摘状态判断 |
+| [OpenHarmony MusicPlayer](https://gitcode.com/openharmony/applications_app_samples/tree/master/code/SystemFeature/Media/MusicPlayer) | 展示区/播控区拆分，`MusicPlayerPage.ets` 与 `WindowModel.ets` 配套 | API 12 历史案例，借鉴职责划分；方向枚举、条件节点写法按当前 SDK 重新选择 |
+| [MultiDeviceLibrary](https://gitcode.com/HarmonyOS_Samples/MultiDeviceLibrary)，参考版本 `d09145845f35309ed02d6ea370af29a786952db7` | `HoverDataStore`、`OrientationController` 的职责分离，实时折痕和方向快照 | 库整体要求以其 README 为准；借鉴必要机制，不强制引入整个场景库，也不扩展本 Skill 的设备范围 |
 
-**多设备体验标准：**
+新适配先按页面结构选择 FolderStack 或 FoldSplitContainer；已有自定义方案只修已确认的缺陷。组件条件及版本见 [折展域说明](../../domains/fold-form.md#悬停态)。下文分别给出接入代码，不将两种系统组件的条件混用。
 
-长视频、短视频、直播、通话、会议、拍摄类应用需针对折叠屏的悬停态进行单独适配。在界面布局设计时充分考虑悬停态下不同屏幕区域的可视角度及交互难易度。下半屏区域内可放置交互操作，上半屏区域内进行信息显示，呈现浏览型内容。交互型控件，例如弹出框、半模态，在下半屏显示；跟随上下文的控件，例如菜单，跟随触发元素所在侧的屏幕显示。
+### FolderStack：通用展示区与操作区
 
-> 来源：[折叠屏应用开发 - UX体验建议 - 悬停态适配](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-foldable-guide)
-
-**解决方案：**
-
-使用 FolderStack 组件实现悬停态分屏。FolderStack 继承自 Stack，通过 `upperItems` 指定需要移到上半屏的子组件 ID，其余组件自动堆叠在下半屏，折痕区域自动避让。这是系统推荐的方式，开发简单，无需手动获取折痕位置。
-
-> 来源：[折叠屏悬停态最佳实践](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-folded-hover)、示例代码 [FoldedHover](https://gitcode.com/harmonyos_samples/FoldedHover)
-
-### 步骤 1：使用 FolderStack 划分上下屏内容
-
-将视频画面组件的 ID 注册到 `upperItems`，使其在悬停态时自动移到上半屏；播放控制和标题等组件不注册 ID，自动堆叠在下半屏：
+参考资产：[NativeHoverLayout.ets](../../assets/fold-form/NativeHoverLayout.ets)，Stage / API 12+。它封装 FolderStack 的两个直接子区域，用 `onHoverStatusChange` 的 `isHoverMode` 更新 Builder 参数；业务状态保存在调用页面。
 
 ```typescript
-FolderStack({ upperItems: ['upper'] }) {
-  // 视频画面：注册到 upperItems，悬停态自动移到上半屏
-  VideoPlayView({ avPlayerUtil: this.avPlayerUtil })
-    .id('upper')
+import { NativeHoverLayout } from './NativeHoverLayout';
 
-  // 播放控制：未注册 ID，悬停态自动堆叠在下半屏
-  VideoControlView({ avPlayerUtil: this.avPlayerUtil })
+@Entry
+@Component
+struct HoverPage {
+  @State private playing: boolean = false;
+  @State private progress: number = 0;
 
-  // 标题栏：未注册 ID，悬停态自动堆叠在下半屏
-  BackTitleView({
-    title: Const.PAGE_TITLES[0]
-  })
-}
-```
-
-关键点：`FolderStack` 在非悬停态时表现为普通 Stack（所有子组件堆叠），进入悬停态后自动将 `upperItems` 中的组件移到上半屏、其余组件留在下半屏、折痕区域自动避让。开发者无需手动计算折痕位置。
-
-> 来源：[HoverUseFolderStack.ets](https://gitcode.com/harmonyos_samples/FoldedHover/blob/master/entry/src/main/ets/view/hoverview/HoverUseFolderStack.ets)
-
-### 步骤 2：配置悬停态属性和事件
-
-设置过渡动效、自动旋转，并监听折叠状态和悬停状态变化：
-
-```typescript
-FolderStack({ upperItems: ['upper'] }) {
-  // ...子组件
-}
-.enableAnimation(true)   // 开启进入/退出悬停态的过渡动效，默认 true
-.autoHalfFold(true)      // 半折叠态自动旋转，默认 true
-.onFolderStateChange((msg) => {
-  // 折叠状态变化回调
-  if (msg.foldStatus === FoldStatus.FOLD_STATUS_EXPANDED) {
-    console.info("展开态")
-  } else if (msg.foldStatus === FoldStatus.FOLD_STATUS_HALF_FOLDED) {
-    console.info("半折叠态（悬停态）")
+  @Builder
+  displayContent(hovering: boolean) {
+    Column() {
+      Text(hovering ? '上半屏展示内容' : '普通展示内容')
+    }.width('100%').height('100%')
   }
-})
-.onHoverStatusChange((msg) => {
-  // 悬停状态变化回调，可获取 isHoverMode、appRotation、windowStatusType
-  console.info('isHoverMode:' + msg.isHoverMode)
-  console.info('appRotation:' + msg.appRotation)
-})
-.alignContent(Alignment.Bottom)
-.height("100%")
-.width("100%")
+
+  @Builder
+  actionContent(hovering: boolean) {
+    Column() {
+      Scroll() {
+        Text(hovering ? '下半屏次要信息' : '普通操作区信息')
+      }.layoutWeight(1).width('100%')
+      Slider({ value: this.progress, min: 0, max: 100 })
+        .onChange((value: number) => { this.progress = value; }).flexShrink(0)
+      Button(this.playing ? '暂停' : '播放')
+        .onClick(() => { this.playing = !this.playing; }).flexShrink(0)
+    }.width('100%').height('100%')
+  }
+
+  build() {
+    Stack() {
+      NativeHoverLayout({
+        displayBuilder: this.displayContent,
+        actionBuilder: this.actionContent,
+        autoRotateWhenLocked: true
+      })
+    }.width('100%').height('100%')
+  }
+}
 ```
 
-关键点：`enableAnimation(true)` 让进入/退出悬停态时有平滑过渡动画；`onFolderStateChange` 和 `onHoverStatusChange` 可用于在状态变化时执行额外逻辑（如切换控制栏显隐）。FolderStack 必须撑满页面全屏（`height: "100%", width: "100%"`），否则只作为普通 Stack 使用。
+这里的文字和进度百分比用于演示结构；接入业务时调用原有展示、播放和进度组件，不复制示例文字或建立另一份播放状态。两个 Builder 在普通态和悬停态都读取页面中同一份 `playing/progress`。
 
-> 来源：[FolderStack API 参考](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-container-folderstack)、[折叠屏悬停态最佳实践](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-folded-hover)
+FolderStack 的接入条件：
 
-### 步骤 3：使用 FoldSplitContainer 实现固定分栏（可选）
+- `upperItems` 匹配展示区域直接子节点的 `.id()`；其余直接子节点在悬停时进入下半屏。
+- 容器和父布局撑满页面，不将 FolderStack 的父节点写成 `if/else`。需要改变内容时调整区域内属性；有状态组件不应分别放进两套条件分支。
+- 使用原生 `isHoverMode`；不要再用 `pageWidth >= 某阈值` 或仅用 `HALF_FOLDED` 覆盖它。
+- `autoRotateWhenLocked` 映射到 `.autoHalfFold()`：`true` 沿用系统组件默认行为，仅在系统自动旋转关闭时控制半折自动旋转；`false` 时需要由已有窗口方向管理逻辑提供所需方向。它不是悬停总开关，见 [方向策略](../window-rotation-policy.md)。
 
-如果需要严格分栏、互不遮挡（而非 Stack 的层叠覆盖），可以使用 FoldSplitContainer。它提供 primary 和 secondary 两个独立区域，支持展开态/悬停态/折叠态分别配置分栏比例：
+容器只负责分区。安全区、List 阅读位置、主要按钮尺寸和区域内弹层仍需按 [分区内的内容约束](#分区内的内容约束) 处理。
+
+> 来源：[FolderStack API](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-container-folderstack)、[官方悬停最佳实践](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-folded-hover)。
+
+### FoldSplitContainer：固定二分栏或三分栏
+
+页面在普通态和悬停态都适合固定二分栏或三分栏时采用。下面是接口结构片段，`primaryArea/secondaryArea` 为工程 Builder；各布局选项应填入页面需要的方向、比例等配置，而不是把空配置视为完整业务方案：
 
 ```typescript
 import { FoldSplitContainer } from '@kit.ArkUI';
 
 FoldSplitContainer({
   primary: () => {
-    this.primaryArea()   // 上半屏：视频画面
+    this.primaryArea();
   },
   secondary: () => {
-    this.secondaryArea() // 下半屏：控制面板
-  }
+    this.secondaryArea();
+  },
+  expandedLayoutOptions: {},
+  hoverModeLayoutOptions: {},
+  foldedLayoutOptions: {}
 })
 ```
 
-选择依据：如果上下两部分内容需要叠加显示（如视频画面 + 悬浮控制条），选 FolderStack；如果需要严格分栏、互不遮挡（如游戏画面 + 独立操作面板），选 FoldSplitContainer。
+`primaryArea`、`secondaryArea` 是工程的 Builder。需要侧栏时再提供 `extra`。当前 API 的悬停条件包含窗口宽度大于 600vp、横屏半折；该条件只属于此系统组件，不推广到其他方案。比例值是区域比值，不能按百分数理解。
 
-> 来源：[FoldSplitContainer API 参考](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ohos-arkui-advanced-foldsplitcontainer)
-
----
+> 来源：[FoldSplitContainer API](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ohos-arkui-advanced-foldsplitcontainer)。
 
 ## 场景4：悬停态折痕区域避让
 
-**场景描述：**
+### 自定义方案的文件与适用范围
 
-视频播放类应用在悬停态下需要将视频画面和详情面板分别放在上下半屏，但 FolderStack / FoldSplitContainer 的自动避让无法满足需求（例如需要自定义悬停触发条件或窗口旋转策略），需要手动获取折痕区域并计算布局。此时，上半屏视频画面的下边界应锚定在折痕上边界，下半屏控制面板的上边界应锚定在折痕下边界，折痕区域本身不放置任何内容，并且内容还需再向折痕方向留出安全间距。
+只有系统组件无法满足需求，或工程已有自定义方案时使用。两个参考文件需要配套接入：
 
-问题的根因：手动实现悬停态布局时，`getCurrentFoldCreaseRegion()` 返回的是全局坐标系下的折痕矩形（单位 px），必须正确转换为页面相对坐标（vp）后才能用于布局计算。如果坐标系转换出错或直接使用像素值，会导致避让区域偏上/偏下，内容被折痕遮挡。
+- [HoverStateUtil.ets](../../assets/fold-form/HoverStateUtil.ets)：监听 `foldStatusChange`、窗口/显示变化，执行方向请求，读取实时折痕并计算区域。
+- [CreaseAvoidance.ets](../../assets/fold-form/CreaseAvoidance.ets)：由 `onAreaChange` 提供根容器宽高和窗口内位置，再按计算结果放置两个业务区域。
 
-**多设备体验标准：**
+范围是 API 20+、全屏主窗口（`WindowStatusType.FULL_SCREEN`）、单条横向折痕的上下分区。多折痕、左右分区和旧 SDK 需另行适配。已有窗口或方向管理模块时，合并必要事件和计算方法，不重复注册另一套监听；也不再叠加 FolderStack 的系统分区。
 
-悬停态时，中间弯折区域难以操作且显示内容会变形。长视频、短视频、直播、通话、会议、拍摄类应用需针对折痕区域进行避让适配。上半屏内容由中线向上避让 16 vp (3 毫米)、下半屏内容由中线向下避让 40 vp (7 毫米)。
+### 先明确页面的方向策略
 
-> 来源：[折叠屏应用 UX 体验标准](https://developer.huawei.com/consumer/cn/doc/design-guides/ux-guidelines-foldable-screen-0000001807866557)、[应用设计最佳实践](https://developer.huawei.com/consumer/cn/doc/design-guides/practices-overview-0000001746498066)
+| 页面策略 | `enterOrientation` | 行为 |
+|---|---|---|
+| 沿用窗口/系统方向 | `undefined` | 不调用 setPreferredOrientation；折痕可用于当前根容器的上下分区时显示悬停布局 |
+| 半折时主动请求某方向 | 页面明确选定的 `window.Orientation` | 检测到半折后先请求目标方向；窗口/根尺寸更新后重算分区；退出恢复调用前的方向策略 |
 
-**解决方案：**
-
-使用 `display.on('foldStatusChange')` 监听折叠状态变化判断悬停态，通过 `getCurrentFoldCreaseRegion()` 获取折痕区域并转换为 vp，按折痕边界分配上下半屏空间，折痕区域用空白占位。
-
-> 来源：示例代码 [FoldedHover](https://gitcode.com/harmonyos_samples/FoldedHover)、[折叠屏悬停态最佳实践](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-folded-hover)
-
-### 步骤 1：监听折叠状态，判断悬停态
-
-通过 `foldStatusChange` 回调检测半折叠状态，结合设备方向判断是否进入悬停态：
+例如，需求明确是“临时转横屏，随后遵循传感器及旋转锁”时可选 `USER_ROTATION_LANDSCAPE`；竖向上下分区或其他旋转语义应选择相应策略。这是页面参数，不是按机型写死的默认规则。
 
 ```typescript
-import display from '@ohos.display';
+import { window } from '@kit.ArkUI';
+import { CreaseAvoidance } from './CreaseAvoidance';
+import { HoverLayoutState } from './HoverStateUtil';
 
-@State isHover: boolean = false
+@Entry
+@Component
+struct CustomHoverPage {
+  @State private pageActive: boolean = true;
 
-private onFoldStatusChange: Callback<display.FoldStatus> = (data: display.FoldStatus) => {
-  try {
-    let orientation: display.Orientation = display.getDefaultDisplaySync().orientation;
-    // 悬停态判断：半折叠 + 横屏
-    if (data === display.FoldStatus.FOLD_STATUS_HALF_FOLDED &&
-      (orientation === display.Orientation.LANDSCAPE ||
-        orientation === display.Orientation.LANDSCAPE_INVERTED)) {
-      this.isHover = true;
-      DisplayUtil.getFoldCreaseRegion();
-    } else {
-      this.isHover = false;
+  onPageShow(): void { this.pageActive = true; }
+  onPageHide(): void { this.pageActive = false; }
+
+  @Builder
+  displayContent(state: HoverLayoutState) {
+    Column() { Text('展示内容') }.width('100%').height('100%')
+  }
+
+  @Builder
+  actionContent(state: HoverLayoutState) {
+    Column() {
+      Scroll() { Text('可滚动的次要信息') }.layoutWeight(1)
+      Button('主要操作')
+    }.width('100%').height('100%')
+  }
+
+  build() {
+    Stack() {
+      CreaseAvoidance({
+        sessionActive: this.pageActive,
+        // 仅此独立示例选择临时横屏。接入时按页面策略传入，或省略以沿用原策略。
+        enterOrientation: window.Orientation.USER_ROTATION_LANDSCAPE,
+        displayBuilder: this.displayContent,
+        actionBuilder: this.actionContent
+      })
+    }.width('100%').height('100%')
+  }
+}
+```
+
+`displayBottomGapVp` 是展示内容距折痕上边界的额外底部 padding，`actionTopGapVp` 是操作内容距折痕下边界的额外顶部 padding。数值来自工程设计资源，默认 0 仅表示容器不额外增加间距，不是推荐设计值。安全区、字体和触控尺寸由业务内容处理。
+
+### 事件处理与生命周期
+
+| 入口 | 处理 |
+|---|---|
+| 初始化 | 从组件实际绑定的主窗口取得 UIContext、窗口状态、原方向策略，初始化折叠状态。不能直接将 `getLastWindow()` 返回的子窗口当成主窗口 |
+| `foldStatusChange` | 使用回调参数更新 FoldStatus；半折且窗口条件满足时，按 `enterOrientation` 请求方向；随后计算布局 |
+| `windowSizeChange`、`windowStatusChange`、`display.on('change', callback)`、`foldDisplayModeChange` | 调用同一个 `refresh()`，读取当前窗口/折痕，重新计算分区 |
+| 根容器 `onAreaChange` | 缓存宽高和 `globalPosition`，通过 `setViewport()` 传给监听器并刷新；根布局可能早于异步取窗口完成，因此先缓存再补传 |
+| 页面离场或不再激活 | 使用注册时的回调引用逐项 `off()`，使旧方向请求失效，恢复进入前保存的方向策略 |
+
+半折状态和窗口条件满足时，方向请求必须在分区计算之前发起。不要写成“已横屏才请求横屏”；也不要把 `setPreferredOrientation()` 的 Promise 完成当成根容器尺寸已更新。
+
+参考代码的 `HoverPhase` 只描述本实现的三种状态：未半折/窗口不支持时为 `NORMAL`；半折但尺寸或折痕尚不可用时为 `WAITING_GEOMETRY`；折痕在根容器内横向覆盖，上下区域高度均大于 0 时为 `ACTIVE`。前两种状态沿用普通 Stack 布局。
+
+NavDestination 或 Tabs 隐藏时可能不会销毁组件。通过页面实际的 `onShown/onHidden`、页签激活事件更新 `sessionActive`，不能只依赖 `aboutToDisappear`。异步取得窗口后需检查组件仍激活及请求序号是否匹配；重新接入前等待上次方向恢复，避免把临时方向误存成原策略。
+
+### 几何计算
+
+由 `getWindowProperties().displayId` 查找 `display.Display`，调用 `getLiveCreaseRegion()`。取 `creaseRects[0]`，按以下单位和坐标顺序转换：
+
+```text
+实时折痕（所在屏幕 px）
+  → 减去窗口原点（px），以 UIContext.px2vp 换算
+  → 减去根容器在窗口内的位置（vp）
+  → 根容器局部折痕（vp）
+
+展示区高度 = 局部折痕上边界
+折痕区高度 = 真实折痕高度
+操作区起点 = 局部折痕下边界
+操作区高度 = 根容器高度 − 操作区起点
+```
+
+根位置使用未经过绘制变换的布局数据；若页面存在 `translate/scale/transform`，需明确转换后再复用。旧折痕接口不能在此转换中直接替换实时接口。`convertGlobalToRelativeCoordinate` 只处理屏幕间坐标，不替代窗口偏移或旋转转换。
+
+要求 `region.displayId` 匹配当前显示区域，矩形数值有限、宽高大于 0，转换后横向覆盖根容器且上下区高度均大于 0。数据越界、多折痕或读取失败时保留普通布局。代码中的一个物理像素容差只用于量化精度，不是折痕厚度或设计间距。
+
+### 分区内的内容约束
+
+系统组件和自定义布局都需要处理以下内容，不应把“区域位置正确”视为整页适配完成：
+
+1. **展示内容**：图片/视频受上半屏实际宽高约束，保持纵横比；确认素材的 SVG `viewBox` 或裁剪参数适合独立展示。`ImageFit.Contain` 不能恢复已被素材裁掉的部分。
+2. **操作区**：用 Column 分配高度，主要按钮和进度条使用 `flexShrink(0)`，次要信息放入 `.layoutWeight(1)` 的 Scroll。沿用工程字号、图标和触控资源，保留主要操作的视觉层级，不能按整屏宽度统一放大或缩小。
+3. **安全区**：复用工程已有避让管理。沉浸式页面单独读取 `TYPE_NAVIGATION_INDICATOR`；变化时按 `avoidAreaChange` 的 `type/area` 更新缓存，再用当前 UIContext 换算。不要只取 `TYPE_SYSTEM.bottomRect`，也不要复制另一套监听。详见 [安全区规则](../../domains/avoid-area.md)。
+4. **连续性**：两个区域容器存在不代表内部 List/Video 节点没有重建。优先保持同一业务组件和控制器，切换布局属性；确需重建时，显式保存并恢复阅读项、进度及播放/暂停状态。参考 [场景1](#场景1列表与瀑布流折叠开合阅读焦点恢复) 和 [媒体恢复](bug-fix-fold-form.md#场景-7开合后连续性断档)。
+
+**区域内底部弹层示例。** 下面是操作区内部的 Builder 片段：`actionRegionHeightVp` 由该区域的 `onAreaChange` 更新，`panelMaxHeightVp` 为工程已有的弹层高度配置，`panelContent()` 为原有内容 Builder，`closePanel()` 为原有关闭方法。
+
+```typescript
+@Builder
+private actionRegionPanel() {
+  Stack({ alignContent: Alignment.Bottom }) {
+    Column()
+      .width('100%').height('100%')
+      .backgroundColor('#33000000') // 示例遮罩色，接入时使用工程资源
+      .onClick(() => { this.closePanel(); })
+    Scroll() {
+      this.panelContent()
     }
-  } catch (error) {
-    hilog.error(0x0000, TAG, `onFoldStatusChange error: ${error.code}, message: ${error.message}`);
-  }
-};
-```
-
-关键点：悬停态的判断条件是半折叠（`FOLD_STATUS_HALF_FOLDED`）且设备处于横屏方向。进入悬停态时立即获取折痕区域，退出时回退为常规布局。
-
-> 来源：示例代码 [FoldedHover](https://gitcode.com/harmonyos_samples/FoldedHover/blob/master/entry/src/main/ets/pages/Index.ets)
-
-### 步骤 2：获取折痕区域并转换为 vp
-
-通过 `getCurrentFoldCreaseRegion()` 获取折痕矩形（全局坐标，单位 px），使用 `px2vp()` 转换为 vp 单位后存储：
-
-```typescript
-static getFoldCreaseRegion(): void {
-  try {
-    if (display.isFoldable()) {
-      let foldRegion: display.FoldCreaseRegion = display.getCurrentFoldCreaseRegion();
-      let rect: display.Rect = foldRegion.creaseRects[0];
-      // creaseRegion[0] = 折痕上边界的 vp 值（即上半屏可用高度）
-      // creaseRegion[1] = 折痕区域的 vp 高度
-      let creaseRegion: number[] = [uiContext!.px2vp(rect.top), uiContext!.px2vp(rect.height)];
-      AppStorage.setOrCreate('creaseRegion', creaseRegion);
-    }
-  } catch (error) {
-    hilog.error(0x0000, TAG, `getFoldCreaseRegion error: ${error.code}, message: ${error.message}`);
-  }
+    .width('100%')
+    .height(Math.min(this.panelMaxHeightVp, this.actionRegionHeightVp))
+    .scrollBar(BarState.Off)
+    .backgroundColor(Color.White)
+    .align(Alignment.Bottom)
+  }.width('100%').height('100%')
 }
 ```
 
-关键点：`rect.top` 是折痕上边界的全局坐标（px），`rect.height` 是折痕区域高度（px）。通过 `px2vp()` 转换后，`creaseRegion[0]` 即为上半屏可用高度，`creaseRegion[1]` 即为折痕区域高度。
+这个 Stack 挂在下半屏操作区，弹层打开时才显示。只有卡片自身按限制高度占位、内部内容滚动；遮罩仍覆盖其余区域。不要把 Scroll 设为整个操作区的 `height('100%')` 后只限宽内部卡片，否则可能出现卡片悬空、透明滚动区域拦截遮罩点击。卡片底部内容继续计入导航条安全区；跟随触发元素的菜单则沿用原有锚定方式，不统一改成底部弹层。
 
-> 来源：[DisplayUtil.ets](https://gitcode.com/harmonyos_samples/FoldedHover/blob/master/entry/src/main/ets/common/utils/DisplayUtil.ets)
-
-### 步骤 3：按折痕边界分配布局空间
-
-根据折痕区域将页面分为三段：上半屏（到折痕上边界）、折痕空白区、下半屏（从折痕下边界到底部）：
-
-```typescript
-@StorageProp('creaseRegion') creaseRegion: number[] = [0, 0]
-
-build() {
-  Stack() {
-    if (this.isHover) {
-      Column() {
-        // 上半屏：高度 = 折痕上边界，放置视频画面
-        VideoPlayView()
-          .height(this.creaseRegion[0])
-
-        // 折痕区域：用 Blank 占位，不放置任何可见内容
-        Blank()
-          .height(this.creaseRegion[1])
-
-        // 下半屏：占据剩余空间，放置控制面板
-        ControlPanel()
-          .layoutWeight(1)
-      }
-    } else {
-      // 非悬停态：常规全屏布局
-      NormalLayout()
-    }
-  }
-}
-```
-
-关键点：上半屏高度锚定折痕上边界 `creaseRegion[0]`，折痕区域用 `Blank` 占位 `creaseRegion[1]`，下半屏用 `layoutWeight(1)` 撑满剩余空间。三段之间无缝衔接，折痕区域不承载任何内容或交互控件。
-
-> 来源：[折叠屏悬停态最佳实践 - 调整布局](https://developer.huawei.com/consumer/cn/doc/best-practices/bpta-folded-hover)
-
-### 步骤 4：使用 position 精确定位悬浮控件
-
-对于需要精确控制位置的悬浮控件（如返回按钮），根据折痕区域计算 y 坐标，确保不落入折痕区域：
-
-```typescript
-// 视频播放组件：悬停态时高度限制在折痕上方
-Column() {
-  XComponent({
-    id: Const.X_COMPONENT_ID,
-    type: XComponentType.SURFACE,
-    controller: this.xComponentController
-  })
-}
-.height(this.isHover ? this.creaseRegion[0] : '100%')
-
-// 返回按钮：悬停态时定位到折痕下方
-Row() {
-  // ...
-}
-.position({
-  x: '24vp',
-  y: this.isHover ? this.creaseRegion[0] + this.creaseRegion[1] + 36 : '36vp'
-})
-```
-
-关键点：悬浮控件的 y 坐标 = `creaseRegion[0] + creaseRegion[1] + 安全间距`，确保控件在折痕下方显示。设计规范建议上半屏内容由中线向上避让 16 vp，下半屏内容由中线向下避让 40 vp。
-
-> 来源：[VideoPlayView.ets](https://gitcode.com/harmonyos_samples/FoldedHover/blob/master/entry/src/main/ets/view/basicview/VideoPlayView.ets)、[BackTitleView.ets](https://gitcode.com/harmonyos_samples/FoldedHover/blob/master/entry/src/main/ets/view/basicview/BackTitleView.ets)
-
-### 步骤 5：注册和取消监听
-
-在页面生命周期中注册和取消折叠状态监听，避免内存泄漏：
-
-```typescript
-aboutToAppear() {
-  try {
-    display.on('foldStatusChange', this.onFoldStatusChange);
-  } catch (exception) {
-    hilog.error(0x0000, TAG, 'Failed to register callback. Code: ' + JSON.stringify(exception));
-  }
-}
-
-aboutToDisappear() {
-  display.off('foldStatusChange', this.onFoldStatusChange);
-}
-```
-
-关键点：退出应用或退出监听页面时，必须调用 `display.off('foldStatusChange')` 取消监听，否则可能导致回调在无效上下文中执行。
-
-> 来源：[屏幕属性开发指导](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/screenproperty-guideline)
-
----
+> 参考：[MultiDeviceLibrary 的 HoverDataStore 与 OrientationController](https://gitcode.com/HarmonyOS_Samples/MultiDeviceLibrary)、[Display.getLiveCreaseRegion API 20+](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/js-apis-display)、[区域变化事件](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-universal-component-area-change-event)。

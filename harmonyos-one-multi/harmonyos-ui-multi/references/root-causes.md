@@ -1,13 +1,13 @@
 # 根因库
 
-多设备适配缺陷的症状 → 根因 → 修法，去重后现 **67 条**。
+多设备适配缺陷的症状 → 根因 → 修法，去重后现 **81 条**。
 
 ## 怎么用
 
 1. 用户口述症状 → 按症状列匹配，定位根因与修法
 2. 修复后先执行基本编译；设备运行、截图判断和验证证据由调用方负责
 3. 需要看可落地的修复代码或完整正反例时 → 对照 `cases/` 目录的案例库（按域分文件）：
-   `cases/bug-fix-avoid-areas.md`（安全区避让 12 场景）、`cases/bug-fix-fold-form.md`（折展 8 场景）、
+   `cases/bug-fix-avoid-areas.md`（安全区避让 12 场景）、`cases/bug-fix-fold-form.md`（折展 9 场景）、
    `cases/bug-fix-orientation.md`（方向 9 案例）、`cases/bug-fix-size-layout.md`（尺寸布局 18 案例）。
    本表是根因索引，案例库是完整正反例代码——两者互补，不是替代。
 
@@ -15,7 +15,7 @@
 
 ---
 
-## RC-size 布局与尺寸（26 条）
+## RC-size 布局与尺寸（38 条）
 
 | ID | 症状 | 根因 | 修法 |
 |---|---|---|---|
@@ -45,6 +45,18 @@
 | **size-25** | 自定义的 `GridRow` 断点值不生效：断点切换位置与默认一致、xl 档永不触发；窄窗口（<320vp）下卡片挤成 12 个一排；短列表（只有两三条）整体悬在视口中间而非顶部对齐 | ① `breakpoints.value` 含非法元素——格式必须是「数字+vp」，`'0'`/`'600'` 这类无单位值导致**整个数组静默回退默认** `['320vp','600vp','840vp']`（无 xl 档），编译运行都不报错；② 默认首值 320vp 使 xs 档 [0,320) 真实存在，`span` 对象未写 `xs` 时没有前档可继承、落到默认值 1；③ 滚动容器未撑满父容器或宿主主轴对齐非 Start，短列表被按内容尺寸居中放置 | ① 每个元素带 vp 单位的完整四值 `['320vp','600vp','840vp','1440vp']`；② `GridCol.span` 从 `xs` 显式给起（通常与 sm 基线一致）；③ 首选滚动容器撑满可用空间（`layoutWeight(1)`/`height('100%')`），其次父容器 `justifyContent(FlexAlign.Start)`；`Scroll` 加 `.alignSelf(ItemAlign.Start)` 实证有效但不通用，加完必须在目标形态验证顶部对齐（详见 `domains/size-layout.md`「GridRow 配置」） |
 | **size-26** | 列表单条记录占满整屏 | 列表项容器（如 `ListItem`）设了 `constraintSize({ minHeight })` 或 `.height()` 型最小高度，其子组件又设了 `.height('100%')`——**设了最小高度后当前组件高度会和父组件一致**（取到 List 可视区高度），子组件 `100%` 再继承这个被撑大的高度，行高失控 | 去掉子组件的 `.height('100%')`，让其按内容自然高度布局；`minHeight` 只留在列表项自身，防止子组件经百分比高度放大到父组件的父组件的高度（完整正反例见 `cases/bug-fix-size-layout.md` SIZE-10） |
 | **size-27** | 组件使用 `layoutWeight` 之后，有同级组件被截取、无法显示完整，且无法滚动（正常窗口、分屏半屏、键盘弹出时均可能出现） | 页面为「固定高度头栏（如 NavHeaderBar）+ Column」结构：Column 设 `height('100%')`（= 整页高），内部 Scroll 设 `layoutWeight(1)`，则 Scroll 高 = 整页高 − 按钮高。**`layoutWeight` 的参照系是父容器 Column**，没有扣除同级头栏占位；头栏高 > 按钮高时 NavHeaderBar + Column 总高超出页面，按钮被顶出视口，键盘弹出进一步压缩可视区后症状加剧 | 子组件设 `layoutWeight(1)`、父组件设 `height('100%')` 且父组件在页面中还有其他同级占位组件（头栏/页签/底栏）时，**父组件也改设 `layoutWeight(1)`** 占据剩余空间，让权重参照系先扣掉同级占位再分配；不要去调 `KeyboardAvoidMode`——根因与键盘无关（完整正反例见 `cases/bug-fix-size-layout.md` SIZE-11） |
+| **size-28** | 启动页图片或图片中的底部文字在宽屏设备被截断 | 简易启动页的 `startWindowIcon` 按实际尺寸居中显示，不随窗口缩放；把针对单一设备设计的整屏图片或文字放入简易配置会超出展示区域 | 复杂启动页改用 API 19 起的 `startWindow` 增强配置；使用 `startWindowIllustration`、`startWindowBrandingImage` 和背景图的比例填充，关键文字不要放在窗口高度不足时可能隐藏的品牌区域；资源分辨率仍建议不超过 256×256。详见 `references/startup-media.md` |
+| **size-29** | 自绘启动视频在窄屏或非同形窗口两侧留白 | 视频保持原始比例时无法填满窗口，直接使用 `Contain` 会保留两侧空白 | 在应用自绘视频页面的前景视频下增加同源背景层，背景层按窗口 `Cover` 铺满并施加组件模糊；背景层不承担交互和业务播放状态。详见 `references/startup-media.md` |
+| **size-30** | Pura X 等圆角屏设备的关键内容被屏幕圆角裁切 | 圆角半径和圆心随设备/显示屏变化，固定边距不能覆盖真实圆角几何 | API 23 起读取 `display.getDefaultDisplaySync().getRoundedCorner()` 的四角 `position`/`radius`，转换为 vp 后对贴边控件加动态安全边距；接口不可用时回退到已有避让区或经过设计确认的固定边距。详见 `references/startup-media.md` |
+| **size-31** | 短窗口登录页的品牌区压住协议和按钮 | 品牌区按直板手机高度设计，窄折叠外屏/内屏的首屏高度不足，固定品牌占位挤压表单 | 当产品要求首屏完整呈现且不允许滚动时，按高度断点压缩或隐藏 logo/品牌区，保留协议和操作按钮的完整可见空间；这是登录页专用降级规则，不替代一般长表单的 `Scroll`。 |
+| **size-32** | Tabs 图标、名称或相邻页签在断点切换后挤压或方向错误 | 只更新了 Tabs 的方向或位置，未同步 `barPosition`、`vertical`、`barWidth`、`barHeight`、`barMode` 等整组属性 | 用同一断点回调完整、双向赋值五个属性；LG 侧边栏使用 `Scrollable`，SM/MD 恢复底部栏的完整属性链。 |
+| **size-33** | Row/Flex 子项总尺寸超出窗口后互相重叠 | 父容器没有有界主轴宽度，子项没有收缩或换行策略 | 给 Row/Flex 建立有效宽度，按内容设置 `flexShrink`，需要保留信息时使用 `FlexWrap.Wrap` 或 `layoutWeight`；不要把 `displayPriority` 与手算可见数量混用。 |
+| **size-34** | 大屏侧边 Tabs 不出现，或切回窄屏仍保留旧形态 | 没有监听窗口断点，或消费端只保存了初始化时的断点快照 | 在统一断点状态源中监听窗口变化，V2 消费端持有响应式状态引用；按断点完整切换 Tabs 五属性并验证 LG→MD→LG。 |
+| **size-35** | 平行视界未出现左右分栏，或仅在部分宽屏形态下生效 | ① `easyGo` 未在 entry 模块的 `module.json5` 中引用 profile 配置；② `wideWindowMode`/`squareWindowMode` 未匹配实际路由框架，或方形宽屏缺少 `squareWindowMode`；③ `phone`/`tablet` 专用配置覆盖了 `common`，专用配置中未启用分栏；④ 当前为自由多窗，或系统分屏下未配置 API 26 起的 `enableInSplitScreen`，或窗口宽高不满足分栏条件 | 在 entry 模块用 `easyGo` 引用 `$profile:easy_go`；按实际框架成对配置显示模式与 `navigationSplitOptions` 或 `routerSplitOptions`，两种 options 不同时存在；分别核对有效的设备配置及长方形/方形窗口分支。系统分屏需在 API 26+ 配置 `enableInSplitScreen: true` 且窗口仍满足条件；自由多窗不支持时沿用普通响应式布局，不靠配置强制分栏 |
+| **size-36** | 平行视界中左侧主页或右侧关联内容不正确，页面跳转后的左右配对不符合预期 | ① 系统默认主页识别不符合业务，或 `homePage`/`relatedPage` 标识错误；② Navigation 页面标识误写成 Router 路径，`homeNavigationId` 与全局 Navigation 的 `.id()` 不匹配或绑定了其他 Navigation；③ `relatedPage` 依赖动态参数，或没有配置 `homePage`；④ API 26 起 `mode` 写成字符串或模式选错，`pagePairs`/`transPages` 用在错误模式；⑤ 开启后混用 Router 与 Navigation 导致路由行为异常 | 显式配置业务主页，Navigation 使用 NavDestination 的 `name`（Navigation 首页可用 `navBar`），Router 使用 pages 列表中的完整路径；`homeNavigationId` 绑定实际全局路由 Navigation 的 `.id()`。关联页必须有主页且不依赖动态参数。API 26+ 用数值 `mode: 1` 表示导航模式、`mode: 0` 表示购物模式；`pagePairs` 仅在导航模式配置成对的 from/to，`transPages` 仅在购物模式配置固定在右侧的过渡页；统一使用一种路由框架 |
+| **size-37** | 平行视界分栏后图片或文字被截断，拖宽右栏后内容越过分割线覆盖左栏 | ① 页面实际只有单栏空间，`enableReducedContainerSize` 默认关闭，页面仍用整窗的 lpx 基准、横向断点或窗口/屏幕宽度计算布局；② 分栏比例变化后仍保留原来的宽度和坐标；③ API 26 起读取 `WindowProperties.drawableRect` 的内容未启用 `drawableRectHook`，仍使用整窗绘制范围；④ 固定尺寸或绝对定位子内容超出所属页面边界 | 优先让内容依赖有界父容器的自适应布局；需要兼容原有整窗计算时开启 `enableReducedContainerSize: true`，按右侧页面尺寸缩放相关基准，退出分栏时该能力自动失效，不硬编码为整窗的一半。API 23+ 使用 navDestinationUpdate/routerPageUpdate 中的页面大小，或 onNavDestinationSizeChange()/onRouterPageSizeChange() 更新页面尺寸；API 26+ 使用 drawableRect 的页面可配置 `drawableRectHook: true`。随所属页面尺寸变化更新宽度与位置，移除跨栏固定定位，不能只裁剪内容掩盖错误约束 |
+| **size-38** | 平行视界左右两页应显示同一内容时，只有一侧显示，另一侧缺失或空白 | 左右两个页面通过组件复用（如 `NodeContainer`）共用同一个 UI 资源实例，该资源同一时刻只能挂载并显示在一个页面 | 两侧使用独立的 UI 资源实例或节点树；业务数据和资源地址可以共享，但不要把同一个节点实例同时挂载到左右两页。分别维护各实例的挂载和释放，按自定义组件复用规则处理生命周期 |
+| **size-39** | `constraintSize` 的 maxWidth/maxHeight 不生效，内容横向或纵向溢出 | 组件在该方向没有尺寸基准（宽度/高度各自独立判断；无 `.width()`/`.height()`、父容器该方向无有界约束、无 `layoutWeight`，三来源全无）——父子约束关系反转，子组件不被父组件约束、反而把父组件撑开，max 约束没有基准可触发 | 先辨析是否真无基准（有界容器链中不写尺寸也生效）；无界环境补显式尺寸建立基准，再用 `constraintSize` 限上限（`layoutWeight` 仅 `Row`/`Column` 主轴且父容器有界时才算基准，无界环境不适用） |
 
 （size-12「分屏下布局错乱」已并入 RC-window 的 window-01，ID 不复用。）
 
@@ -85,39 +97,38 @@
 
 ---
 
-## RC-fold 折展与悬停（10 条）
+## RC-fold 折展与悬停（13 条）
+
+| ID | 现象 | 根因 | 修法 |
+|---|---|---|---|
+| **fold-01** | 半折后未进入悬停布局，或不满足页面方向要求时错误分区 | FolderStack 未满足全屏、`upperItems` 或父节点要求；自定义布局漏监听折叠/尺寸变化，或使用旧折痕 | FolderStack 按 `onHoverStatusChange` 回调的 `isHoverMode` 更新内容；自定义方案监听 `foldStatusChange`，在窗口/根容器尺寸更新后重算分区，见 [场景入口](scenarios/fold-form.md#布局失效) |
+| **fold-02** | 方向反复切换或偶发反向 | 多个回调调用 `setPreferredOrientation()`；退出后旧异步请求再次改向 | 由同一方向管理模块去重、串行执行请求；退出时使未执行的旧请求失效，再恢复保存的方向策略 |
+| **fold-03** | 需要横向上下分区，竖屏半折后却未转向 | 要求“半折且已横屏”才请求横屏，导致竖屏时请求永不执行 | 检测到半折且窗口条件满足后请求指定方向；窗口/根容器尺寸更新后再计算上下分区 |
+| **fold-04** | 旋转后折痕方向判断错误、分区跳变 | 将旧屏幕坐标的折痕矩形与当前窗口尺寸比较 | 使用 `Display.getLiveCreaseRegion()` 或按版本转换旧接口数据，再判断根容器内的折痕方向 |
+| **fold-05** | 避让偏移或内容跨折痕 | 屏幕 px 与根容器 vp 混用，漏减窗口/根偏移，或重复加入保护间距 | 减去窗口原点、用 `UIContext.px2vp()` 换算、再减根位置；按折痕边界分区，在内容内部加 padding |
+| **fold-06** | 内容消失、只剩 Blank | 折痕不属于当前 display、坐标越界或已过期，导致分区高度小于等于 0 | 检查 `displayId`、矩形范围和上下区高度；读取失败时保留普通布局，不用固定厚度代替错误矩形 |
+| **fold-07** | 路由、输入、滚动位置或播放状态丢失 | List、Video 等被条件分支销毁，或恢复早于组件就绪 | 优先保留组件及控制器；List 用 `onScrollIndex/scrollToIndex` 保存恢复；媒体在就绪后恢复进度和播放/暂停状态 |
+| **fold-08** | 回调重复触发，或离开页面后仍改变方向 | `on/off` 未使用相同回调引用；异步初始化在页面离开后仍执行 | 成对注销监听，异步返回后检查页面是否有效；离场仅恢复本页面曾覆盖的方向策略 |
+| **fold-09** | 内外屏切换后仍沿用旧尺寸 | 未刷新窗口宽高与断点，或多个页面重复注册/注销共享监听 | 初始尺寸和 `windowSizeChange` 接入工程已有断点管理；局部内容使用 `onAreaChange` 的实际尺寸 |
+| **fold-10** | 小外屏内容拥挤 | 大控件和内容密度未按可用空间调整 | 使用实际 vp 宽高、工程断点与紧凑布局；不直接套用设备像素或案例阈值 |
+| **fold-11** | 悬停下半屏文字重叠、主要按钮截断 | 沿用整屏坐标或只按屏宽缩放，忽略下半屏高度和安全区 | 按分区高度布局，主要操作 `flexShrink(0)`，次要内容滚动；底部单独计入导航条避让 |
+| **fold-12** | 帐篷形态未触发专用布局，或悬停/平放被误判为帐篷 | 系统无 TENT 枚举，仅按角度窗口（或仅按外屏、横屏）判定：悬停角度落在帐篷角度窗口内；冷启动无角度事件又直接判否 | 帐篷判定组合：`FOLD_STATUS_FOLDED`（严格门槛，与悬停互斥）+ `FOLD_DISPLAY_MODE_MAIN` + 重力物理横放（水平模长阈值，排除平放）+ 原生坐标系横折痕；角度窗口仅在收到 `foldAngleChange` 事件后生效，冷启动回退 foldStatus，见 [帐篷态检测](../domains/fold-form.md#帐篷态检测) |
+| **fold-13** | 帐篷进入/退出判定抖动，或转向永不触发 | 防抖计时器被约 10 Hz 的重力事件反复 clearTimeout 重置，挂起的切换被饿死 | 挂起的切换不被后续事件重置；进入用短防抖、退出用长防抖。重力轴固定于机身，窗口旋转不改变读数，按重力轴驱动不会振荡 |
+
+## RC-orient 方向与旋转（10 条）
 
 | ID | 症状 | 根因 | 修法 |
 |---|---|---|---|
-| **fold-01** | 悬停态布局完全没生效 | ① 没注册 `foldStatusChange`/`foldDisplayModeChange`；② 注册了但 `build()` 里没有悬停分支；③ **只用 `pageWidth >= 600` 判多栏**——宽度识别不出悬停态 | 悬停判定必须是**折叠状态 + 横屏**两个条件；布局分支单独拆出来 |
-| **fold-02** | 方向反复切换或偶发反向 | `onAreaChange`、`foldStatusChange`、`foldDisplayModeChange` 多个回调都调 `setPreferredOrientation`，互相覆盖；且切换无延迟保护 | 方向决策收敛到**单一入口**；切换加 120/220ms 延迟调度 + 去重；退出悬停不要立刻解锁 |
-| **fold-03** | 竖折痕设备左右折叠时没按语义转 90° | 方向决策依赖当前 `rootWidth/rootHeight` 比较，而旋转过程中轴会互换，比较结果不稳定 | 方向绑**折痕轴**而不是视口宽高比 |
-| **fold-04** | 固定竖折痕设备被误判成横折痕 | 折痕轴只做了一次 `width/height` 比较；旋转过程中坐标转换结果不稳定 | 三级检测：轴比初筛 → 几何评分 → 方向锁定；已知固定折痕轴的设备不因旋转改判 |
-| **fold-05** | 折痕避让位置偏了，或内容压在折痕上 | ① 用固定 50% 切分而不读 `getCurrentFoldCreaseRegion()`；② 折痕是**全局坐标**，直接拿来算页面布局；③ 把 `16/40vp` 当成了分区边界锚点 | 读真实折痕几何，扣掉根节点 `globalPosition` 偏移再用；**16/40vp 是内容与折痕之间的安全间距，不是分界线位置** |
-| **fold-06** | 悬停态黑屏，布局只剩 `Blank` | 折痕轴误判叠加折痕厚度算错，避让区吃掉了整个内容区 | 折痕厚度做上限钳位（超过屏高 35% 视为异常值） |
-| **fold-07** | 折叠/展开后跳回首页、滚动位置丢失、输入被清空、视频进度重置 | ① 形态切换触发 Ability 重建，`module.json5` 的 `configuration` 没声明自处理 `screenSize`/`orientation`；② 没有跨形态快照机制；③ 恢复只挂在单一触发点；④ `autoPlay(true)` 抢跑覆盖了业务的暂停态 | `configuration` 加 `"screenSize"` `"orientation"`，改由 `onConfigurationUpdate` 通知；快照用 `foldStatusChange`、布局用断点；恢复任务加序列号防旧回调，且必须可重入 |
-| **fold-08** | 页面反复进出后回调重复触发、状态串态 | `display.on`/`window.on` 没和页面生命周期成对回收；临时方向锁离场未清理 | `aboutToDisappear` 里逐个 `off()`，且**必须传回调引用**——裸 `off('event')` 会连别的组件的监听一起摘掉 |
-| **fold-09** | 切换内外屏后 UI 还是切换前的尺寸；展开后内容只占半屏 | 没监听窗口尺寸变化，断点没更新；或多个页面重复注册、注销导致状态源失效 | `BreakpointSystem.register()` 只在 `loadContent` 加载的入口页 `aboutToAppear()` 注册一次，V2 业务页用 `@Local` 引用统一状态；入口页 `aboutToDisappear()` 注销 |
-| **fold-10** | 外屏图标按钮和内屏一样大，外屏显得拥挤 | 布局没区分内外屏尺寸，内屏的大尺寸元素直接搬到小方形外屏 | 按**换算后的 vp 宽度**判紧凑模式（阈值 `COMPACT_MAX_VP = 350`，见 `domains/fold-form.md`），不要只凭折叠状态，也不要拿某台设备的实测值当阈值；折叠状态变化时重算 |
-
-**一条贯穿性的规矩**：布局用断点驱动，`foldStatus` 只用来做快照与焦点恢复。
-用 `foldStatusChange` 直接驱动布局会拿到还没更新的窗口尺寸，导致两次重排与闪烁。
-
----
-
-## RC-orient 方向与旋转（9 条）
-
-| ID | 症状 | 根因 | 修法 |
-|---|---|---|---|
-| **orient-01** | 折叠屏展开态横屏用着用着被强制竖屏 | 用 `deviceInfo.deviceType === 'phone'` 判手机后锁竖屏——**折叠屏的 deviceType 也返回 `'phone'`** | 用 `display.isFoldable()` 区分折叠设备；或直接按断点/窗口最小边判，不按设备类型判 |
+| **orient-01** | 折叠屏展开态横屏用着用着被强制竖屏 | 用 `deviceInfo.deviceType === 'phone'` 判手机后锁竖屏——**折叠屏的 deviceType 也返回 `'phone'`** | 不按设备类型单独锁竖屏；需求与桌面一致时使用应用级 FOLLOW_DESKTOP；确有自定义差异则沿用已有方案区分折叠设备或结合窗口断点判断，见 [应用级配置](window-rotation-configuration.md#应用级配置启动方向与统一基线) |
 | **orient-02** | Tabs + Swiper 的短视频页方向锁死或错乱 | ① `Tabs` 懒创建导致 `aboutToAppear` 只触发一次；② `Swiper.onChange` 里重复锁方向；③ 没区分设备类型 | 方向控制放 `Tabs.onChange`，不放子组件生命周期 |
-| **orient-03** | 分屏/悬浮窗下 `setPreferredOrientation` 不生效 | 系统在分屏、悬浮窗、自由多窗下**忽略**应用旋转策略。调用不报错但无效，是系统级行为，绕不过去 | 先判窗口模式；这些模式下不要依赖方向锁，改用布局适配 |
-| **orient-04** | 视频/直播页退出后方向没恢复，或折叠展开后返回首页被强制竖屏 | `setPreferredOrientation` 是窗口级状态；未恢复策略，或把进入时的 `display.rotation` 物理方向快照翻译成固定方向恢复，折叠开合后快照已过期 | 进入时保存 `getPreferredOrientation()` 的**策略枚举**并在退出时恢复；全局策略按 `window-rotation-policy.md` 与产品需求选择，不在案例中硬编码。`UNSPECIFIED(0)` 仅在原策略确实为 0 时恢复，不作通用重置值 |
+| **orient-03** | 分屏/悬浮窗下 `setPreferredOrientation` 不生效 | 系统在分屏、悬浮窗、自由多窗下**忽略**应用旋转策略。调用不报错但无效，是系统级行为，绕不过去 | 核对配置层级的生效条件并确认窗口模式；这些模式下改用布局适配，页面级属性同样不能绕过全屏主窗口前提，见 [三级配置](window-rotation-configuration.md#三级配置与方案对比) |
+| **orient-04** | 视频/直播页退出后方向没恢复，或折叠展开后返回首页被强制竖屏 | `setPreferredOrientation` 是窗口级状态；未恢复策略，或把进入时的 `display.rotation` 物理方向快照翻译成固定方向恢复，折叠开合后快照已过期 | 手动路径保存与恢复策略枚举（getPreferredOrientation 从 API 12 起支持，旧版本由已有管理器记录），UNSPECIFIED 不作通用重置；API 19+ Navigation 满足前提时可由 NavDestination.preferredOrientation 自动交接。详见 [配置层级](window-rotation-configuration.md) |
 | **orient-05** | 折叠开合时布局闪烁两次 | 在 `foldStatusChange` 里更新布局，但此刻窗口尺寸还没变；随后 `windowSizeChange` 又算一遍 | 布局响应式一律听 `windowSizeChange`/断点，`foldStatusChange` 不用于布局 |
 | **orient-06** | 调大"显示大小"后应用被强制竖屏 | 官方最佳实践推荐的 `348vp` 阈值判断依赖 `px2vp()`，而 DPI 一变换算结果就变。**Mate 60 Pro 实测：DPI 480→630，最小边 vp 从 390 跌到 320**，跌破阈值 | 阈值改用**物理像素**判定（约 520px 并留余量），或改用系统断点返回值。这条推翻了官方示例代码 |
 | **orient-08** | 折叠内屏竖屏下 Navigation 分栏挤成一团 | `Split` 只看**宽度**：内屏竖屏宽度够（Mate X5 约 2204px）就触发分栏，但真正不够的是高度 | 分栏条件同时看宽高断点，竖屏内屏回退单栏 |
 | **orient-09** | 横屏仍按竖屏比例居中，大量空白；横屏页面滚不动 | 没定义横向断点变体；`List`/`Scroll` 没设高度，父容器高度被内容撑开，手势识别不了 | 补横屏布局分支；`List` 给 `height('100%')` 或 `layoutWeight(1)` |
 | **orient-10** | 横竖屏切换白屏 / ANR / 掉帧 | 旋转触发全量重建，或布局计算阻塞主线程 | 耗时初始化移到 `taskpool`；旋转前后内容不变的子组件加 `@Component({freezeWhenInactive: true})` |
+| **orient-11** | 折叠展开态或平板被错误套用手机竖屏策略 | 以设备类型或单一宽度阈值推断方向，没有结合窗口宽度和高度断点，也没有在窗口尺寸变化后刷新判断 | 需求等价于桌面行为时优先应用级 FOLLOW_DESKTOP；确有自定义差异才用宽高断点组合及 windowSizeChange 更新，不按设备类型单独锁竖屏；见 [配置层级](window-rotation-configuration.md) |
 
 ---
 

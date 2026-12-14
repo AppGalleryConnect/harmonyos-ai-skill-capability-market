@@ -1,0 +1,129 @@
+{
+  "projectName": "TouristAttraction1",
+  "source": {
+    "decisions": ".onemulti/decisions.json",
+    "routeMap": ".onemulti/output/route-map.json"
+  },
+  "pageNavigation": {
+    "routes": [
+      {
+        "routeId": "R-ENTRY",
+        "targetPage": "Index",
+        "steps": [
+          { "action": "launch", "locator": { "target": "EntryAbility" }, "expectPage": "Index" }
+        ]
+      },
+      {
+        "routeId": "R-B01-HOME",
+        "targetPage": "HomeView",
+        "steps": [
+          { "action": "launch", "locator": { "target": "EntryAbility" }, "expectPage": "Index" },
+          { "action": "tap", "locator": { "by": "text", "value": "首页" }, "expectPage": "HomeView" }
+        ]
+      },
+      {
+        "routeId": "R-B02-ATTRACTIONS",
+        "targetPage": "Attractions",
+        "steps": [
+          { "action": "launch", "locator": { "target": "EntryAbility" }, "expectPage": "Index" },
+          { "action": "tap", "locator": { "by": "text", "value": "首页" }, "expectPage": "HomeView" },
+          { "action": "tap", "locator": { "by": "text", "value": "更多" }, "expectPage": "Attractions" }
+        ]
+      }
+    ],
+    "unresolved": [
+      { "routeId": "R-B02-ATTRACTIONS", "stepIndex": 2, "locator": { "by": "text", "value": "更多" }, "reason": "首页可能存在多个「更多」入口，取热门景点区首个" }
+    ]
+  },
+  "testPoints": [
+    {
+      "id": "TP-ADAPT-SIZE-001",
+      "category": "ux-adapt",
+      "issueId": "B02-UI-001",
+      "title": "Attractions 页限宽层与列数适配",
+      "level": "L1",
+      "domain": "size-layout",
+      "ruleIds": ["R-SL-01", "R-SL-04"],
+      "page": "features/home/src/main/ets/pages/Attractions.ets",
+      "routeId": "R-B02-ATTRACTIONS",
+      "targetForms": ["phone", "foldable", "tablet"],
+      "verificationPlan": [
+        {
+          "form": "foldable",
+          "checkId": "fold-md",
+          "routeId": "R-B02-ATTRACTIONS",
+          "verifyStates": [
+            { "orientation": "collapsed", "breakpoint": "sm" },
+            { "orientation": "expanded", "breakpoint": "md" }
+          ],
+          "check": "折叠态 sm 单列居中；展开进入 md 断点列表切换为双列、内容居中限宽、滚动条随内容收窄不贴屏幕边缘"
+        },
+        {
+          "form": "tablet",
+          "checkId": "tablet-lg",
+          "routeId": "R-B02-ATTRACTIONS",
+          "verifyStates": [
+            { "orientation": "portrait", "breakpoint": "sm" },
+            { "orientation": "landscape", "breakpoint": "lg" }
+          ],
+          "check": "竖屏 sm 单列居中；旋转横屏进入 lg 断点列表切换为三列、内容居中限宽、滚动条随内容收窄不贴屏幕边缘"
+        }
+      ],
+      "verificationPoints": [
+        "折叠态 sm 断点下景点列表单列居中展示",
+        "展开进入 md 断点后景点列表切换为双列、内容居中限宽、两侧留白对称",
+        "展开 md 断点下滚动条随内容收窄、不贴屏幕边缘"
+      ],
+      "chainSource": { "issueId": "B02-UI-001", "batchId": "B02", "rootCause": "列表未按断点递增列数、未限宽居中" }
+    },
+    {
+      "id": "TP-ADAPT-GLOB-001",
+      "category": "ux-adapt",
+      "issueId": "B03-GLOB-001",
+      "title": "入口页安装启动与 deviceTypes 覆盖",
+      "level": "L1",
+      "domain": "global-adaptation",
+      "ruleIds": ["R-GA-01"],
+      "page": "entry/src/main/ets/pages/Index.ets",
+      "routeId": "R-ENTRY",
+      "targetForms": ["phone"],
+      "verificationPlan": [
+        {
+          "form": "phone",
+          "checkId": "phone-launch",
+          "routeId": "R-ENTRY",
+          "check": "当前设备安装应用后可启动入口页，底部四 Tab 导航栏可见，首页内容区展示"
+        }
+      ],
+      "verificationPoints": [
+        "应用在当前设备安装并启动无闪退",
+        "入口页底部四 Tab（首页/门票/导览/我的）可见",
+        "首页内容区展示"
+      ],
+      "chainSource": { "issueId": "B03-GLOB-001", "batchId": "B03", "rootCause": "module.json5 deviceTypes 声明" }
+    },
+    {
+      "id": "TP-UXHEALTH-HOME-001",
+      "category": "ux-health",
+      "issueIds": ["B01-UI-001", "B01-UI-002"],
+      "title": "HomeView 页面级 UX 健康检查（6 项检测，按 targetForms 分形）",
+      "level": "L1",
+      "page": "features/home/src/main/ets/pages/HomeView.ets",
+      "routeId": "R-B01-HOME",
+      "form": "phone",
+      "targetForms": ["phone", "tablet", "foldable"],
+      "detectionItems": ["UX-H-01", "UX-H-02", "UX-H-03", "UX-H-04", "UX-H-05", "UX-H-06"],
+      "standardIsolation": "本测试点检测标准独立于域分册与 ADAPT 用例内联判据，按 ux-judge 的 assets/agent_ux_health.md（v4.3 工程化标准）判定，经 ux-judge 的 assets/hypium/ux_judge_prompts.json prompt 出口发给多模态 LLM。阶段 2 按 issue 的 targetForms 声明分形展开为 N 条设备专用用例（phone 1条、tablet 2条、foldable 3条），每条声明 requires 门禁"
+    }
+  ],
+  "summary": {
+    "totalPoints": 3,
+    "uxAdapt": 2,
+    "uxHealth": 1,
+    "deviceTypeCoverage": {
+      "TP-ADAPT-SIZE-001": ["foldable", "tablet"],
+      "TP-ADAPT-GLOB-001": ["phone"],
+      "TP-UXHEALTH-HOME-001": ["phone", "tablet", "foldable"]
+    }
+  }
+}

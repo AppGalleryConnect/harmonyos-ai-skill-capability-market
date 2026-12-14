@@ -17,6 +17,7 @@ from typing import Any
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR.parent))
 from onemulti.json5 import loads_json5  # noqa: E402
+from onemulti.proc import child_env, strip_ansi  # noqa: E402
 
 EVIDENCE_SESSION = SCRIPT_DIR / "evidence-session.py"
 SNAPSHOT_EXCLUDED = {".git", ".onemulti", ".hvigor", "build", "node_modules", "oh_modules"}
@@ -58,7 +59,7 @@ def run(command: list[str], cwd: Path, timeout: float) -> tuple[subprocess.Compl
     try:
         result = subprocess.run(
             command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, text=True, timeout=timeout, check=False,
+            stderr=subprocess.PIPE, text=True, timeout=timeout, check=False, env=child_env(),
         )
     except subprocess.TimeoutExpired as error:
         output = error.stdout or ""
@@ -71,6 +72,8 @@ def run(command: list[str], cwd: Path, timeout: float) -> tuple[subprocess.Compl
         result = subprocess.CompletedProcess(
             command, 127, stdout="", stderr=f"命令无法执行: {' '.join(command)}: {error}",
         )
+    result.stdout = strip_ansi(result.stdout)
+    result.stderr = strip_ansi(result.stderr)
     return result, time.monotonic() - started
 
 
@@ -128,6 +131,8 @@ def main() -> int:
     parser.add_argument("--devecocli", default="devecocli")
     parser.add_argument("--device", help="覆盖 preflight 绑定的设备 identifier")
     parser.add_argument("--timeout", type=float, default=300.0)
+    parser.add_argument("--foundation-only", action="store_true",
+                        help="只运行 L1/L2，不依赖旧多模态探测或启动设备（pipeline 使用）")
     parser.add_argument(
         "--check-script", action="append", default=[], metavar="PATH",
         help="可重复指定流程 Skill 内置的静态检查脚本",
@@ -146,7 +151,8 @@ def main() -> int:
         executable = shutil.which(args.devecocli) or args.devecocli
         preflight_path = om / "evidence" / "index.json"
         preflight: dict[str, Any] = {}
-        if not args.prepare_first_round:
+        index = json.loads(preflight_path.read_text(encoding="utf-8")) if preflight_path.is_file() else {}
+        if not args.prepare_first_round and not args.foundation_only:
             if not preflight_path.is_file():
                 raise FoundationError("缺少 evidence/index.json")
             index = json.loads(preflight_path.read_text(encoding="utf-8"))
@@ -245,7 +251,8 @@ def main() -> int:
                 args=[sys.executable, str(Path(__file__).resolve()), str(root),
                       "--round", str(args.round), *(
                           ["--prepare-first-round"] if args.prepare_first_round else []
-                      ), *(value for script_path, _ in static_checks
+                      ), *(["--foundation-only"] if args.foundation_only else []),
+                      *(value for script_path, _ in static_checks
                            for value in ("--check-script", script_path))],
                 returncode=0 if build_code == 0 and all(
                     item.returncode == 0 for _, item in static_checks
@@ -267,7 +274,7 @@ def main() -> int:
         )
         build_passed = not run_l1_l2 or build_code == 0
         # 无可用构建产物时不装机；静态检查失败本身不禁止收集 L3 证据。
-        if not args.prepare_first_round and build_passed and preflight.get("mode") == "FULL":
+        if not args.prepare_first_round and not args.foundation_only and build_passed and preflight.get("mode") == "FULL":
             identifier = args.device or str((preflight.get("device") or {}).get("identifier", "")).strip()
             if not identifier:
                 raise FoundationError("FULL 模式缺少已绑定设备 identifier")

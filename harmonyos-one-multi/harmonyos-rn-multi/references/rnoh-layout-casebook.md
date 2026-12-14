@@ -145,6 +145,7 @@ aboutToDisappear(): void {
 - 恢复必须放 `aboutToDisappear`（任意退出路径都触发），不能只放返回按钮 onClick。
 - `getPreferredOrientation()` 的可用 API 版本以锁定 SDK 的 `@ohos.window` 类型为准；不可用时由唯一方向 owner 在设置前自行记录上一次策略。
 - `abilityCtx` 由宿主传入（如 `rnohCoreContext.uiAbilityContext`）。
+- 页面若同时要求“横屏全屏时悬浮窗也为横向”，`enableLandscapeMultiWindow()`/`disableLandscapeMultiWindow()` 与上面的设置/恢复放在同一个 owner、同一个 `disposed` 守卫里成对调用，见 `window-and-continuity.md`「悬浮窗方向」。
 - RN 首页可留救援入口恢复方向，但救援只是止血，根因仍是退出未恢复。RN 如何打开原生页、自建 TurboModule 通道属于混合工程搭建，不在本 skill 范围内。
 
 **真机验证方法**：dumpLayout 取场景卡片中心 → `uiInput click` 进原生页 → 截图确认横屏 → `uiInput keyEvent Back` → 截图确认首页横/竖（问题页=仍横屏，对照页=恢复竖屏）→ 救援按钮 → 截图确认恢复竖屏。

@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UX Judge public single-case result v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "case_id",
+    "judgment_status",
+    "total",
+    "passed",
+    "failed",
+    "skipped",
+    "blocked",
+    "success",
+    "tokens",
+    "results"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "ux-judge.result/v1"
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "judgment_status": {
+      "enum": [
+        "completed",
+        "blocked",
+        "interrupted"
+      ]
+    },
+    "total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "passed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "failed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "skipped": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "blocked": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "interrupted": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "success": {
+      "type": "boolean"
+    },
+    "method": {
+      "type": "string",
+      "description": "Judgment invocation mode. v2.2.4 subagent mode always writes 'subagent' (tokens are fixed to 0 because platform-subagent usage does not flow back); absent means legacy direct-API output."
+    },
+    "tokens": {
+      "type": "object",
+      "required": [
+        "prompt_tokens",
+        "completion_tokens",
+        "total_tokens"
+      ],
+      "properties": {
+        "prompt_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completion_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_tokens": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "item_id",
+          "verdict",
+          "reason"
+        ],
+        "properties": {
+          "item_id": {
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail",
+              "skip",
+              "blocked"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "interrupted": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

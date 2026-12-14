@@ -1,6 +1,11 @@
 ---
 name: harmonyos-rn-multi
-description: 审查并修改 React Native for OpenHarmony（RNOH）应用的多设备 UI 布局，包括动态窗口、父约束与滚动、图片/横幅比例来源与宽屏限幅、多设备资源差异化与动态样式（断点字体/间距、设计 token、自定义 rem/scale）、RTL、Transform/布局动画、Modal/Portal、折叠连续性、安全区、官方多设备布局组件，以及通用 Fabric 原生视图 resize。用户提到 RN/RNOH、平板/折叠屏/PC/分屏/自由窗口、图片拉伸/裁切/占屏过大、尺寸或字号不刷新、内容溢出/空白/错位、RNSurface 不同步时使用；纯 ArkUI、纯 H5、相机内容链路、硬件键鼠/手写笔和非 HarmonyOS 的普通 React Native 任务不使用。
+license: Apache-2.0
+metadata:
+  version: v1.0.0
+  created: "2026-10-30"
+  updated: "2026-10-30"
+description: 审查并修改 React Native for OpenHarmony（RNOH）应用的多设备 UI 布局，包括动态窗口、父约束与滚动、图片/横幅比例来源与宽屏限幅、多设备资源差异化与动态样式（断点字体/间距、设计 token、自定义 rem/scale）、RTL、Transform/布局动画、Modal/Portal、折叠与方向连续性（含全屏或横屏退出后的方向恢复）、安全区、官方多设备布局组件，以及通用 Fabric 原生视图 resize。用户提到 RN/RNOH、平板/折叠屏/PC/分屏/自由窗口、图片拉伸/裁切/占屏过大、尺寸或字号不刷新、内容溢出/空白/错位、方向未恢复或悬浮窗方向不对、RNSurface 不同步时使用；纯 ArkUI、纯 H5、相机内容链路、硬件键鼠/手写笔和非 HarmonyOS 的普通 React Native 任务不使用。
 ---
 
 # HarmonyOS React Native 多设备适配
@@ -68,7 +73,7 @@ description: 审查并修改 React Native for OpenHarmony（RNOH）应用的多�
 | `RN-03` 资源差异化与动态样式 | 断点字体/间距/图标/尺寸、自定义 rem/rpx/scale、折展后 StyleSheet/动画端点不更新 | `dynamic-scaling-and-styles.md`；媒体另读 `image-and-media.md` |
 | `RN-04` 动态窗口与宿主 | `useWindowDimensions` 本身不更新、RNSurface 半屏、多实例 owner、分屏/自由窗入口不出现或最小窗口受限 | `window-and-continuity.md` |
 | `RN-05` 安全区与键盘 | 系统区域遮挡、双 inset、输入框被键盘遮挡/双重上抬、底部弹窗被顶进状态栏 | `safe-area-and-keyboard.md` |
-| `RN-06` 折叠、方向与连续性 | 开合跳首页、列表位置丢失、快速折展竞态、半折/折痕、方向请求、原生页退出后方向未恢复 | `window-and-continuity.md` |
+| `RN-06` 折叠、方向与连续性 | 开合跳首页、列表位置丢失、快速折展竞态、半折/折痕、方向请求、原生页退出后方向未恢复、横屏全屏进悬浮窗的方向 | `window-and-continuity.md` |
 | `RN-07` 原生 UI 与桥接 | 通用 Fabric view/Surface resize、触控坐标错位、TurboModule/Fabric 选型、Codegen/注册 | `native-bridge-and-resize.md` |
 | `RN-08` 版本与已知行为 | RN/RNOH/HAR/CLI/UI 库不一致，或业务链正确后 Image/Text/Scroll/List/SafeArea/Modal/Transform 仍异常 | `compatibility-matrix.md` + `known-rnoh-layout-issues.md` |
 | `RN-09` 父约束与滚动视口 | `flex`/百分比子项为 0、ScrollView 空白/不能滚动、宽短窗口操作不可达 | `layout-constraints-and-scroll.md` |
@@ -114,6 +119,7 @@ description: 审查并修改 React Native for OpenHarmony（RNOH）应用的多�
 - 手机基线无退化；目标窗口、断点临界值、折→展→折、窄→宽→窄后业务状态连续，无需重建 React 根。
 - 多列布局附 `scripts/assert-layout.mjs` 的逐行断言结果；比例类任务附被测节点本身的 `onLayout` 实测比例。
 - 键盘、安全区、覆盖层改动在全屏、分屏和自由窗口各验证一次。
+- 重排组件树、导航挪移（如 Tab 栏迁侧栏）或改动仅图标可操作控件的任务：读屏顺序与视觉阅读顺序一致，可操作图标有可访问名称（`accessibilityLabel`/`accessibilityRole`）；屏幕朗读未经真机验证时如实写明。未涉及这些改动的任务不做此项。
 
 **发布前（按需）**
 
@@ -129,11 +135,11 @@ description: 审查并修改 React Native for OpenHarmony（RNOH）应用的多�
 3. 实施内容，以及完成门槛三层各自的结果；媒体任务另按 `image-and-media.md`「交付字段与完成判定」列出字段。
 4. 必要的对端交接、`not_verified` 和残余风险；没有则省略。
 
-不输出空字段堆砌的内部账本，不把“流程完成”写成“目标设备验证通过”。无目标窗口运行证据时写“实现已更新，视觉验收 `not_verified`”，不笼统宣称“一多适配已完成”。
+不输出空字段堆砌的内部账本，不把“流程完成”写成“目标设备验证通过”。无目标窗口运行证据时写“实现已更新，视觉验收 `not_verified`”，不笼统宣称“一多适配已完成”。修复依赖宿主或原生侧而该侧不在可编辑范围时，完成状态写“RN 侧已完成，宿主侧待接入”，不宣告整体完成。
 
 ## 支持资源
 
-- `references/`：`capability-boundary.md` 每次必读，其余按路由表和补充读取规则读取。`test-prompts.md` 是人读版用例说明，修改 description、路由、禁止模式或资源索引后运行 `python3 evals/run_evals.py` 做结构与用例回归。
+- `references/`：`capability-boundary.md` 每次必读，其余按路由表和补充读取规则读取。`test-prompts.md` 是用例的唯一来源（`cases.json` 由脚本生成，不手改）：改完用例先运行 `python3 evals/sync_cases.py`，再运行 `python3 evals/run_evals.py`；修改 description、路由、禁止模式或资源索引后也运行 `evals/run_evals.py` 做结构回归。
 - `assets/responsive-shell/`：新建普通响应式页面且项目没有更合适封装时复制改造；断点读取 `recipes/BreakpointProvider.tsx`（唯一断点源，不自带阈值），`maxContentWidth` 和 `useDesignUnits` 的缩放策略为必填参数，必须来自项目设计系统。
-- `assets/recipes/`：10 个按场景选择的 TSX recipe，索引见 `recipe-index.md`；阈值、宽度和文案都是调用方参数，Fold/Avoid 通过注入式 port 隔离包版本，不得据此虚构原生 API。
+- `assets/recipes/`：11 个按场景选择的 recipe，索引见 `recipe-index.md`；阈值、宽度和文案都是调用方参数，Fold/Avoid 通过注入式 port 隔离包版本，不得据此虚构原生 API。
 - `scripts/assert-layout.mjs`：对 `uitest dumpLayout` / `devecocli ui layout` 导出的 JSON 按 testID（支持 `前缀*`）断言等宽栅格每行列数、等宽、占满和列间距；用法见 `device-evidence-toolchain.md`。

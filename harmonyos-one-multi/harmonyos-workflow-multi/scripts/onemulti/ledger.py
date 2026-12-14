@@ -27,16 +27,20 @@ TASK_FIELDS = {
 }
 BATCH_FIELDS = {
     "batchId", "pages", "dependencies", "predecessors", "domains",
-    "risk", "status", "specConfirmed", "testConclusion", "hifiRequired",
+    "risk", "status", "specConfirmed", "testConclusion", "hifiRequired", "testBackend",
 }
 ISSUE_FIELDS = {
     "issueId", "batchId", "page", "component", "domain", "affectedPages",
     "targetForms", "problem", "source", "rootCause", "proposal", "plannedFiles",
-    "verificationPlan", "changeStatus", "verificationResults", "changedFiles",
-    "changeSummary", "notChangedReason", "introducedByBatch", "deferredRegressions",
+    "verification", "changeStatus", "changedFiles",
+    "changeSummary", "notChangedReason", "deferredRegressions",
 }
+OPTIONAL_ISSUE_FIELDS = (
+    "component", "affectedPages", "changedFiles", "changeSummary",
+    "notChangedReason", "deferredRegressions",
+)
 DEFERRED_REGRESSION_FIELDS = {"page", "batchId", "reason", "suggestedCheck"}
-ISSUE_SOURCES = {"baseline", "task_analysis", "execution_found", "batch_regression"}
+ISSUE_SOURCES = {"baseline", "task_analysis", "execution_found", "batch_regression", "cloud_test"}
 # 决策来源只区分“用户明确确认”和“无法交互时的最小假设”。
 # 不允许使用含糊的 agent/system 值，避免把模型自己的选择伪装成人工确认。
 DECISION_AUTHORS = {"user", "assumed"}
@@ -84,7 +88,6 @@ def new_ledger(task: dict[str, Any] | None = None) -> dict[str, Any]:
         "schemaVersion": SCHEMA_VERSION,
         "task": normalize_task(task),
         "decisions": [],
-        "pages": {},
         "batches": [],
         "issues": [],
     }
@@ -101,29 +104,17 @@ def is_bootstrap_ledger(data: object) -> bool:
         and data.get("schemaVersion") == SCHEMA_VERSION
         and data.get("task") is None
         and data.get("decisions") == []
-        and data.get("pages") == {}
         and data.get("batches") == []
         and data.get("issues") == []
-        and set(data) == {"schemaVersion", "task", "decisions", "pages", "batches", "issues"}
+        and set(data) == {"schemaVersion", "task", "decisions", "batches", "issues"}
     )
 
 
-def normalize_page(item: dict[str, Any], existing: dict[str, Any] | None = None) -> tuple[str, dict[str, Any]]:
-    """把页面扫描结果标准化，同时保留已有的人工分类。"""
-    path = item.get("path")
-    if not isinstance(path, str) or not path:
-        raise LedgerError("页面缺少非空 path")
-    page = deepcopy(existing or {})
-    for key, value in item.items():
-        if key != "path" and not (key == "type" and value is None and page.get("type") is not None):
-            page[key] = deepcopy(value)
-    page.setdefault("type", None)
-    page.setdefault("module", None)
-    page.setdefault("dependencies", [])
-    page.setdefault("batchId", None)
-    page["missingFromScan"] = False
-    page.pop("missingReason", None)
-    return path, page
+def omit_empty_fields(item: dict[str, Any], fields: tuple[str, ...]) -> None:
+    """仅省略可选字段的空值；不清理必填状态或验证结果的 reason=null。"""
+    for key in fields:
+        if key in item and item[key] in (None, [], ""):
+            del item[key]
 
 
 def normalize_batch(item: dict[str, Any]) -> dict[str, Any]:
@@ -145,19 +136,16 @@ def normalize_batch(item: dict[str, Any]) -> dict[str, Any]:
 def normalize_issue(item: dict[str, Any]) -> dict[str, Any]:
     """为问题 SPEC 补齐施工状态及验证容器。"""
     issue = deepcopy(item)
-    issue.setdefault("component", None)
-    issue.setdefault("affectedPages", [])
     issue.setdefault("targetForms", [])
     issue.setdefault("source", "task_analysis")
     issue.setdefault("plannedFiles", [])
-    issue.setdefault("verificationPlan", [])
+    issue.setdefault("verification", [])
+    for check in issue["verification"] if isinstance(issue["verification"], list) else []:
+        if isinstance(check, dict):
+            check.setdefault("status", "not_verified")
+            check.setdefault("reason", "尚未执行")
     issue.setdefault("changeStatus", "pending")
-    issue.setdefault("verificationResults", [])
-    issue.setdefault("changedFiles", [])
-    issue.setdefault("changeSummary", None)
-    issue.setdefault("notChangedReason", None)
-    issue.setdefault("introducedByBatch", None)
-    issue.setdefault("deferredRegressions", [])
+    omit_empty_fields(issue, OPTIONAL_ISSUE_FIELDS)
     return issue
 
 
@@ -168,35 +156,25 @@ def normalize_decision(item: dict[str, Any]) -> dict[str, Any]:
     悄悄推断。``scope`` 为空表示任务级决策；页面级决策应写完整页面路径。
     """
     decision = deepcopy(item)
-    decision.setdefault("scope", [])
-    decision.setdefault("conflictsWith", [])
+    omit_empty_fields(decision, ("scope", "conflictsWith"))
     decision.setdefault("createdAt", utc_now())
     return decision
 
 
-def verification_status(issue: dict[str, Any]) -> str:
-    # 未施工的问题没有可验证的改动；即使 SPEC 中保留了原验证计划，
-    # 也不要求为其补造验证结果。
-    if issue.get("changeStatus") == "not_modified" and not issue.get("verificationResults"):
+def verification_status(issue: dict[str, Any], test_backend: str = "builtin") -> str:
+    """Both backends refresh the same checks; aggregate their current results."""
+    if test_backend not in {"builtin", "pipeline"}:
+        raise LedgerError("testBackend 只接受 builtin/pipeline")
+    if issue.get("changeStatus") == "not_modified":
         return "not_applicable"
-    plan = issue.get("verificationPlan")
-    results = issue.get("verificationResults")
-    if not isinstance(plan, list) or not plan:
+    checks = issue.get("verification")
+    if not isinstance(checks, list) or not checks:
         return "not_verified"
-    if not isinstance(results, list):
-        return "not_verified"
-    result_map = {
-        (result.get("form"), result.get("checkId")): result
-        for result in results if isinstance(result, dict)
-    }
     statuses: list[str] = []
-    for item in plan:
+    for item in checks:
         if not isinstance(item, dict):
             return "not_verified"
-        result = result_map.get((item.get("form"), item.get("checkId")))
-        if result is None:
-            return "not_verified"
-        status = result.get("status")
+        status = item.get("status")
         if status not in VERIFY_STATUSES:
             return "not_verified"
         statuses.append(status)
@@ -209,9 +187,53 @@ def verification_status(issue: dict[str, Any]) -> str:
     return "passed"
 
 
+def validate_verification(source: dict, label: str) -> list[str]:
+    """Validate one array containing frozen requirements and current results."""
+    errors = []
+    plan = source.get("verification")
+    if not _objects(plan):
+        return [f"{label}.verification 必须是对象数组"]
+    plan_keys = set()
+    for item in plan:
+        if set(item) - {"form", "checkId", "routeId", "check", "orientation", "foldState", "status", "reason"}:
+            errors.append(f"{label}.verification 包含未定义字段")
+        values = [item.get(k) for k in ("form", "checkId", "routeId", "check")]
+        if not all(isinstance(value, str) and value for value in values):
+            errors.append(f"{label} verification 缺少 form/checkId/routeId/check")
+            continue
+        for field, allowed in (("orientation", ("portrait", "landscape")),
+                               ("foldState", ("folded", "expanded", "half", "full"))):
+            if field in item and item[field] not in allowed:
+                errors.append(f"{label} verification.{field} 只接受 {'/'.join(allowed)}")
+        key = tuple(values[:2])
+        if key in plan_keys:
+            errors.append(f"{label} 重复验证计划: {key[0]}+{key[1]}")
+        plan_keys.add(key)
+        status = item.get("status")
+        if status not in VERIFY_STATUSES:
+            errors.append(f"{label} 验证结果状态非法: {status}")
+        reason = item.get("reason")
+        if "reason" not in item or (status == "passed" and reason is not None) or (
+            status != "passed" and (not isinstance(reason, str) or not reason.strip())
+        ):
+            errors.append(f"{label} {status} 的 reason 与状态不一致")
+    return errors
+
+
+def page_batch_map(ledger: dict[str, Any]) -> dict[str, str]:
+    """从批次范围派生页面归属，不再持久化第二份页面清单。"""
+    return {
+        path: batch["batchId"]
+        for batch in ledger.get("batches", [])
+        if isinstance(batch, dict) and isinstance(batch.get("batchId"), str)
+        and _is_string_list(batch.get("pages"))
+        for path in batch["pages"]
+    }
+
+
 def related_page_paths(ledger: dict[str, Any], issue: dict[str, Any]) -> set[str]:
-    """返回问题直接页面及恰好命中页面账本的受影响/计划/实改文件。"""
-    pages = ledger.get("pages") if isinstance(ledger.get("pages"), dict) else {}
+    """返回问题直接页面及恰好命中批次页面范围的受影响/计划/实改文件。"""
+    pages = page_batch_map(ledger)
     candidates: list[object] = [issue.get("page")]
     for key in ("affectedPages", "plannedFiles", "changedFiles"):
         value = issue.get(key)
@@ -294,7 +316,7 @@ def validate_ledger(ledger: object) -> list[str]:
             errors.append("task=null 只允许用于安装器创建的全空账本")
     else:
         _validate_task(task, errors)
-    expected_top = {"schemaVersion", "task", "decisions", "pages", "batches", "issues"}
+    expected_top = {"schemaVersion", "task", "decisions", "batches", "issues"}
     if set(ledger) != expected_top:
         errors.append(f"账本顶层字段必须且只能是: {sorted(expected_top)}")
     for key in ("decisions", "batches", "issues"):
@@ -331,17 +353,9 @@ def validate_ledger(ledger: object) -> list[str]:
                     f"decisions[{decision.get('decisionId')}] 引用不存在的冲突决策: {conflict}"
                 )
 
-    pages = ledger.get("pages")
-    if not isinstance(pages, dict) or not all(isinstance(k, str) and isinstance(v, dict) for k, v in pages.items()):
-        errors.append("pages 必须是以页面路径为 key 的对象")
-        pages = {}
-
-    for path, page in pages.items():
-        if not _is_string_list(page.get("dependencies", [])):
-            errors.append(f"pages[{path}].dependencies 必须是字符串数组")
-
     batches = ledger.get("batches") if isinstance(ledger.get("batches"), list) else []
     batch_ids: set[str] = set()
+    pages: dict[str, str] = {}
     for index, batch in enumerate(batches):
         if not isinstance(batch, dict):
             continue
@@ -358,11 +372,17 @@ def validate_ledger(ledger: object) -> list[str]:
         for key in ("pages", "dependencies", "predecessors", "domains"):
             if not _is_string_list(batch.get(key, [])):
                 errors.append(f"batches[{batch_id}].{key} 必须是字符串数组")
-        for page in batch.get("pages", []):
-            if page not in pages:
-                errors.append(f"batches[{batch_id}] 引用不存在的页面: {page}")
+        if _is_string_list(batch.get("pages", [])):
+            for page in batch.get("pages", []):
+                if not page:
+                    errors.append(f"batches[{batch_id}].pages 不能包含空路径")
+                if page in pages and pages[page] != batch_id:
+                    errors.append(f"页面 {page} 同时属于批次 {pages[page]} 和 {batch_id}")
+                pages[page] = batch_id
         if batch.get("status") not in BATCH_STATUSES:
             errors.append(f"batches[{batch_id}].status 非法: {batch.get('status')}")
+        if "testBackend" in batch and batch["testBackend"] not in {"builtin", "pipeline"}:
+            errors.append(f"batches[{batch_id}].testBackend 必须为 builtin/pipeline")
         if not isinstance(batch.get("specConfirmed"), bool):
             errors.append(f"batches[{batch_id}].specConfirmed 必须是布尔值")
         if not isinstance(batch.get("hifiRequired", False), bool):
@@ -376,19 +396,6 @@ def validate_ledger(ledger: object) -> list[str]:
         for predecessor in batch.get("predecessors", []):
             if predecessor not in batch_ids:
                 errors.append(f"batches[{batch.get('batchId')}] 前置批次不存在: {predecessor}")
-    for path, page in pages.items():
-        page_batch = page.get("batchId")
-        if page_batch is not None and page_batch not in batch_ids:
-            errors.append(f"pages[{path}].batchId 引用不存在的批次: {page_batch}")
-    for batch in batches:
-        if not isinstance(batch, dict):
-            continue
-        for path in batch.get("pages", []):
-            if path in pages and pages[path].get("batchId") != batch.get("batchId"):
-                errors.append(
-                    f"pages[{path}].batchId={pages[path].get('batchId')}，"
-                    f"与 batches[{batch.get('batchId')}].pages 不一致"
-                )
 
     task = ledger.get("task") if isinstance(ledger.get("task"), dict) else {}
     current = task.get("currentBatch")
@@ -423,9 +430,9 @@ def validate_ledger(ledger: object) -> list[str]:
             errors.append(f"issues[{issue_id}] 引用不存在的批次: {batch_id}")
         if page not in pages:
             errors.append(f"issues[{issue_id}] 引用不存在的页面: {page}")
-        elif pages[page].get("batchId") != batch_id:
+        elif pages[page] != batch_id:
             errors.append(
-                f"issues[{issue_id}].page 的 batchId={pages[page].get('batchId')}，"
+                f"issues[{issue_id}].page 的 batchId={pages[page]}，"
                 f"应为 {batch_id}"
             )
         for key in ("problem", "rootCause", "proposal"):
@@ -477,50 +484,19 @@ def validate_ledger(ledger: object) -> list[str]:
                 errors.append(
                     f"issues[{issue_id}] deferredRegressions 引用不存在的页面: {item['page']}"
                 )
-            elif pages[item["page"]].get("batchId") != item["batchId"]:
+            elif pages[item["page"]] != item["batchId"]:
                 errors.append(
                     f"issues[{issue_id}] deferredRegressions 页面 {item['page']} 的 batchId="
-                    f"{pages[item['page']].get('batchId')}，应为 {item['batchId']}"
+                    f"{pages[item['page']]}，应为 {item['batchId']}"
                 )
 
-        plan = issue.get("verificationPlan")
-        results = issue.get("verificationResults")
-        if not _objects(plan):
-            errors.append(f"issues[{issue_id}].verificationPlan 必须是对象数组")
-            plan = []
-        if not _objects(results):
-            errors.append(f"issues[{issue_id}].verificationResults 必须是对象数组")
-            results = []
-        if issue.get("changeStatus") == "not_modified" and results:
-            errors.append(f"issues[{issue_id}] not_modified 不得包含验证结果")
-        plan_keys: set[tuple[object, object]] = set()
-        for item in plan:
-            key = (item.get("form"), item.get("checkId"))
-            if not all(
-                isinstance(value, str) and value
-                for value in (*key, item.get("routeId"), item.get("check"))
-            ):
-                errors.append(f"issues[{issue_id}] verificationPlan 缺少 form/checkId/routeId/check")
-            elif key in plan_keys:
-                errors.append(f"issues[{issue_id}] 重复验证计划: {key[0]}+{key[1]}")
-            plan_keys.add(key)
-        result_keys: set[tuple[object, object]] = set()
-        for result in results:
-            key = (result.get("form"), result.get("checkId"))
-            if set(result) != {"form", "checkId", "status", "reason"}:
-                errors.append(f"issues[{issue_id}] 验证结果必须只含 form/checkId/status/reason")
-            if key not in plan_keys:
-                errors.append(f"issues[{issue_id}] 存在计划外验证结果: {key[0]}+{key[1]}")
-            if key in result_keys:
-                errors.append(f"issues[{issue_id}] 重复验证结果: {key[0]}+{key[1]}")
-            result_keys.add(key)
-            status = result.get("status")
-            if status not in VERIFY_STATUSES:
-                errors.append(f"issues[{issue_id}] 验证结果状态非法: {status}")
-            if (status == "passed") != (result.get("reason") is None):
-                errors.append(f"issues[{issue_id}] {status} 的 reason 与状态不一致")
+        errors.extend(validate_verification(issue, f"issues[{issue_id}]"))
+        if issue.get("changeStatus") == "not_modified" and isinstance(issue.get("verification"), list) and any(
+            item.get("status") != "not_verified" for item in issue["verification"] if isinstance(item, dict)
+        ):
+            errors.append(f"issues[{issue_id}] not_modified 不得填写已执行的验证结果")
         for related_path in related_page_paths(ledger, issue):
-            related_batch = pages[related_path].get("batchId")
+            related_batch = pages[related_path]
             if related_batch != batch_id:
                 errors.append(
                     f"issues[{issue_id}] 关联页面 {related_path} 的 batchId={related_batch}，"
@@ -553,6 +529,12 @@ def atomic_write(path: str, ledger: dict[str, Any]) -> None:
     errors = validate_ledger(ledger)
     if errors:
         raise LedgerError("\n".join(errors))
+    # 只在成功写入时去掉可选空值，保留计划、结果和非空提醒。
+    ledger = deepcopy(ledger)
+    for issue in ledger["issues"]:
+        omit_empty_fields(issue, OPTIONAL_ISSUE_FIELDS)
+    for decision in ledger["decisions"]:
+        omit_empty_fields(decision, ("scope", "conflictsWith"))
     directory = os.path.dirname(os.path.abspath(path))
     os.makedirs(directory, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=".decisions-", suffix=".tmp", dir=directory)
@@ -579,22 +561,6 @@ def mutate(path: str, operation: Callable[[dict[str, Any]], None]) -> dict[str, 
     operation(updated)
     atomic_write(path, updated)
     return updated
-
-
-def merge_pages(ledger: dict[str, Any], items: list[dict[str, Any]], full_scan: bool = False) -> None:
-    pages = ledger["pages"]
-    seen: set[str] = set()
-    for item in items:
-        path, page = normalize_page(item, pages.get(item.get("path")))
-        pages[path] = page
-        seen.add(path)
-    if full_scan:
-        for path, page in pages.items():
-            # 只处理曾由页面扫描发现的条目；手动加入的公共组件
-            # 本来就不会出现在 page-inventory 输出中，不能误标为消失。
-            if path not in seen and (page.get("kind") is not None or page.get("confidence") is not None):
-                page["missingFromScan"] = True
-                page["missingReason"] = "待确认：页面已从全量扫描消失"
 
 
 def put_by_id(items: list[dict[str, Any]], incoming: list[dict[str, Any]], key: str,
@@ -634,7 +600,7 @@ def add_verification(ledger: dict[str, Any], issue_id: str, raw: dict[str, Any])
         raise LedgerError("not_modified 不进入验证；结论由账本派生为 not_applicable")
     form, check_id = raw.get("form"), raw.get("checkId")
     plan = next(
-        (item for item in issue["verificationPlan"]
+        (item for item in issue["verification"]
          if item.get("form") == form and item.get("checkId") == check_id),
         None,
     )
@@ -646,16 +612,7 @@ def add_verification(ledger: dict[str, Any], issue_id: str, raw: dict[str, Any])
         raise LedgerError(f"验证结果状态非法: {raw.get('status')}")
     if (raw.get("status") == "passed") != (raw.get("reason") is None):
         raise LedgerError("passed 的 reason 必须为 null，其他状态必须填写 reason")
-    result = deepcopy(raw)
-    key = (form, check_id)
-    positions = {
-        (item.get("form"), item.get("checkId")): index
-        for index, item in enumerate(issue["verificationResults"])
-    }
-    if key in positions:
-        issue["verificationResults"][positions[key]] = result
-    else:
-        issue["verificationResults"].append(result)
+    plan.update(status=raw["status"], reason=raw["reason"])
 
 
 def add_deferred_regression(ledger: dict[str, Any], issue_id: str, raw: dict[str, Any]) -> None:
@@ -695,7 +652,7 @@ def reset_task_outputs(path: str) -> list[str]:
             or os.path.basename(om_root) != ".onemulti"
             or os.path.islink(om_root) or os.path.islink(ledger_path)):
         raise LedgerError("reset 只允许清理工程内非符号链接的 .onemulti/decisions.json")
-    preserved = {"SKILL.md", "assets", "references", "scripts", ".git"}
+    preserved = {"SKILL.md", "assets", "references", "scripts", ".git", "verification-config.json"}
     removed: list[str] = []
     for name in sorted(os.listdir(om_root)):
         if name in preserved:

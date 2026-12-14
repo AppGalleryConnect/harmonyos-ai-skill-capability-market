@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="916" viewBox="0 0 1140 916" role="img" aria-labelledby="title desc">
+<title id="title">一多测试 Skill 架构与使用场景</title>
+<desc id="desc">代码修改后验证接入用例设计；问题回归接入按组采证、判定与复核；新设备补测接入设备绑定与执行分组。输入、核心流程、输出、底层依赖分层展示；设计、执行、报告横向排列。</desc>
+<style>
+text{font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#24384e}
+.label{font-size:13px;fill:#7b8ca0;letter-spacing:2px}.title{font-size:20px;font-weight:600}.scene-title{font-size:18px;font-weight:600;fill:#85582c}.input{font-size:13px;fill:#99744e}.item{font-size:15px}.detail{font-size:13px;fill:#6c8195}.dependency{font-size:17px;font-weight:600;fill:#38645b}
+</style>
+<defs>
+<marker id="entry" markerWidth="7" markerHeight="7" refX="7" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#bc945f"/></marker>
+</defs>
+<rect width="1140" height="916" rx="16" fill="#fff"/>
+<text x="48" y="32" class="label">输入</text>
+
+<rect x="48" y="48" width="308" height="100" rx="12" fill="#fff3e3" stroke="#e7cba8"/>
+<rect x="68" y="69" width="3" height="20" rx="1.5" fill="#c79860"/>
+<text x="84" y="85" class="scene-title">代码修改后验证</text>
+<text x="84" y="118" class="input">decisions.json · route-map.json · 设备</text>
+<rect x="416" y="48" width="308" height="100" rx="12" fill="#fff3e3" stroke="#e7cba8"/>
+<rect x="436" y="69" width="3" height="20" rx="1.5" fill="#c79860"/>
+<text x="452" y="85" class="scene-title">问题回归</text>
+<text x="452" y="118" class="input">历史 Run · Case IDs</text>
+<rect x="784" y="48" width="308" height="100" rx="12" fill="#fff3e3" stroke="#e7cba8"/>
+<rect x="804" y="69" width="3" height="20" rx="1.5" fill="#c79860"/>
+<text x="820" y="85" class="scene-title">接入新设备补测</text>
+<text x="820" y="118" class="input">历史 Run · 新设备 SN</text>
+<g transform="translate(0 -84)">
+<g transform="translate(0 120)">
+<rect x="24" y="214" width="1092" height="380" rx="16" fill="#f7faff" stroke="#d7e2ef"/>
+<text x="48" y="246" class="label">一多测试 SKILL</text>
+<rect x="48" y="268" width="308" height="302" rx="12" fill="#edf3fb" stroke="#d9e4f2"/>
+<text x="72" y="303" class="title">用例设计</text>
+<path d="M72 320 H332" stroke="#d5e1ef"/>
+<rect x="64" y="336" width="276" height="52" rx="8" fill="#fff" stroke="#dce6f1"/>
+<text x="202" y="368" text-anchor="middle" class="item">理解 Issue 与检查点</text>
+<rect x="64" y="408" width="276" height="52" rx="8" fill="#fff" stroke="#dce6f1"/>
+<text x="202" y="440" text-anchor="middle" class="item">按设备形态展开断点</text>
+<rect x="64" y="480" width="276" height="52" rx="8" fill="#fff" stroke="#dce6f1"/>
+<text x="202" y="512" text-anchor="middle" class="item">合并重复断点、明确测试需求</text>
+<rect x="416" y="268" width="308" height="302" rx="12" fill="#edf3fb" stroke="#d9e4f2"/>
+<text x="440" y="303" class="title">用例执行</text>
+<path d="M440 320 H700" stroke="#d5e1ef"/>
+<rect x="432" y="336" width="276" height="52" rx="8" fill="#fff" stroke="#dce6f1"/>
+<text x="570" y="368" text-anchor="middle" class="item">用例绑定设备与执行分组</text>
+<rect x="432" y="408" width="276" height="52" rx="8" fill="#fff" stroke="#dce6f1"/>
+<text x="570" y="440" text-anchor="middle" class="item">设备内执行组排序</text>
+<rect x="432" y="480" width="276" height="52" rx="8" fill="#fff" stroke="#dce6f1"/>
+<text x="570" y="512" text-anchor="middle" class="item">按组采证、判定与复核</text>
+<rect x="784" y="268" width="308" height="302" rx="12" fill="#edf3fb" stroke="#d9e4f2"/>
+<text x="808" y="303" class="title">用例报告</text>
+<path d="M808 320 H1068" stroke="#d5e1ef"/>
+<rect x="800" y="336" width="276" height="52" rx="8" fill="#fff" stroke="#dce6f1"/>
+<text x="938" y="368" text-anchor="middle" class="item">用例执行结果</text>
+<rect x="800" y="408" width="276" height="52" rx="8" fill="#fff" stroke="#dce6f1"/>
+<text x="938" y="440" text-anchor="middle" class="item">问题与证据明细</text>
+<rect x="800" y="480" width="276" height="52" rx="8" fill="#fff" stroke="#dce6f1"/>
+<text x="938" y="512" text-anchor="middle" class="item">统计汇总与报告生成</text>
+</g>
+<g fill="none" stroke="#bc945f" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#entry)">
+<path d="M202 232 V298 Q202 304 196 304 H38 Q32 304 32 310 V476 Q32 482 38 482 H64"/>
+<path d="M570 232 V282 Q570 288 564 288 H390 Q384 288 384 294 V620 Q384 626 390 626 H432"/>
+<path d="M938 232 V312 Q938 318 932 318 H758 Q752 318 752 324 V476 Q752 482 746 482 H708"/>
+</g>
+<text x="48" y="750" class="label">输出</text>
+<rect x="48" y="768" width="1044" height="74" rx="11" fill="#f0f7f4" stroke="#d2e5dd"/>
+<text x="570" y="812" text-anchor="middle" class="item">Cases · 判定结果 · 问题证据 · 统计报告</text>
+<g transform="translate(0 256)">
+<text x="48" y="630" class="label">底层依赖 SKILL</text>
+<rect x="48" y="648" width="510" height="76" rx="11" fill="#f0f7f4" stroke="#d2e5dd"/>
+<text x="70" y="677" class="dependency">python-hypium</text>
+<text x="70" y="703" class="detail">设备控制 · 页面操作 · 截图与布局采集</text>
+<rect x="582" y="648" width="510" height="76" rx="11" fill="#f0f7f4" stroke="#d2e5dd"/>
+<text x="604" y="677" class="dependency">ux-judge</text>
+<text x="604" y="703" class="detail">证据契约 · 提示词与预处理 · 模型判定</text>
+</g>
+</g>
+</svg>

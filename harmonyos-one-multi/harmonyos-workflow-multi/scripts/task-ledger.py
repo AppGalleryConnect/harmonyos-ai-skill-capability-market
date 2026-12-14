@@ -33,16 +33,15 @@ from onemulti.ledger import (  # noqa: E402
     is_bootstrap_ledger,
     load_json,
     load_ledger,
-    merge_pages,
     mutate,
     new_ledger,
     normalize_batch,
     normalize_decision,
     normalize_issue,
+    page_batch_map,
     put_by_id,
     refresh_task_status,
     reset_task_outputs,
-    related_page_paths,
     validate_ledger,
 )
 from onemulti.route_map import (  # noqa: E402
@@ -62,20 +61,7 @@ COPYABLE_EXAMPLES = {
     "confirmationMode": "batch",
     "currentBatch": "B01"
   },
-  "decisions": [{
-    "decisionId": "D-001",
-    "scope": ["entry/src/main/ets/pages/Index.ets"],
-    "summary": "确认页面与目标形态",
-    "by": "user",
-    "reason": "用户明确指定范围",
-    "conflictsWith": []
-  }],
-  "pages": [{
-    "path": "entry/src/main/ets/pages/Index.ets",
-    "type": "page",
-    "module": "entry",
-    "dependencies": []
-  }],
+  "decisions": [],
   "batches": [{
     "batchId": "B01",
     "pages": ["entry/src/main/ets/pages/Index.ets"],
@@ -91,9 +77,7 @@ COPYABLE_EXAMPLES = {
     "set-task": """可复制 JSON 示例（task-patch.json）：
 {"task":{"currentBatch":"B01"}}""",
     "put-decision": """可复制 JSON 示例（decision.json）：
-{"decisions":[{"decisionId":"D-001","scope":["entry/src/main/ets/pages/Index.ets"],"summary":"确认页面与目标形态","by":"user","reason":"用户明确指定范围","conflictsWith":[]}]}""",
-    "merge-pages": """可复制 JSON 示例（pages.json）：
-{"pages":[{"path":"entry/src/main/ets/pages/Index.ets","type":"page","module":"entry","dependencies":[]}]}""",
+{"decisions":[{"decisionId":"D-001","scope":["entry/src/main/ets/pages/Index.ets"],"summary":"保留现有底部导航，不改为侧栏","by":"user","reason":"沿用已确认的信息架构"}]}""",
     "put-batch": """可复制 JSON 示例（batches.json）：
 {"batches":[{"batchId":"B01","pages":["entry/src/main/ets/pages/Index.ets"],"dependencies":[],"predecessors":[],"domains":["size-layout"],"risk":"low","hifiRequired":false}]}""",
     "transition-batch": """可复制 JSON 示例（batch-patch.json）：
@@ -101,7 +85,7 @@ COPYABLE_EXAMPLES = {
 流程主路径：pending -> executing -> completed；终止时进入 stopped
 用户要求高保真时可单独更新：{"batch":{"hifiRequired":true}}，不改变其他字段。""",
     "put-issues": """可复制 JSON 示例（issues.json）：
-{"issues":[{"issueId":"B01-UI-001","batchId":"B01","page":"entry/src/main/ets/pages/Index.ets","component":"Index","targetForms":["tablet"],"problem":"平板仍为单列","source":"task_analysis","rootCause":"未消费断点","proposal":"md+ 使用双列","plannedFiles":["entry/src/main/ets/pages/Index.ets"],"verificationPlan":[{"form":"tablet","checkId":"layout-two-column","routeId":"R-B01-INDEX","check":"平板显示双列且无截断"}]}]}""",
+{"issues":[{"issueId":"B01-UI-001","batchId":"B01","page":"entry/src/main/ets/pages/Index.ets","component":"Index","targetForms":["tablet"],"problem":"平板仍为单列","source":"task_analysis","rootCause":"未消费断点","proposal":"md+ 使用双列","plannedFiles":["entry/src/main/ets/pages/Index.ets"],"verification":[{"form":"tablet","checkId":"layout-two-column","routeId":"R-B01-INDEX","check":"平板显示双列且无截断"}]}]}""",
     "transition-issue": """可复制 JSON 示例（issue-patch.json）：
 {"issue":{"changeStatus":"modified","changedFiles":["entry/src/main/ets/pages/Index.ets"],"changeSummary":"md+ 使用双列"}}""",
     "add-deferred-regression": """可复制 JSON 示例（deferred-regression.json）：
@@ -141,8 +125,6 @@ def list_input(path: str, wrapper: str) -> list[dict[str, Any]]:
     data = read_input(path)
     if isinstance(data, dict) and wrapper in data:
         data = data[wrapper]
-    elif wrapper == "pages" and isinstance(data, dict) and "path" not in data:
-        data = [{"path": key, **value} for key, value in data.items() if isinstance(value, dict)]
     elif isinstance(data, dict):
         data = [data]
     if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
@@ -252,22 +234,10 @@ def command_init(args: argparse.Namespace) -> dict[str, Any]:
     return ledger
 
 
-def _bootstrap_pages(value: object) -> list[dict[str, Any]]:
-    if isinstance(value, dict):
-        return [
-            {"path": path, **page}
-            for path, page in value.items()
-            if isinstance(path, str) and isinstance(page, dict)
-        ]
-    if isinstance(value, list) and all(isinstance(item, dict) for item in value):
-        return value
-    raise LedgerError("bootstrap.pages 必须是页面数组或 path-keyed 对象")
-
-
 def command_bootstrap(args: argparse.Namespace) -> dict[str, Any]:
-    """一次性创建 task、decisions、pages、batches 和 evidence 空索引。"""
+    """一次性创建 task、decisions、batches 和 evidence 空索引。"""
     data = object_input(args.input)
-    allowed = {"task", "decisions", "pages", "batches"}
+    allowed = {"task", "decisions", "batches"}
     if set(data) - allowed:
         raise LedgerError(f"bootstrap 顶层存在未知字段: {sorted(set(data) - allowed)}")
     task = data.get("task")
@@ -279,12 +249,10 @@ def command_bootstrap(args: argparse.Namespace) -> dict[str, Any]:
         raise LedgerError("bootstrap.decisions 必须是对象数组")
     if not isinstance(batches, list) or not batches or not all(isinstance(item, dict) for item in batches):
         raise LedgerError("bootstrap.batches 必须是非空对象数组")
-    pages = _bootstrap_pages(data.get("pages", []))
 
     # 先在内存中完成全部关联和状态校验；任何输入错误都不能污染现有账本。
     ledger = new_ledger(task)
     put_by_id(ledger["decisions"], decisions, "decisionId", normalize_decision)
-    merge_pages(ledger, pages)
     put_by_id(ledger["batches"], batches, "batchId", normalize_batch)
     route_map = validate_route_map(args.route_map, ledger["batches"])
     expected = os.path.realpath(os.path.join(
@@ -293,10 +261,6 @@ def command_bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     if os.path.realpath(route_map) != expected:
         raise LedgerError("route-map.json 必须位于 decisions.json 同级目录下的 output/route-map.json")
     ledger["task"]["routeMap"] = "output/route-map.json"
-    for batch in ledger["batches"]:
-        for page_path in batch["pages"]:
-            if page_path in ledger["pages"]:
-                ledger["pages"][page_path]["batchId"] = batch["batchId"]
     refresh_task_status(ledger)
     errors = validate_ledger(ledger)
     if errors:
@@ -355,12 +319,6 @@ def command_put_decision(args: argparse.Namespace) -> dict[str, Any]:
     )
 
 
-def command_merge_pages(args: argparse.Namespace) -> dict[str, Any]:
-    """增量合并页面扫描结果；full-scan 时还会标记本轮消失的页面。"""
-    pages = list_input(args.input, "pages")
-    return mutate(args.ledger, lambda ledger: merge_pages(ledger, pages, args.full_scan))
-
-
 def command_put_batch(args: argparse.Namespace) -> dict[str, Any]:
     """写入批次计划；单批和多批都强制校验 route-map.json。"""
     batches = list_input(args.input, "batches")
@@ -378,11 +336,6 @@ def command_put_batch(args: argparse.Namespace) -> dict[str, Any]:
         ledger["task"]["routeMap"] = os.path.relpath(
             route_map, os.path.dirname(os.path.abspath(args.ledger))
         )
-        for batch in batches:
-            batch_id = batch.get("batchId")
-            for page in batch.get("pages", []):
-                if page in ledger["pages"]:
-                    ledger["pages"][page]["batchId"] = batch_id
         refresh_task_status(ledger)
 
     return mutate(args.ledger, operation)
@@ -401,6 +354,12 @@ def command_transition_batch(args: argparse.Namespace) -> dict[str, Any]:
                 raise LedgerError(f"batch.status 非法: {patch['status']}")
         if "testConclusion" in patch and patch["testConclusion"] not in TEST_CONCLUSIONS:
             raise LedgerError(f"batch.testConclusion 非法: {patch['testConclusion']}")
+        if "testBackend" in patch and patch["testBackend"] != batch.get("testBackend"):
+            for issue in ledger["issues"]:
+                if issue["batchId"] == args.batch_id:
+                    for check in issue["verification"]:
+                        check.update(status="not_verified", reason="测试方式已切换，待本次验证")
+            batch["testConclusion"] = "not_run"
         batch.update(deepcopy(patch))
         refresh_task_status(ledger)
 
@@ -414,12 +373,6 @@ def command_put_issues(args: argparse.Namespace) -> dict[str, Any]:
 
     def operation(ledger: dict[str, Any]) -> None:
         put_by_id(ledger["issues"], issues, "issueId", normalize_issue)
-        for issue in issues:
-            stored = issue_by_id(ledger, issue["issueId"])
-            for page_path in related_page_paths(ledger, stored):
-                page = ledger["pages"][page_path]
-                if page.get("batchId") is None:
-                    page["batchId"] = stored["batchId"]
         require_registered_route_map(args.ledger, ledger)
 
     result = mutate(args.ledger, operation)
@@ -468,7 +421,7 @@ def summary(ledger: dict[str, Any]) -> dict[str, Any]:
         "schemaVersion": ledger.get("schemaVersion"),
         "taskId": task.get("taskId"),
         "taskStatus": task.get("status"),
-        "pages": len(ledger.get("pages", {})),
+        "pages": len(page_batch_map(ledger)),
         "decisions": len(ledger.get("decisions", [])),
         "batches": len(ledger.get("batches", [])),
         "issues": len(ledger.get("issues", [])),
@@ -487,11 +440,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     bootstrap = commands.add_parser(
         "bootstrap",
-        help="原子初始化 task、决策、页面和批次计划（推荐）",
+        help="原子初始化 task、决策和批次计划（推荐）",
         description="原子初始化完整任务计划。先在内存中校验全部引用和 route-map，成功后才写入账本。",
     )
     bootstrap.add_argument("ledger")
-    bootstrap.add_argument("--input", required=True, help="包含 task/decisions/pages/batches 的 JSON 文件")
+    bootstrap.add_argument("--input", required=True, help="包含 task/decisions/batches 的 JSON 文件")
     bootstrap.add_argument("--route-map", required=True, help="已核实的 output/route-map.json")
     bootstrap.set_defaults(handler=command_bootstrap)
     add_example(bootstrap, "bootstrap")
@@ -521,16 +474,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     decision.set_defaults(handler=command_put_decision)
     add_example(decision, "put-decision")
-
-    merge = commands.add_parser("merge-pages", help="增量合并 page-inventory 输出")
-    merge.add_argument("ledger")
-    merge.add_argument(
-        "--input", required=True,
-        help='JSON 文件或 -；支持单页、页面数组、{"pages":[...]} 或 path-keyed 对象',
-    )
-    merge.add_argument("--full-scan", action="store_true")
-    merge.set_defaults(handler=command_merge_pages)
-    add_example(merge, "merge-pages")
 
     put_batch = commands.add_parser(
         "put-batch",

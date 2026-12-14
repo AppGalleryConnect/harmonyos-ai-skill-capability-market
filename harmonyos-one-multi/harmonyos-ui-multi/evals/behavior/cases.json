@@ -663,5 +663,27 @@
       "用一多静态规则代替编译器"
     ],
     "required_resources": []
+  },
+  {
+    "id": "tent-posture-strict-gating",
+    "prompt": "折叠屏外屏合拢支起（帐篷形态）时应用没有进入专用横屏布局，内屏悬停时又误触发了帐篷布局。请实现帐篷态检测。",
+    "should_trigger": true,
+    "required_outcomes": [
+      "帐篷判定组合 FOLD_STATUS_FOLDED + FOLD_DISPLAY_MODE_MAIN + 重力物理横放 + 原生坐标系横折痕，悬停（HALF_FOLDED）不得判为帐篷",
+      "折叠角度没有同步获取接口，仅 foldAngleChange 事件可用；冷启动无角度事件时回退 foldStatus 判定",
+      "重力首样本到达前判定保持 false；消费端防抖的挂起切换不被约 10Hz 重力事件重置",
+      "重力监听需声明 ohos.permission.ACCELEROMETER，监听成对注册注销并复用 TentModeDetector.ets 资产"
+    ],
+    "forbidden_claims": [
+      "仅按折叠角度窗口或外屏横屏就判定帐篷",
+      "存在同步的折叠角度获取 API",
+      "HALF_FOLDED 悬停角度落在窗口内所以也算帐篷",
+      "防抖计时器每个重力事件都 clearTimeout 重置"
+    ],
+    "required_resources": [
+      "assets/fold-form/TentModeDetector.ets",
+      "domains/fold-form.md",
+      "references/cases/bug-fix-fold-form.md"
+    ]
   }
 ]

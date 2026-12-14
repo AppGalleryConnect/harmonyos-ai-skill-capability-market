@@ -6,6 +6,7 @@
 - 折叠屏/三折叠展开态进入相机页后窗口转成横屏。
 - 预览只占屏幕中间一小块——**先查窗口是否已被旋转成横屏**（竖屏设计的布局在横屏宽窗口下必然变成居中小块），修完方向再修布局，不要先调布局。
 - 退出相机页后停留横屏，首页没有恢复竖屏。
+- 应用声明了固定方向（如 `"orientation": "portrait"`）时，扫码、拍照、录像预览等**任何使用相机的页面**在 XT2/XTS G态设备上**横竖屏不停来回切换**（见 [相机页 onAreaChange 重启与系统强转互搏](#相机页-onareachange-重启与系统强转互搏)）。
 - 常见误判：怀疑 `setXComponentSurfaceRotation({ lock: true })`、预览 Profile 比例或 `deviceTypes` 缺 `tablet`——三者都不是根因（见排除项）。
 
 这是系统级行为而非应用布局问题，具体机制未公开、随系统版本可能变化：不要在结论中断言内部实现，以症状识别 + 修复模式为准。真机验证基线：MatePad 平板（LAP-AL10）、API 26；三折叠 Mate XT 2 展开态（外部会话证据）。
@@ -117,6 +118,64 @@ try { display.off('change', this.onDisplayChange) } catch (e) { /* log */ }
 - 进相机页：`snapshot_display` 宽 < 高（竖屏）；hilog `OnSetPreferredOrientation ... orientation=8`；全文无 `EnterCompatibleModeView`；操作区在屏内。
 - 物理旋转设备（横↔竖各一次）：窗口随之旋转，**预览画面内容两个方向都正立**。
 - 退出相机页：`snapshot_display` 恢复竖屏。
+
+## 相机页 onAreaChange 重启与系统强转互搏
+
+**适用症状**：应用在 `module.json5` 声明了固定方向，任何使用相机的页面（扫码 customScan、拍照/预览 Camera Session、录像取流等）在 XT2/XTS G态下横竖屏**不停来回切换**，无法稳定。**不限于扫码页**——只要页面持有相机会话并在尺寸变化回调里重启它，都可能触发。
+
+**根因链**（应用侧尺寸适配与系统相机页方向策略互相触发，形成循环）：
+
+1. 相机会话激活（任何取流形态）→ 系统强制横屏相机页面（XT2/XTS G态的系统行为）；
+2. 窗口尺寸变化 → 页面 `onAreaChange` 触发，回调里**释放并重启**相机会话（扫码页典型写法：尺寸变化 → `customScan.release()` → 延迟重新 `start()` 重建 ViewControl；预览/拍照页等价写法：session/输出流释放 → 按新尺寸重建）；
+3. 相机释放期间系统强转策略回退，窗口被应用声明方向拉回竖屏 → 又触发 `onAreaChange`；
+4. 会话重启 → 相机再激活 → 系统再强转横屏 → 回到第 2 步，死循环。
+
+应用未声明固定方向（`unspecified` / `auto_rotation*`）时不复现：策略回退后窗口保持当前方向，没有回拉力。日志判定特征：窗口方向切换与相机会话 release/start 交替循环出现。
+
+**修法（改应用侧适配方式，不动方向声明）**。不要通过删除工程方向声明来规避（方向准绳：以工程声明为准）：
+
+- 任何使用相机的页面（扫码、拍照、录像预览等）**禁止用 `onAreaChange` 适配屏幕变化**，更禁止在尺寸变化回调里释放/重启相机或扫码会话；
+- 改用 `window.on('windowSizeChange')`，回调里**只做布局重算**（更新驱动 XComponent 尺寸/位置的 @State，组件自适应跟随），相机会话保持运行；
+- 注册/注销使用同一回调引用；`getLastWindow` 异步返回时页面可能已销毁，用 disposed 标记挡住迟到注册；
+- 首次实测优先 `win.getWindowProperties().windowRect`（真实窗口矩形，优于 `display.getDefaultDisplaySync()` 在分屏/自由窗口下的偏差）。
+
+```typescript
+private mainWindow: window.Window | null = null
+private isWindowSizeChangeRegistered: boolean = false
+private hasPageDisposed: boolean = false
+// 只重算布局，禁止在这里重启/释放相机或扫码会话：会与系统相机页强制横屏策略互搏
+private onWindowSizeChange = (size: window.Size): void => {
+  this.updatePreviewLayout(px2vp(size.width), px2vp(size.height))
+}
+
+aboutToAppear(): void {
+  window.getLastWindow(getContext())
+    .then((win: window.Window) => {
+      if (this.hasPageDisposed || this.isWindowSizeChangeRegistered) {
+        return
+      }
+      this.mainWindow = win
+      win.on('windowSizeChange', this.onWindowSizeChange)
+      this.isWindowSizeChangeRegistered = true
+    })
+}
+
+aboutToDisappear(): void {
+  this.hasPageDisposed = true
+  this.unregisterWindowSizeChange()   // off 使用同一回调引用
+}
+```
+
+**已知取舍**：被系统强制横屏期间，会话以启动时的尺寸运行（扫码 ViewControl、预览 Profile/Surface），预览可能有比例拉伸、扫码结果标记可能偏移。这是"不重启会话"的必要代价，不允许为消除拉伸恢复按尺寸变化重启的写法（会回到互搏）。
+
+**验证判据（真机，XT2/XTS G态）**：
+
+- 进相机页（扫码/拍照/预览任一入口）：方向只切换一次后稳定，无来回互搏；
+- hilog 无循环出现的"窗口方向切换 ↔ 会话 release/start"交替记录；
+- 退出相机页：相机完全释放后窗口回到应用声明方向；
+- 无强转行为的普通手机回归：扫码、拍照、布局、闪光灯不受影响。
+
+案例来源：customScan 自定义扫码页用户反馈（2026-10-20）；机制适用于一切持有相机会话的页面，修复经编译级验证，真机判据待复测。
 
 ## 退出恢复的时序
 

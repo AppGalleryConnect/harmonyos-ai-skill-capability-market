@@ -1,0 +1,184 @@
+{
+  "kitServices": [
+    {
+      "name": "可信应用服务",
+      "serviceName": "taaskithmos",
+      "kit": [
+        "@kit.DeviceSecurityKit"
+      ],
+      "autoOpen": false
+    },
+    {
+      "name": "通知横幅默开",
+      "serviceName": "OpenNotificationBanner",
+      "kit": [
+        "@kit.NotificationKit"
+      ],
+      "autoOpen": false
+    },
+    {
+      "name": "RISC",
+      "serviceName": "nsp.RISC",
+      "kit": [
+        "@kit.AccountKit",
+        "RISC"
+      ],
+      "autoOpen": true
+    },
+    {
+      "name": "运动健康服务",
+      "serviceName": "HealthDeveloperService",
+      "kit": [
+        "@kit.HealthServiceKit"
+      ],
+      "autoOpen": false
+    },
+    {
+      "name": "Wear Engine",
+      "serviceName": "WearEngine",
+      "kit": [
+        "@kit.WearEngine"
+      ],
+      "autoOpen": false
+    },
+    {
+      "name": "AI问答联网增强服务",
+      "serviceName": "APISwitchNetwork",
+      "kit": [
+        "AI 问答联网增强服务"
+      ],
+      "permission": "com.agc.api.permission.aiqanetwork",
+      "autoOpen": true
+    },
+    {
+      "name": "待机屏保卡片",
+      "serviceName": "Formkit.standbyForm",
+      "kit": [
+        "@kit.FormKit"
+      ],
+      "autoOpen": false
+    },
+    {
+      "name": "定位服务",
+      "serviceName": "hmosLocation",
+      "kit": [
+        "@kit.LocationKit"
+      ],
+      "autoOpen": true
+    },
+    {
+      "name": "优先通知",
+      "serviceName": "HuaweiPriNot",
+      "kit": [
+        "@kit.NotificationKit"
+      ],
+      "autoOpen": false
+    },
+    {
+      "name": "背板透明卡片",
+      "serviceName": "Formkit.transparentForm",
+      "kit": [
+        "@kit.FormKit"
+      ],
+      "autoOpen": false
+    },
+    {
+      "name": "接续服务",
+      "serviceName": "continueService",
+      "kit": [
+        "@kit.AbilityKit"
+      ],
+      "autoOpen": false
+    },
+    {
+      "name": "实况窗服务",
+      "serviceName": "liveViewEntry",
+      "kit": [
+        "@kit.LiveViewKit"
+      ],
+      "autoOpen": false
+    },
+    {
+      "name": "代理提醒",
+      "serviceName": "notificationAgentReminder",
+      "kit": [
+        "@kit.BackgroundTasksKit"
+      ],
+      "autoOpen": false
+    },
+    {
+      "name": "华为账号",
+      "serviceName": "huaweiAccount",
+      "kit": [
+        "@kit.AccountKit"
+      ],
+      "autoOpen": true
+    },
+    {
+      "name": "推送服务",
+      "serviceName": "push",
+      "kit": [
+        "@kit.PushKit"
+      ],
+      "autoOpen": true
+    },
+    {
+      "name": "华为钱包",
+      "serviceName": "wallet",
+      "kit": [
+        "@kit.WalletKit"
+      ],
+      "autoOpen": true
+    },
+    {
+      "name": "应用内购买服务",
+      "serviceName": "hmosInAppPurchase",
+      "kit": [
+        "@kit.IAPKit"
+      ],
+      "autoOpen": true
+    },
+    {
+      "name": "应用设备状态检测",
+      "serviceName": "deviceVerify",
+      "kit": [
+        "@kit.DeviceSecurityKit"
+      ],
+      "permission": "com.huawei.service.device_security.device_verify",
+      "autoOpen": true
+    },
+    {
+      "name": "App Linking",
+      "serviceName": "agclinks",
+      "kit": [
+        "@kit.AppLinkingKit"
+      ],
+      "permission": "com.agc.api.permission.agclinks",
+      "autoOpen": true
+    },
+    {
+      "name": "锁屏卡片",
+      "serviceName": "screenlockForm",
+      "kit": [
+        "@kit.FormKit"
+      ],
+      "autoOpen": false
+    },
+    {
+      "name": "地图服务",
+      "serviceName": "map",
+      "kit": [
+        "@kit.MapKit"
+      ],
+      "autoOpen": true
+    },
+    {
+      "name": "安全检测服务",
+      "serviceName": "safetyDetect",
+      "kit": [
+        "@kit.DeviceSecurityKit"
+      ],
+      "autoOpen": true
+    }
+  ]
+}

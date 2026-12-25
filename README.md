@@ -9,3 +9,6 @@
 | [harmonyos-api-upgrade-adapter](./harmonyos-api-upgrade-adapter/) | Skill | HarmonyOS 版本升级助手，支持 API 行为变更扫描与适配、废弃 API 扫描与迁移 |
 | [codehub-mr-harmonyos-compat-check](./codehub-mr-harmonyos-compat-check/) | Skill | HarmonyOS 开发过程中，用于废弃 API 扫描与迁移、API 行为变更扫描与适配。 |
 | [hmos-connect-api-cli-skill](./hmos-connect-api-cli-skill/) | Skill | HarmonyOS开发者中心API技能，支持创建应用、ACL权限申请、证书签名、邀请测试、正式上架 |
+| [harmonyos-atomicservice-ascf-convert](./harmonyos-atomicservice-ascf-convert/) | Skill | 将微信、支付宝原生小程序及 Taro、uni-app 小程序迁移为基于 ASCF 框架的鸿蒙元服务，支持转换适配、编译排障和设备调试 |
+| [harmonyos-atomicservice-ecosystem-capability](./harmonyos-atomicservice-ecosystem-capability/) | Skill | 为基于 ASCF 框架的鸿蒙元服务接入或排查登录、支付、隐私托管、Push Kit 和广告能力 |
+| [harmonyos-atomicservice-filing-and-release](./harmonyos-atomicservice-filing-and-release/) | Skill | 提供鸿蒙元服务（含 ASCF 元服务）的华为云备案与 HarmonyOS 开发者中心上架审核指引 |

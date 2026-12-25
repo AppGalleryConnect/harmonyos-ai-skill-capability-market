@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "元服务入口模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "元服务入口"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "元服务计数示例"
+    },
+    {
+      "name": "counter_increment",
+      "value": "加一"
+    },
+    {
+      "name": "counter_reset",
+      "value": "清零"
+    }
+  ]
+}

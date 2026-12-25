@@ -1,0 +1,3103 @@
+[
+  {
+    "summary": "ArkTS 语言指南与限制",
+    "path": "reference/arkts.md",
+    "type": "reference",
+    "category": "reference",
+    "id": 1
+  },
+  {
+    "summary": "ArkTS 常见问题与规范",
+    "path": "reference/review.md",
+    "type": "reference",
+    "category": "reference",
+    "id": 2
+  },
+  {
+    "summary": "基础 UI 组件参考 (Text, Image, Button 等)",
+    "path": "reference/basic_component.md",
+    "type": "reference",
+    "category": "reference",
+    "id": 3
+  },
+  {
+    "summary": "布局组件参考 (Column, Row, Stack, Flex 等)",
+    "path": "reference/layout_component.md",
+    "type": "reference",
+    "category": "reference",
+    "id": 4
+  },
+  {
+    "summary": "导航与路由组件参考",
+    "path": "reference/navigation_component.md",
+    "type": "reference",
+    "category": "reference",
+    "id": 5
+  },
+  {
+    "summary": "滚动容器组件参考 (Scroll, List, Grid 等)",
+    "path": "reference/scroll_component.md",
+    "type": "reference",
+    "category": "reference",
+    "id": 6
+  },
+  {
+    "summary": "Tabs 与 TabContent 组件参考",
+    "path": "reference/tabs_component.md",
+    "type": "reference",
+    "category": "reference",
+    "id": 7
+  },
+  {
+    "summary": "ActionSheet 基础用法",
+    "path": "component/actionsheet/actionsheet-basic.ets",
+    "type": "component",
+    "category": "actionsheet",
+    "id": 8
+  },
+  {
+    "summary": "ActionSheet 关闭控制 dismiss",
+    "path": "component/actionsheet/actionsheet-dismiss.ets",
+    "type": "component",
+    "category": "actionsheet",
+    "id": 9
+  },
+  {
+    "summary": "ActionSheet 位置设置 position",
+    "path": "component/actionsheet/actionsheet-position.ets",
+    "type": "component",
+    "category": "actionsheet",
+    "id": 10
+  },
+  {
+    "summary": "ActionSheet 样式设置",
+    "path": "component/actionsheet/actionsheet-style.ets",
+    "type": "component",
+    "category": "actionsheet",
+    "id": 11
+  },
+  {
+    "summary": "Animation 组件转场动画",
+    "path": "component/animation/animation-component-transition.ets",
+    "type": "component",
+    "category": "animation",
+    "id": 12
+  },
+  {
+    "summary": "Animation 显式动画 explicit",
+    "path": "component/animation/animation-explicit.ets",
+    "type": "component",
+    "category": "animation",
+    "id": 13
+  },
+  {
+    "summary": "Animation 即时动画 immediate",
+    "path": "component/animation/animation-immediate.ets",
+    "type": "component",
+    "category": "animation",
+    "id": 14
+  },
+  {
+    "summary": "Animation 关键帧动画 keyframe",
+    "path": "component/animation/animation-keyframe.ets",
+    "type": "component",
+    "category": "animation",
+    "id": 15
+  },
+  {
+    "summary": "Animation 运动路径动画 motion path",
+    "path": "component/animation/animation-motion-path.ets",
+    "type": "component",
+    "category": "animation",
+    "id": 16
+  },
+  {
+    "summary": "Animation 属性动画 animateTo",
+    "path": "component/animation/animation-property.ets",
+    "type": "component",
+    "category": "animation",
+    "id": 17
+  },
+  {
+    "summary": "Animation 共享元素转场 sharedElement",
+    "path": "component/animation/animation-shared-element.ets",
+    "type": "component",
+    "category": "animation",
+    "id": 18
+  },
+  {
+    "summary": "Animation 弹性动画 spring",
+    "path": "component/animation/animation-spring.ets",
+    "type": "component",
+    "category": "animation",
+    "id": 19
+  },
+  {
+    "summary": "Animation 转场动画",
+    "path": "component/animation/animation-transition.ets",
+    "type": "component",
+    "category": "animation",
+    "id": 20
+  },
+  {
+    "summary": "BindContentCover 半模态基础用法",
+    "path": "component/bindcontentcover/bindcontentcover-basic.ets",
+    "type": "component",
+    "category": "bindcontentcover",
+    "id": 21
+  },
+  {
+    "summary": "BindContentCover 自定义半模态",
+    "path": "component/bindcontentcover/bindcontentcover-custom.ets",
+    "type": "component",
+    "category": "bindcontentcover",
+    "id": 22
+  },
+  {
+    "summary": "BindContentCover 转场动画",
+    "path": "component/bindcontentcover/bindcontentcover-transition.ets",
+    "type": "component",
+    "category": "bindcontentcover",
+    "id": 23
+  },
+  {
+    "summary": "BindSheet 半模态基础用法",
+    "path": "component/bindsheet/bindsheet-basic.ets",
+    "type": "component",
+    "category": "bindsheet",
+    "id": 24
+  },
+  {
+    "summary": "BindSheet 高度设置 detents",
+    "path": "component/bindsheet/bindsheet-detents.ets",
+    "type": "component",
+    "category": "bindsheet",
+    "id": 25
+  },
+  {
+    "summary": "BindSheet 样式设置",
+    "path": "component/bindsheet/bindsheet-style.ets",
+    "type": "component",
+    "category": "bindsheet",
+    "id": 26
+  },
+  {
+    "summary": "ComposeTitleBar 组合标题栏",
+    "path": "component/composetitlebar/composetitlebar-basic.ets",
+    "type": "component",
+    "category": "composetitlebar",
+    "id": 27
+  },
+  {
+    "summary": "ContextMenu 上下文菜单基础",
+    "path": "component/contextmenu/contextmenu-basic.ets",
+    "type": "component",
+    "category": "contextmenu",
+    "id": 28
+  },
+  {
+    "summary": "ContextMenu 自定义上下文菜单",
+    "path": "component/contextmenu/contextmenu-custom.ets",
+    "type": "component",
+    "category": "contextmenu",
+    "id": 29
+  },
+  {
+    "summary": "ContextMenu 状态控制",
+    "path": "component/contextmenu/contextmenu-state.ets",
+    "type": "component",
+    "category": "contextmenu",
+    "id": 30
+  },
+  {
+    "summary": "CustomDialog 自定义对话框基础",
+    "path": "component/customdialog/customdialog-basic.ets",
+    "type": "component",
+    "category": "customdialog",
+    "id": 31
+  },
+  {
+    "summary": "CustomDialog 自定义对话框样式",
+    "path": "component/customdialog/customdialog-style.ets",
+    "type": "component",
+    "category": "customdialog",
+    "id": 32
+  },
+  {
+    "summary": "EditableTitleBar 可编辑标题栏",
+    "path": "component/editabletitlebar/editabletitlebar-basic.ets",
+    "type": "component",
+    "category": "editabletitlebar",
+    "id": 33
+  },
+  {
+    "summary": "Gauge 仪表盘基础",
+    "path": "component/gauge/gauge-basic.ets",
+    "type": "component",
+    "category": "gauge",
+    "id": 34
+  },
+  {
+    "summary": "Hyperlink 超链接基础",
+    "path": "component/hyperlink/hyperlink-basic.ets",
+    "type": "component",
+    "category": "hyperlink",
+    "id": 35
+  },
+  {
+    "summary": "ThemeSettings 颜色模式设置 darkMode lightMode",
+    "path": "component/theme_settings/theme-settings-colormode.ets",
+    "type": "component",
+    "category": "theme_settings",
+    "id": 36
+  },
+  {
+    "summary": "ThemeSettings 系统资源设置",
+    "path": "component/theme_settings/theme-settings-sysres.ets",
+    "type": "component",
+    "category": "theme_settings",
+    "id": 37
+  },
+  {
+    "summary": "CalendarPicker 日历选择器",
+    "path": "component/calendar_picker/calendar_picker-basic.ets",
+    "type": "component",
+    "category": "calendar_picker",
+    "id": 38
+  },
+  {
+    "summary": "Checkbox 复选框 select",
+    "path": "component/checkbox/checkbox-basic.ets",
+    "type": "component",
+    "category": "checkbox",
+    "id": 39
+  },
+  {
+    "summary": "CheckboxGroup 复选框组 selectAll",
+    "path": "component/checkboxgroup/checkboxgroup-basic.ets",
+    "type": "component",
+    "category": "checkboxgroup",
+    "id": 40
+  },
+  {
+    "summary": "Curves 动画曲线 easing interpolator",
+    "path": "component/curves/curves-basic.ets",
+    "type": "component",
+    "category": "curves",
+    "id": 41
+  },
+  {
+    "summary": "Dialogs 对话框 alert confirm",
+    "path": "component/dialogs/dialogs-basic.ets",
+    "type": "component",
+    "category": "dialogs",
+    "id": 42
+  },
+  {
+    "summary": "Gesture 点击手势 tap onClick",
+    "path": "component/gesture/gesture-tap.ets",
+    "type": "component",
+    "category": "gesture",
+    "id": 43
+  },
+  {
+    "summary": "Gesture 拖动手势 pan onPanUpdate",
+    "path": "component/gesture/gesture-pan.ets",
+    "type": "component",
+    "category": "gesture",
+    "id": 44
+  },
+  {
+    "summary": "Gesture 捏合手势 pinch zoom",
+    "path": "component/gesture/gesture-pinch.ets",
+    "type": "component",
+    "category": "gesture",
+    "id": 45
+  },
+  {
+    "summary": "Gesture 滑动手势 swipe fling",
+    "path": "component/gesture/gesture-swipe.ets",
+    "type": "component",
+    "category": "gesture",
+    "id": 46
+  },
+  {
+    "summary": "Gesture 手势组合 GestureGroup",
+    "path": "component/gesture/gesture-group.ets",
+    "type": "component",
+    "category": "gesture",
+    "id": 47
+  },
+  {
+    "summary": "Gesture 手势优先级与竞争 priority",
+    "path": "component/gesture/gesture-priority.ets",
+    "type": "component",
+    "category": "gesture",
+    "id": 48
+  },
+  {
+    "summary": "Image 图片基础用法",
+    "path": "component/image/image-basic.ets",
+    "type": "component",
+    "category": "image",
+    "id": 49
+  },
+  {
+    "summary": "Image 缩放类型 objectFit",
+    "path": "component/image/image-fit.ets",
+    "type": "component",
+    "category": "image",
+    "id": 50
+  },
+  {
+    "summary": "Image 事件处理 onComplete onError",
+    "path": "component/image/image-event.ets",
+    "type": "component",
+    "category": "image",
+    "id": 51
+  },
+  {
+    "summary": "Image 样式设置 borderRadius",
+    "path": "component/image/image-style.ets",
+    "type": "component",
+    "category": "image",
+    "id": 52
+  },
+  {
+    "summary": "Image 列表加载示例 LazyForEach",
+    "path": "component/image/image-list.ets",
+    "type": "component",
+    "category": "image",
+    "id": 53
+  },
+  {
+    "summary": "ImageAnimator 逐帧动画基础",
+    "path": "component/imageanimator/imageanimator-basic.ets",
+    "type": "component",
+    "category": "imageanimator",
+    "id": 54
+  },
+  {
+    "summary": "Indicator 指示器基础",
+    "path": "component/indicator/indicator-basic.ets",
+    "type": "component",
+    "category": "indicator",
+    "id": 55
+  },
+  {
+    "summary": "LazyVGridLayout 懒加载网格布局",
+    "path": "component/lazyvgridlayout/lazyvgridlayout-basic.ets",
+    "type": "component",
+    "category": "lazyvgridlayout",
+    "id": 56
+  },
+  {
+    "summary": "Line 直线绘制基础",
+    "path": "component/line/line-basic.ets",
+    "type": "component",
+    "category": "line",
+    "id": 57
+  },
+  {
+    "summary": "Line 直线样式设置",
+    "path": "component/line/line-style.ets",
+    "type": "component",
+    "category": "line",
+    "id": 58
+  },
+  {
+    "summary": "List 列表基础 ForEach",
+    "path": "component/list/list-basic.ets",
+    "type": "component",
+    "category": "list",
+    "id": 59
+  },
+  {
+    "summary": "List 排列方向 Axis",
+    "path": "component/list/list-direction.ets",
+    "type": "component",
+    "category": "list",
+    "id": 60
+  },
+  {
+    "summary": "List 分割线 divider",
+    "path": "component/list/list-divider.ets",
+    "type": "component",
+    "category": "list",
+    "id": 61
+  },
+  {
+    "summary": "List 分组",
+    "path": "component/list/list-group.ets",
+    "type": "component",
+    "category": "list",
+    "id": 62
+  },
+  {
+    "summary": "List 多列布局 lanes",
+    "path": "component/list/list-lanes.ets",
+    "type": "component",
+    "category": "list",
+    "id": 63
+  },
+  {
+    "summary": "List 滚动控制 scrollTo",
+    "path": "component/list/list-scroll.ets",
+    "type": "component",
+    "category": "list",
+    "id": 64
+  },
+  {
+    "summary": "List 样式设置 edgeEffect",
+    "path": "component/list/list-style.ets",
+    "type": "component",
+    "category": "list",
+    "id": 65
+  },
+  {
+    "summary": "List 滑动删除 swipeAction",
+    "path": "component/list/list-swipe.ets",
+    "type": "component",
+    "category": "list",
+    "id": 66
+  },
+  {
+    "summary": "Menu 菜单基础 bindMenu",
+    "path": "component/menu/menu-basic.ets",
+    "type": "component",
+    "category": "menu",
+    "id": 67
+  },
+  {
+    "summary": "Menu 上下文菜单 bindContextMenu",
+    "path": "component/menu/menu-context.ets",
+    "type": "component",
+    "category": "menu",
+    "id": 68
+  },
+  {
+    "summary": "Menu 菜单项样式 MenuItem",
+    "path": "component/menu/menu-item-style.ets",
+    "type": "component",
+    "category": "menu",
+    "id": 69
+  },
+  {
+    "summary": "Menu 子菜单 subMenu",
+    "path": "component/menu/menu-submenu.ets",
+    "type": "component",
+    "category": "menu",
+    "id": 70
+  },
+  {
+    "summary": "MenuItemGroup 菜单项分组",
+    "path": "component/menuitemgroup/menuitemgroup-basic.ets",
+    "type": "component",
+    "category": "menuitemgroup",
+    "id": 71
+  },
+  {
+    "summary": "Navigation 导航容器 NavPathStack",
+    "path": "component/navigation/navigation.md",
+    "type": "component",
+    "category": "navigation",
+    "id": 72
+  },
+  {
+    "summary": "NavDestination 导航目标页面",
+    "path": "component/navigation/nav_destination.md",
+    "type": "component",
+    "category": "navigation",
+    "id": 73
+  },
+  {
+    "summary": "NavRouter 声明式路由导航",
+    "path": "component/navigation/nav_router.md",
+    "type": "component",
+    "category": "navigation",
+    "id": 74
+  },
+  {
+    "summary": "Navigator 页面跳转组件 pushUrl",
+    "path": "component/navigation/navigator.md",
+    "type": "component",
+    "category": "navigation",
+    "id": 75
+  },
+  {
+    "summary": "Panel 面板 halfModal",
+    "path": "component/panel/panel-basic.ets",
+    "type": "component",
+    "category": "panel",
+    "id": 76
+  },
+  {
+    "summary": "Particle 粒子动画基础",
+    "path": "component/particle/particle-basic.ets",
+    "type": "component",
+    "category": "particle",
+    "id": 77
+  },
+  {
+    "summary": "Particle 图片粒子 particleImage",
+    "path": "component/particle/particle-image.ets",
+    "type": "component",
+    "category": "particle",
+    "id": 78
+  },
+  {
+    "summary": "Particle 动态发射器 emitter",
+    "path": "component/particle/particle-emitter-dynamic.ets",
+    "type": "component",
+    "category": "particle",
+    "id": 79
+  },
+  {
+    "summary": "Particle 扰动效果 disturbance",
+    "path": "component/particle/particle-disturbance.ets",
+    "type": "component",
+    "category": "particle",
+    "id": 80
+  },
+  {
+    "summary": "PasteButton 粘贴按钮基础",
+    "path": "component/pastebutton/pastebutton-basic.ets",
+    "type": "component",
+    "category": "pastebutton",
+    "id": 81
+  },
+  {
+    "summary": "PatternLock 图案锁屏基础",
+    "path": "component/patternlock/patternlock-basic.ets",
+    "type": "component",
+    "category": "patternlock",
+    "id": 82
+  },
+  {
+    "summary": "Polygon 多边形绘制基础",
+    "path": "component/polygon/polygon-basic.ets",
+    "type": "component",
+    "category": "polygon",
+    "id": 83
+  },
+  {
+    "summary": "Popup 弹窗基础",
+    "path": "component/popup/popup-basic.ets",
+    "type": "component",
+    "category": "popup",
+    "id": 84
+  },
+  {
+    "summary": "Progress 进度条类型 linear ring eclipse",
+    "path": "component/progress/progress-type.ets",
+    "type": "component",
+    "category": "progress",
+    "id": 85
+  },
+  {
+    "summary": "Progress 进度条样式 strokeWidth",
+    "path": "component/progress/progress-style.ets",
+    "type": "component",
+    "category": "progress",
+    "id": 86
+  },
+  {
+    "summary": "Progress 动态进度",
+    "path": "component/progress/progress-dynamic.ets",
+    "type": "component",
+    "category": "progress",
+    "id": 87
+  },
+  {
+    "summary": "RelativeContainer 相对布局基础",
+    "path": "component/relative_container/relative_container-basic.ets",
+    "type": "component",
+    "category": "relative_container",
+    "id": 88
+  },
+  {
+    "summary": "RelativeContainer 兄弟组件约束 alignRules",
+    "path": "component/relative_container/relative_container-sibling.ets",
+    "type": "component",
+    "category": "relative_container",
+    "id": 89
+  },
+  {
+    "summary": "RelativeContainer 屏障约束 barrier",
+    "path": "component/relative_container/relative_container-barrier.ets",
+    "type": "component",
+    "category": "relative_container",
+    "id": 90
+  },
+  {
+    "summary": "RelativeContainer 辅助线 guideline",
+    "path": "component/relative_container/relative_container-guideline.ets",
+    "type": "component",
+    "category": "relative_container",
+    "id": 91
+  },
+  {
+    "summary": "RelativeContainer 偏移比例 bias",
+    "path": "component/relative_container/relative_container-bias.ets",
+    "type": "component",
+    "category": "relative_container",
+    "id": 92
+  },
+  {
+    "summary": "RichEditor 富文本编辑器基础",
+    "path": "component/rich_editor/rich_editor-basic.ets",
+    "type": "component",
+    "category": "rich_editor",
+    "id": 93
+  },
+  {
+    "summary": "RichEditor 控制器",
+    "path": "component/rich_editor/rich_editor-controller.ets",
+    "type": "component",
+    "category": "rich_editor",
+    "id": 94
+  },
+  {
+    "summary": "RichEditor 事件处理 onIMEInputFinish",
+    "path": "component/rich_editor/rich_editor-event.ets",
+    "type": "component",
+    "category": "rich_editor",
+    "id": 95
+  },
+  {
+    "summary": "RichEditor 样式设置 spanStyle",
+    "path": "component/rich_editor/rich_editor-style.ets",
+    "type": "component",
+    "category": "rich_editor",
+    "id": 96
+  },
+  {
+    "summary": "RichText 富文本显示基础",
+    "path": "component/rich_text/rich_text-basic.ets",
+    "type": "component",
+    "category": "rich_text",
+    "id": 97
+  },
+  {
+    "summary": "RichText 样式设置",
+    "path": "component/rich_text/rich_text-style.ets",
+    "type": "component",
+    "category": "rich_text",
+    "id": 98
+  },
+  {
+    "summary": "SaveButton 保存按钮基础",
+    "path": "component/save_button/save_button-basic.ets",
+    "type": "component",
+    "category": "save_button",
+    "id": 99
+  },
+  {
+    "summary": "SaveButton 按钮描述",
+    "path": "component/save_button/save_button-description.ets",
+    "type": "component",
+    "category": "save_button",
+    "id": 100
+  },
+  {
+    "summary": "SaveButton 事件处理",
+    "path": "component/save_button/save_button-event.ets",
+    "type": "component",
+    "category": "save_button",
+    "id": 101
+  },
+  {
+    "summary": "SaveButton 样式设置",
+    "path": "component/save_button/save_button-style.ets",
+    "type": "component",
+    "category": "save_button",
+    "id": 102
+  },
+  {
+    "summary": "Scroll 滚动容器基础",
+    "path": "component/scroll/scroll-basic.ets",
+    "type": "component",
+    "category": "scroll",
+    "id": 103
+  },
+  {
+    "summary": "Scroll 滚动方向 Axis",
+    "path": "component/scroll/scroll-direction.ets",
+    "type": "component",
+    "category": "scroll",
+    "id": 104
+  },
+  {
+    "summary": "Scroll 滚动条",
+    "path": "component/scroll/scroll-bar.ets",
+    "type": "component",
+    "category": "scroll",
+    "id": 105
+  },
+  {
+    "summary": "Scroll 边缘效果 edgeEffect",
+    "path": "component/scroll/scroll-edge.ets",
+    "type": "component",
+    "category": "scroll",
+    "id": 106
+  },
+  {
+    "summary": "Scroll 滚动事件 onDidScroll",
+    "path": "component/scroll/scroll-event.ets",
+    "type": "component",
+    "category": "scroll",
+    "id": 107
+  },
+  {
+    "summary": "Scroll 嵌套滚动 nestedScroll",
+    "path": "component/scroll/scroll-nested.ets",
+    "type": "component",
+    "category": "scroll",
+    "id": 108
+  },
+  {
+    "summary": "Scroll 滑动定位 snapPage",
+    "path": "component/scroll/scroll-snap.ets",
+    "type": "component",
+    "category": "scroll",
+    "id": 109
+  },
+  {
+    "summary": "ScrollBar 滚动条基础",
+    "path": "component/scroll_bar/scroll_bar-basic.ets",
+    "type": "component",
+    "category": "scroll_bar",
+    "id": 110
+  },
+  {
+    "summary": "ScrollBar 方向设置 Axis",
+    "path": "component/scroll_bar/scroll_bar-direction.ets",
+    "type": "component",
+    "category": "scroll_bar",
+    "id": 111
+  },
+  {
+    "summary": "ScrollBar 状态控制",
+    "path": "component/scroll_bar/scroll_bar-state.ets",
+    "type": "component",
+    "category": "scroll_bar",
+    "id": 112
+  },
+  {
+    "summary": "ScrollBar 嵌套滚动",
+    "path": "component/scroll_bar/scroll_bar-nested-scroll.ets",
+    "type": "component",
+    "category": "scroll_bar",
+    "id": 113
+  },
+  {
+    "summary": "Select 下拉选择基础",
+    "path": "component/select/select-basic.ets",
+    "type": "component",
+    "category": "select",
+    "id": 114
+  },
+  {
+    "summary": "Select 分割线 divider",
+    "path": "component/select/select-divider.ets",
+    "type": "component",
+    "category": "select",
+    "id": 115
+  },
+  {
+    "summary": "Select 布局设置",
+    "path": "component/select/select-layout.ets",
+    "type": "component",
+    "category": "select",
+    "id": 116
+  },
+  {
+    "summary": "Select 样式设置",
+    "path": "component/select/select-style.ets",
+    "type": "component",
+    "category": "select",
+    "id": 117
+  },
+  {
+    "summary": "SelectTitleBar 选择标题栏",
+    "path": "component/selecttitlebar/selecttitlebar-basic.ets",
+    "type": "component",
+    "category": "selecttitlebar",
+    "id": 118
+  },
+  {
+    "summary": "Shape 图形基础",
+    "path": "component/shape/shape-basic.ets",
+    "type": "component",
+    "category": "shape",
+    "id": 119
+  },
+  {
+    "summary": "Shape 网格绘制 mesh",
+    "path": "component/shape/shape-mesh.ets",
+    "type": "component",
+    "category": "shape",
+    "id": 120
+  },
+  {
+    "summary": "Shape 样式设置",
+    "path": "component/shape/shape-style.ets",
+    "type": "component",
+    "category": "shape",
+    "id": 121
+  },
+  {
+    "summary": "Shape 视口 viewport",
+    "path": "component/shape/shape-viewport.ets",
+    "type": "component",
+    "category": "shape",
+    "id": 122
+  },
+  {
+    "summary": "Span 文本片段基础",
+    "path": "component/span/span-basic.ets",
+    "type": "component",
+    "category": "span",
+    "id": 123
+  },
+  {
+    "summary": "Span 容器设置",
+    "path": "component/span/span-container.ets",
+    "type": "component",
+    "category": "span",
+    "id": 124
+  },
+  {
+    "summary": "Span 文本装饰 textDecoration",
+    "path": "component/span/span-decoration.ets",
+    "type": "component",
+    "category": "span",
+    "id": 125
+  },
+  {
+    "summary": "Span 事件处理",
+    "path": "component/span/span-event.ets",
+    "type": "component",
+    "category": "span",
+    "id": 126
+  },
+  {
+    "summary": "SubPackaging 分包信息查询",
+    "path": "component/subpackaging/subpackaging-bundle-info.ets",
+    "type": "component",
+    "category": "subpackaging",
+    "id": 127
+  },
+  {
+    "summary": "SymbolGlyph 符号图标基础",
+    "path": "component/symbolglyph/symbolglyph-basic.ets",
+    "type": "component",
+    "category": "symbolglyph",
+    "id": 128
+  },
+  {
+    "summary": "SymbolGlyph 渲染模式 rendering",
+    "path": "component/symbolglyph/symbolglyph-rendering.ets",
+    "type": "component",
+    "category": "symbolglyph",
+    "id": 129
+  },
+  {
+    "summary": "TabContent 标签内容基础",
+    "path": "component/tabcontent/tabcontent-basic.ets",
+    "type": "component",
+    "category": "tabcontent",
+    "id": 130
+  },
+  {
+    "summary": "TabContent 标签内容样式",
+    "path": "component/tabcontent/tabcontent-style.ets",
+    "type": "component",
+    "category": "tabcontent",
+    "id": 131
+  },
+  {
+    "summary": "TextPicker 文本选择器基础",
+    "path": "component/text_picker/text_picker-basic.ets",
+    "type": "component",
+    "category": "text_picker",
+    "id": 132
+  },
+  {
+    "summary": "TextPicker 对话框模式 showTextPickerDialog",
+    "path": "component/text_picker/text_picker_dialog.ets",
+    "type": "component",
+    "category": "text_picker",
+    "id": 133
+  },
+  {
+    "summary": "TextPicker 分割线 divider",
+    "path": "component/text_picker/text_picker_divider.ets",
+    "type": "component",
+    "category": "text_picker",
+    "id": 134
+  },
+  {
+    "summary": "TextPicker 多列选择 multiColumn",
+    "path": "component/text_picker/text_picker_multi_column.ets",
+    "type": "component",
+    "category": "text_picker",
+    "id": 135
+  },
+  {
+    "summary": "TextPicker 样式设置",
+    "path": "component/text_picker/text_picker_style.ets",
+    "type": "component",
+    "category": "text_picker",
+    "id": 136
+  },
+  {
+    "summary": "Video 视频播放",
+    "path": "component/video/video-basic.ets",
+    "type": "component",
+    "category": "video",
+    "id": 137
+  },
+  {
+    "summary": "Text 自适应高度 maxLines",
+    "path": "component/text/text-adaptive.ets",
+    "type": "component",
+    "category": "text",
+    "id": 138
+  },
+  {
+    "summary": "Text 文本对齐 TextAlign",
+    "path": "component/text/text-alignment.ets",
+    "type": "component",
+    "category": "text",
+    "id": 139
+  },
+  {
+    "summary": "Text 文本基础用法",
+    "path": "component/text/text-basic.ets",
+    "type": "component",
+    "category": "text",
+    "id": 140
+  },
+  {
+    "summary": "Text 复制事件处理 onCopy",
+    "path": "component/text/text-copy-event.ets",
+    "type": "component",
+    "category": "text",
+    "id": 141
+  },
+  {
+    "summary": "Text 文本装饰 TextDecorationType",
+    "path": "component/text/text-decoration.ets",
+    "type": "component",
+    "category": "text",
+    "id": 142
+  },
+  {
+    "summary": "Text 字体样式 fontWeight fontSize fontFamily",
+    "path": "component/text/text-font-style.ets",
+    "type": "component",
+    "category": "text",
+    "id": 143
+  },
+  {
+    "summary": "Text 文本溢出处理 TextOverflow",
+    "path": "component/text/text-overflow.ets",
+    "type": "component",
+    "category": "text",
+    "id": 144
+  },
+  {
+    "summary": "Text 文本阴影效果 ShadowOptions",
+    "path": "component/text/text-shadow-effect.ets",
+    "type": "component",
+    "category": "text",
+    "id": 145
+  },
+  {
+    "summary": "TextTimer 文本计时器基础",
+    "path": "component/text_timer/text_timer-basic.ets",
+    "type": "component",
+    "category": "text_timer",
+    "id": 146
+  },
+  {
+    "summary": "TextTimer 自定义内容 ContentModifier",
+    "path": "component/text_timer/text_timer-content-modifier.ets",
+    "type": "component",
+    "category": "text_timer",
+    "id": 147
+  },
+  {
+    "summary": "TextTimer 倒计时 countdown",
+    "path": "component/text_timer/text_timer-countdown.ets",
+    "type": "component",
+    "category": "text_timer",
+    "id": 148
+  },
+  {
+    "summary": "TextTimer 事件处理 onTimer",
+    "path": "component/text_timer/text_timer-event.ets",
+    "type": "component",
+    "category": "text_timer",
+    "id": 149
+  },
+  {
+    "summary": "TextTimer 字体样式 fontFamily",
+    "path": "component/text_timer/text_timer-font-style.ets",
+    "type": "component",
+    "category": "text_timer",
+    "id": 150
+  },
+  {
+    "summary": "TextTimer 格式设置 HH:mm:ss",
+    "path": "component/text_timer/text_timer-format.ets",
+    "type": "component",
+    "category": "text_timer",
+    "id": 151
+  },
+  {
+    "summary": "TextTimer 阴影效果 ShadowOptions",
+    "path": "component/text_timer/text_timer-shadow.ets",
+    "type": "component",
+    "category": "text_timer",
+    "id": 152
+  },
+  {
+    "summary": "Toast 提示基础 showToast",
+    "path": "component/toast/toast-basic.ets",
+    "type": "component",
+    "category": "toast",
+    "id": 153
+  },
+  {
+    "summary": "Toast 提示位置 alignment",
+    "path": "component/toast/toast-position.ets",
+    "type": "component",
+    "category": "toast",
+    "id": 154
+  },
+  {
+    "summary": "Toast 显示模式 showMode",
+    "path": "component/toast/toast-showmode.ets",
+    "type": "component",
+    "category": "toast",
+    "id": 155
+  },
+  {
+    "summary": "Toast 样式设置",
+    "path": "component/toast/toast-style.ets",
+    "type": "component",
+    "category": "toast",
+    "id": 156
+  },
+  {
+    "summary": "UIPickerComponent 选择器基础",
+    "path": "component/uipickercomponent/uipickercomponent-basic.ets",
+    "type": "component",
+    "category": "uipickercomponent",
+    "id": 157
+  },
+  {
+    "summary": "UIPickerComponent 级联选择 cascade",
+    "path": "component/uipickercomponent/uipickercomponent-cascade.ets",
+    "type": "component",
+    "category": "uipickercomponent",
+    "id": 158
+  },
+  {
+    "summary": "UIPickerComponent 事件处理",
+    "path": "component/uipickercomponent/uipickercomponent-events.ets",
+    "type": "component",
+    "category": "uipickercomponent",
+    "id": 159
+  },
+  {
+    "summary": "UIPickerComponent 触感反馈 haptic",
+    "path": "component/uipickercomponent/uipickercomponent-haptic.ets",
+    "type": "component",
+    "category": "uipickercomponent",
+    "id": 160
+  },
+  {
+    "summary": "UIPickerComponent 混合选择 hybrid",
+    "path": "component/uipickercomponent/uipickercomponent-hybrid.ets",
+    "type": "component",
+    "category": "uipickercomponent",
+    "id": 161
+  },
+  {
+    "summary": "UIPickerComponent 图片选择 image",
+    "path": "component/uipickercomponent/uipickercomponent-image.ets",
+    "type": "component",
+    "category": "uipickercomponent",
+    "id": 162
+  },
+  {
+    "summary": "UIPickerComponent 指示器 indicator",
+    "path": "component/uipickercomponent/uipickercomponent-indicator.ets",
+    "type": "component",
+    "category": "uipickercomponent",
+    "id": 163
+  },
+  {
+    "summary": "UIPickerComponent 循环滚动 loop",
+    "path": "component/uipickercomponent/uipickercomponent-loop.ets",
+    "type": "component",
+    "category": "uipickercomponent",
+    "id": 164
+  },
+  {
+    "summary": "WithTheme 颜色模式 darkMode lightMode",
+    "path": "component/with_theme/with_theme-color-mode.ets",
+    "type": "component",
+    "category": "with_theme",
+    "id": 165
+  },
+  {
+    "summary": "WithTheme 自定义颜色",
+    "path": "component/with_theme/with_theme-custom-colors.ets",
+    "type": "component",
+    "category": "with_theme",
+    "id": 166
+  },
+  {
+    "summary": "WithTheme 动态主题切换",
+    "path": "component/with_theme/with_theme-dynamic-switch.ets",
+    "type": "component",
+    "category": "with_theme",
+    "id": 167
+  },
+  {
+    "summary": "XComponent 基础用法",
+    "path": "component/xcomponent/xcomponent-surface-basic.ets",
+    "type": "component",
+    "category": "xcomponent",
+    "id": 168
+  },
+  {
+    "summary": "XComponent 区域设置",
+    "path": "component/xcomponent/xcomponent-surface-rect.ets",
+    "type": "component",
+    "category": "xcomponent",
+    "id": 169
+  },
+  {
+    "summary": "XComponent 旋转控制",
+    "path": "component/xcomponent/xcomponent-surface-rotation.ets",
+    "type": "component",
+    "category": "xcomponent",
+    "id": 170
+  },
+  {
+    "summary": "AbilityKit 能力开发实践",
+    "path": "experience/experience_ability.md",
+    "type": "experience",
+    "category": "ability",
+    "id": 171
+  },
+  {
+    "summary": "AccessibilityKit 无障碍开发实践",
+    "path": "experience/experience_accessibility.md",
+    "type": "experience",
+    "category": "accessibility",
+    "id": 172
+  },
+  {
+    "summary": "ActionSheet 操作表开发实践",
+    "path": "experience/experience_actionsheet.md",
+    "type": "experience",
+    "category": "actionsheet",
+    "id": 173
+  },
+  {
+    "summary": "Animation 动画开发实践",
+    "path": "experience/experience_animation.md",
+    "type": "experience",
+    "category": "animation",
+    "id": 174
+  },
+  {
+    "summary": "BindContentCover 半模态开发实践",
+    "path": "experience/experience_bindcontentcover.md",
+    "type": "experience",
+    "category": "bindcontentcover",
+    "id": 175
+  },
+  {
+    "summary": "BindSheet 半模态开发实践",
+    "path": "experience/experience_bindsheet.md",
+    "type": "experience",
+    "category": "bindsheet",
+    "id": 176
+  },
+  {
+    "summary": "ComposeTitleBar 组合标题栏开发实践",
+    "path": "experience/experience_composetitlebar.md",
+    "type": "experience",
+    "category": "composetitlebar",
+    "id": 177
+  },
+  {
+    "summary": "ContextMenu 上下文菜单开发实践",
+    "path": "experience/experience_contextmenu.md",
+    "type": "experience",
+    "category": "contextmenu",
+    "id": 178
+  },
+  {
+    "summary": "CustomDialog 自定义对话框开发实践",
+    "path": "experience/experience_customdialog.md",
+    "type": "experience",
+    "category": "customdialog",
+    "id": 179
+  },
+  {
+    "summary": "EditableTitleBar 可编辑标题栏开发实践",
+    "path": "experience/experience_editabletitlebar.md",
+    "type": "experience",
+    "category": "editabletitlebar",
+    "id": 180
+  },
+  {
+    "summary": "EmbeddedComponent 嵌入式组件开发实践",
+    "path": "experience/experience_embeddedcomponent.md",
+    "type": "experience",
+    "category": "embeddedcomponent",
+    "id": 181
+  },
+  {
+    "summary": "FormKit 卡片开发实践",
+    "path": "experience/experience_formkit.md",
+    "type": "experience",
+    "category": "formkit",
+    "id": 182
+  },
+  {
+    "summary": "Gauge 仪表盘开发实践",
+    "path": "experience/experience_gauge.md",
+    "type": "experience",
+    "category": "gauge",
+    "id": 183
+  },
+  {
+    "summary": "Hyperlink 超链接开发实践",
+    "path": "experience/experience_hyperlink.md",
+    "type": "experience",
+    "category": "hyperlink",
+    "id": 184
+  },
+  {
+    "summary": "ThemeSettings 主题设置开发实践",
+    "path": "experience/experience_theme_settings.md",
+    "type": "experience",
+    "category": "theme_settings",
+    "id": 185
+  },
+  {
+    "summary": "广告 Ads Kit 开发实践经验",
+    "path": "experience/experience_ads.md",
+    "type": "experience",
+    "category": "ads",
+    "id": 186
+  },
+  {
+    "summary": "App Linking 链接跳转开发实践",
+    "path": "experience/experience_app-linking.md",
+    "type": "experience",
+    "category": "app-linking",
+    "id": 187
+  },
+  {
+    "summary": "应用市场 AppGallery 开发实践",
+    "path": "experience/experience_appgallery.md",
+    "type": "experience",
+    "category": "appgallery",
+    "id": 188
+  },
+  {
+    "summary": "媒体会话 AVSession 开发实践",
+    "path": "experience/experience_avsession.md",
+    "type": "experience",
+    "category": "avsession",
+    "id": 189
+  },
+  {
+    "summary": "BackgroundTask 后台任务开发实践",
+    "path": "experience/experience_background-task.md",
+    "type": "experience",
+    "category": "background-task",
+    "id": 190
+  },
+  {
+    "summary": "BasicServicesKit 基础服务开发实践",
+    "path": "experience/experience_basic-services.md",
+    "type": "experience",
+    "category": "basic-services",
+    "id": 191
+  },
+  {
+    "summary": "Badge 角标组件开发实践",
+    "path": "experience/experience_badge.md",
+    "type": "experience",
+    "category": "badge",
+    "id": 192
+  },
+  {
+    "summary": "Blank 空白填充组件开发实践",
+    "path": "experience/experience_blank.md",
+    "type": "experience",
+    "category": "blank",
+    "id": 193
+  },
+  {
+    "summary": "Button 按钮组件开发实践",
+    "path": "experience/experience_button.md",
+    "type": "experience",
+    "category": "button",
+    "id": 194
+  },
+  {
+    "summary": "CalendarPicker 日历选择器开发实践",
+    "path": "experience/experience_calendar_picker.md",
+    "type": "experience",
+    "category": "calendar_picker",
+    "id": 195
+  },
+  {
+    "summary": "相机选择器开发实践",
+    "path": "experience/experience_camera.md",
+    "type": "experience",
+    "category": "camera",
+    "id": 196
+  },
+  {
+    "summary": "Checkbox 复选框开发实践",
+    "path": "experience/experience_checkbox.md",
+    "type": "experience",
+    "category": "checkbox",
+    "id": 197
+  },
+  {
+    "summary": "CheckboxGroup 复选框组开发实践",
+    "path": "experience/experience_checkboxgroup.md",
+    "type": "experience",
+    "category": "checkboxgroup",
+    "id": 198
+  },
+  {
+    "summary": "Column 垂直布局开发实践",
+    "path": "experience/experience_column.md",
+    "type": "experience",
+    "category": "column",
+    "id": 199
+  },
+  {
+    "summary": "蓝牙与连接能力开发实践",
+    "path": "experience/experience_connectivity.md",
+    "type": "experience",
+    "category": "connectivity",
+    "id": 200
+  },
+  {
+    "summary": "联系人 Contacts Kit 开发实践",
+    "path": "experience/experience_contacts.md",
+    "type": "experience",
+    "category": "contacts",
+    "id": 201
+  },
+  {
+    "summary": "Counter 计数器开发实践",
+    "path": "experience/experience_counter.md",
+    "type": "experience",
+    "category": "counter",
+    "id": 202
+  },
+  {
+    "summary": "Curves 动画曲线开发实践",
+    "path": "experience/experience_curves.md",
+    "type": "experience",
+    "category": "curves",
+    "id": 203
+  },
+  {
+    "summary": "DataPanel 数据面板开发实践",
+    "path": "experience/experience_data_panel.md",
+    "type": "experience",
+    "category": "data_panel",
+    "id": 204
+  },
+  {
+    "summary": "DatePicker 日期选择器开发实践",
+    "path": "experience/experience_date_picker.md",
+    "type": "experience",
+    "category": "date_picker",
+    "id": 205
+  },
+  {
+    "summary": "设备信息查询开发实践",
+    "path": "experience/experience_device.md",
+    "type": "experience",
+    "category": "device",
+    "id": 206
+  },
+  {
+    "summary": "Dialogs 对话框开发实践",
+    "path": "experience/experience_dialogs.md",
+    "type": "experience",
+    "category": "dialogs",
+    "id": 207
+  },
+  {
+    "summary": "Divider 分割线开发实践",
+    "path": "experience/experience_divider.md",
+    "type": "experience",
+    "category": "divider",
+    "id": 208
+  },
+  {
+    "summary": "文件管理能力开发实践",
+    "path": "experience/experience_file.md",
+    "type": "experience",
+    "category": "file",
+    "id": 209
+  },
+  {
+    "summary": "Flex 弹性布局开发实践",
+    "path": "experience/experience_flex.md",
+    "type": "experience",
+    "category": "flex",
+    "id": 210
+  },
+  {
+    "summary": "Gesture 手势组件开发实践",
+    "path": "experience/experience_gesture.md",
+    "type": "experience",
+    "category": "gesture",
+    "id": 211
+  },
+  {
+    "summary": "健康服务开发实践",
+    "path": "experience/experience_health-service.md",
+    "type": "experience",
+    "category": "health-service",
+    "id": 212
+  },
+  {
+    "summary": "应用内支付 IAP 开发实践",
+    "path": "experience/experience_iap.md",
+    "type": "experience",
+    "category": "iap",
+    "id": 213
+  },
+  {
+    "summary": "Image 图片编解码开发实践",
+    "path": "experience/experience_image.md",
+    "type": "experience",
+    "category": "image",
+    "id": 214
+  },
+  {
+    "summary": "ImageAnimator 逐帧动画开发实践",
+    "path": "experience/experience_imageanimator.md",
+    "type": "experience",
+    "category": "imageanimator",
+    "id": 215
+  },
+  {
+    "summary": "Indicator 指示器开发实践",
+    "path": "experience/experience_indicator.md",
+    "type": "experience",
+    "category": "indicator",
+    "id": 216
+  },
+  {
+    "summary": "LazyForEach 延迟加载开发实践",
+    "path": "experience/experience_lazy_for_each.md",
+    "type": "experience",
+    "category": "lazy_for_each",
+    "id": 217
+  },
+  {
+    "summary": "LazyVGridLayout 懒加载网格布局开发实践",
+    "path": "experience/experience_lazyvgridlayout.md",
+    "type": "experience",
+    "category": "lazyvgridlayout",
+    "id": 218
+  },
+  {
+    "summary": "Line 直线绘制开发实践",
+    "path": "experience/experience_line.md",
+    "type": "experience",
+    "category": "line",
+    "id": 219
+  },
+  {
+    "summary": "List 列表组件开发实践",
+    "path": "experience/experience_list.md",
+    "type": "experience",
+    "category": "list",
+    "id": 220
+  },
+  {
+    "summary": "国际化与本地化开发实践",
+    "path": "experience/experience_localization.md",
+    "type": "experience",
+    "category": "localization",
+    "id": 221
+  },
+  {
+    "summary": "MapKit 地图服务开发实践",
+    "path": "experience/experience_map.md",
+    "type": "experience",
+    "category": "map",
+    "id": 222
+  },
+  {
+    "summary": "位置服务开发实践",
+    "path": "experience/experience_location.md",
+    "type": "experience",
+    "category": "location",
+    "id": 223
+  },
+  {
+    "summary": "MediaLibraryKit 媒体库管理开发实践",
+    "path": "experience/experience_media-library.md",
+    "type": "experience",
+    "category": "media-library",
+    "id": 224
+  },
+  {
+    "summary": "Menu 菜单组件开发实践",
+    "path": "experience/experience_menu.md",
+    "type": "experience",
+    "category": "menu",
+    "id": 225
+  },
+  {
+    "summary": "MenuItemGroup 菜单项分组开发实践",
+    "path": "experience/experience_menuitemgroup.md",
+    "type": "experience",
+    "category": "menuitemgroup",
+    "id": 226
+  },
+  {
+    "summary": "Navigation 路由跳转（模块内页面路由、跨模块页面路由）开发实践",
+    "path": "experience/experience_navigation-router.md",
+    "type": "experience",
+    "category": "navigation-router",
+    "id": 227
+  },
+  {
+    "summary": "网络请求开发实践",
+    "path": "experience/experience_network.md",
+    "type": "experience",
+    "category": "network",
+    "id": 228
+  },
+  {
+    "summary": "Panel 面板组件开发实践",
+    "path": "experience/experience_panel.md",
+    "type": "experience",
+    "category": "panel",
+    "id": 229
+  },
+  {
+    "summary": "Particle 粒子动画开发实践",
+    "path": "experience/experience_particle.md",
+    "type": "experience",
+    "category": "particle",
+    "id": 230
+  },
+  {
+    "summary": "PasteButton 粘贴按钮开发实践",
+    "path": "experience/experience_pastebutton.md",
+    "type": "experience",
+    "category": "pastebutton",
+    "id": 231
+  },
+  {
+    "summary": "PatternLock 图案锁屏开发实践",
+    "path": "experience/experience_patternlock.md",
+    "type": "experience",
+    "category": "patternlock",
+    "id": 232
+  },
+  {
+    "summary": "Polygon 多边形绘制开发实践",
+    "path": "experience/experience_polygon.md",
+    "type": "experience",
+    "category": "polygon",
+    "id": 233
+  },
+  {
+    "summary": "Popup 弹窗开发实践",
+    "path": "experience/experience_popup.md",
+    "type": "experience",
+    "category": "popup",
+    "id": 234
+  },
+  {
+    "summary": "支付 Payment Kit 开发实践经验",
+    "path": "experience/experience_payment.md",
+    "type": "experience",
+    "category": "payment",
+    "id": 235
+  },
+  {
+    "summary": "文件预览开发实践",
+    "path": "experience/experience_preview.md",
+    "type": "experience",
+    "category": "preview",
+    "id": 236
+  },
+  {
+    "summary": "Progress 进度条开发实践",
+    "path": "experience/experience_progress.md",
+    "type": "experience",
+    "category": "progress",
+    "id": 237
+  },
+  {
+    "summary": "推送 Push Kit 开发实践经验",
+    "path": "experience/experience_push.md",
+    "type": "experience",
+    "category": "push",
+    "id": 238
+  },
+  {
+    "summary": "Radio 单选按钮开发实践",
+    "path": "experience/experience_radio.md",
+    "type": "experience",
+    "category": "radio",
+    "id": 239
+  },
+  {
+    "summary": "Rating 评分组件开发实践",
+    "path": "experience/experience_rating.md",
+    "type": "experience",
+    "category": "rating",
+    "id": 240
+  },
+  {
+    "summary": "Refresh 下拉刷新开发实践",
+    "path": "experience/experience_refresh.md",
+    "type": "experience",
+    "category": "refresh",
+    "id": 241
+  },
+  {
+    "summary": "RelativeContainer 相对布局开发实践",
+    "path": "experience/experience_relative_container.md",
+    "type": "experience",
+    "category": "relative_container",
+    "id": 242
+  },
+  {
+    "summary": "Repeat 循环渲染开发实践",
+    "path": "experience/experience_repeat.md",
+    "type": "experience",
+    "category": "repeat",
+    "id": 243
+  },
+  {
+    "summary": "RichEditor 富文本编辑器开发实践",
+    "path": "experience/experience_rich_editor.md",
+    "type": "experience",
+    "category": "rich_editor",
+    "id": 244
+  },
+  {
+    "summary": "RichText 富文本显示开发实践",
+    "path": "experience/experience_rich_text.md",
+    "type": "experience",
+    "category": "rich_text",
+    "id": 245
+  },
+  {
+    "summary": "Row 水平布局开发实践",
+    "path": "experience/experience_row.md",
+    "type": "experience",
+    "category": "row",
+    "id": 246
+  },
+  {
+    "summary": "SaveButton 保存按钮开发实践",
+    "path": "experience/experience_save_button.md",
+    "type": "experience",
+    "category": "save_button",
+    "id": 247
+  },
+  {
+    "summary": "ScanKit 扫码能力开发实践",
+    "path": "experience/experience_scan.md",
+    "type": "experience",
+    "category": "scan",
+    "id": 248
+  },
+  {
+    "summary": "ScenarioFusionKit 融合场景服务开发实践",
+    "path": "experience/experience_scenario_fusion.md",
+    "type": "experience",
+    "category": "scenario_fusion",
+    "id": 249
+  },
+  {
+    "summary": "Scroll 滚动容器开发实践",
+    "path": "experience/experience_scroll.md",
+    "type": "experience",
+    "category": "scroll",
+    "id": 250
+  },
+  {
+    "summary": "ScrollBar 滚动条开发实践",
+    "path": "experience/experience_scroll_bar.md",
+    "type": "experience",
+    "category": "scroll_bar",
+    "id": 251
+  },
+  {
+    "summary": "Search 搜索框开发实践",
+    "path": "experience/experience_search.md",
+    "type": "experience",
+    "category": "search",
+    "id": 252
+  },
+  {
+    "summary": "安全加密开发实践",
+    "path": "experience/experience_security.md",
+    "type": "experience",
+    "category": "security",
+    "id": 253
+  },
+  {
+    "summary": "Select 下拉选择开发实践",
+    "path": "experience/experience_select.md",
+    "type": "experience",
+    "category": "select",
+    "id": 254
+  },
+  {
+    "summary": "Shape 图形开发实践",
+    "path": "experience/experience_shape.md",
+    "type": "experience",
+    "category": "shape",
+    "id": 255
+  },
+  {
+    "summary": "元服务分享能力开发实践",
+    "path": "experience/experience_share.md",
+    "type": "experience",
+    "category": "share",
+    "id": 256
+  },
+  {
+    "summary": "Slider 滑动选择器开发实践",
+    "path": "experience/experience_slider.md",
+    "type": "experience",
+    "category": "slider",
+    "id": 257
+  },
+  {
+    "summary": "Span 文本片段开发实践",
+    "path": "experience/experience_span.md",
+    "type": "experience",
+    "category": "span",
+    "id": 258
+  },
+  {
+    "summary": "Stack 层叠布局开发实践",
+    "path": "experience/experience_stack.md",
+    "type": "experience",
+    "category": "stack",
+    "id": 259
+  },
+  {
+    "summary": "分包加载开发实践",
+    "path": "experience/experience_subpackaging.md",
+    "type": "experience",
+    "category": "subpackaging",
+    "id": 260
+  },
+  {
+    "summary": "Swiper 轮播组件开发实践",
+    "path": "experience/experience_swiper.md",
+    "type": "experience",
+    "category": "swiper",
+    "id": 261
+  },
+  {
+    "summary": "SymbolGlyph 符号图标开发实践",
+    "path": "experience/experience_symbolglyph.md",
+    "type": "experience",
+    "category": "symbolglyph",
+    "id": 262
+  },
+  {
+    "summary": "TabContent 标签内容开发实践",
+    "path": "experience/experience_tabcontent.md",
+    "type": "experience",
+    "category": "tabcontent",
+    "id": 263
+  },
+  {
+    "summary": "TextArea 多行文本输入开发实践",
+    "path": "experience/experience_text_area.md",
+    "type": "experience",
+    "category": "text_area",
+    "id": 264
+  },
+  {
+    "summary": "TextInput 单行文本输入开发实践",
+    "path": "experience/experience_text_input.md",
+    "type": "experience",
+    "category": "text_input",
+    "id": 265
+  },
+  {
+    "summary": "TextPicker 文本选择器开发实践",
+    "path": "experience/experience_text_picker.md",
+    "type": "experience",
+    "category": "text_picker",
+    "id": 266
+  },
+  {
+    "summary": "Toggle 开关切换开发实践",
+    "path": "experience/experience_toggle.md",
+    "type": "experience",
+    "category": "toggle",
+    "id": 267
+  },
+  {
+    "summary": "Video 视频播放开发实践",
+    "path": "experience/experience_video.md",
+    "type": "experience",
+    "category": "video",
+    "id": 268
+  },
+  {
+    "summary": "WaterFlow 瀑布流布局开发实践",
+    "path": "experience/experience_water_flow.md",
+    "type": "experience",
+    "category": "water_flow",
+    "id": 269
+  },
+  {
+    "summary": "窗口管理开发实践",
+    "path": "experience/experience_window.md",
+    "type": "experience",
+    "category": "window",
+    "id": 270
+  },
+  {
+    "summary": "AccountKit 账号服务开发实践",
+    "path": "experience/experience_account.md",
+    "type": "experience",
+    "category": "account",
+    "id": 271
+  },
+  {
+    "summary": "Text 文本组件开发实践",
+    "path": "experience/experience_text.md",
+    "type": "experience",
+    "category": "text",
+    "id": 272
+  },
+  {
+    "summary": "TextTimer 文本计时器开发实践",
+    "path": "experience/experience_text_timer.md",
+    "type": "experience",
+    "category": "text_timer",
+    "id": 273
+  },
+  {
+    "summary": "Toast 提示开发实践",
+    "path": "experience/experience_toast.md",
+    "type": "experience",
+    "category": "toast",
+    "id": 274
+  },
+  {
+    "summary": "WithTheme 主题定制开发实践",
+    "path": "experience/experience_with_theme.md",
+    "type": "experience",
+    "category": "with_theme",
+    "id": 275
+  },
+  {
+    "summary": "XComponent 开发实践",
+    "path": "experience/experience_xcomponent.md",
+    "type": "experience",
+    "category": "xcomponent",
+    "id": 276
+  },
+  {
+    "summary": "AgentFrameworkKit 代理框架开发实践",
+    "path": "experience/experience_agent-framework.md",
+    "type": "experience",
+    "category": "agent-framework",
+    "id": 277
+  },
+  {
+    "summary": "AtomicServiceEnhancedWeb 增强Web组件开发实践",
+    "path": "experience/experience_atomic-service-enhanced-web.md",
+    "type": "experience",
+    "category": "atomic-service-enhanced-web",
+    "id": 278
+  },
+  {
+    "summary": "CloudFoundationKit 云基础服务开发实践",
+    "path": "experience/experience_cloud-foundation.md",
+    "type": "experience",
+    "category": "cloud-foundation",
+    "id": 279
+  },
+  {
+    "summary": "CalendarKit 日历开发实践",
+    "path": "experience/experience_calendar.md",
+    "type": "experience",
+    "category": "calendar",
+    "id": 280
+  },
+  {
+    "summary": "Preferences 轻量级存储开发实践",
+    "path": "experience/experience_preferences.md",
+    "type": "experience",
+    "category": "preferences",
+    "id": 281
+  },
+  {
+    "summary": "TelephonyKit 电话能力开发实践",
+    "path": "experience/experience_telephony.md",
+    "type": "experience",
+    "category": "telephony",
+    "id": 282
+  },
+  {
+    "summary": "Toubo 投播开发实践",
+    "path": "experience/experience_toubo.md",
+    "type": "experience",
+    "category": "toubo",
+    "id": 283
+  },
+  {
+    "summary": "UIPickerComponent 选择器开发实践",
+    "path": "experience/experience_uipickercomponent.md",
+    "type": "experience",
+    "category": "uipickercomponent",
+    "id": 284
+  },
+  {
+    "summary": "UIDesignKit 界面设计开发实践",
+    "path": "experience/experience_ui-design.md",
+    "type": "experience",
+    "category": "ui-design",
+    "id": 285
+  },
+  {
+    "summary": "CryptoArchitectureKit 加密算法框架开发实践",
+    "path": "experience/experience_crypto-architecture-kit.md",
+    "type": "experience",
+    "category": "crypto-architecture-kit",
+    "id": 286
+  },
+  {
+    "summary": "UniversalKeystoreKit 密钥管理服务开发实践",
+    "path": "experience/experience_universal-keystore.md",
+    "type": "experience",
+    "category": "universal-keystore",
+    "id": 287
+  },
+  {
+    "summary": "AbilityKit 上下文信息 ContextInfo",
+    "path": "kit/ability/ability-ContextInfo.ets",
+    "type": "kit",
+    "category": "ability",
+    "id": 288
+  },
+  {
+    "summary": "AbilityKit 打开链接 OpenLink",
+    "path": "kit/ability/ability-OpenLink.ets",
+    "type": "kit",
+    "category": "ability",
+    "id": 289
+  },
+  {
+    "summary": "AbilityKit Want 数据传递",
+    "path": "kit/ability/ability-WantDataTransfer.ets",
+    "type": "kit",
+    "category": "ability",
+    "id": 290
+  },
+  {
+    "summary": "AbilityKit 打开元服务 openAtomicService",
+    "path": "kit/ability/ability-openAtomicService.ets",
+    "type": "kit",
+    "category": "ability",
+    "id": 291
+  },
+  {
+    "summary": "AccessibilityKit 高级无障碍",
+    "path": "kit/accessibility/accessibility-advanced.ets",
+    "type": "kit",
+    "category": "accessibility",
+    "id": 292
+  },
+  {
+    "summary": "AccessibilityKit 焦点事件 focus",
+    "path": "kit/accessibility/accessibility-focus-events.ets",
+    "type": "kit",
+    "category": "accessibility",
+    "id": 293
+  },
+  {
+    "summary": "AccessibilityKit 无障碍组 group",
+    "path": "kit/accessibility/accessibility-group.ets",
+    "type": "kit",
+    "category": "accessibility",
+    "id": 294
+  },
+  {
+    "summary": "AccessibilityKit 无障碍导航",
+    "path": "kit/accessibility/accessibility-navigation.ets",
+    "type": "kit",
+    "category": "accessibility",
+    "id": 295
+  },
+  {
+    "summary": "AccessibilityKit 角色类型 role",
+    "path": "kit/accessibility/accessibility-role-type.ets",
+    "type": "kit",
+    "category": "accessibility",
+    "id": 296
+  },
+  {
+    "summary": "AccessibilityKit 状态查询 state",
+    "path": "kit/accessibility/accessibility-state-query.ets",
+    "type": "kit",
+    "category": "accessibility",
+    "id": 297
+  },
+  {
+    "summary": "AccessibilityKit 无障碍状态",
+    "path": "kit/accessibility/accessibility-state.ets",
+    "type": "kit",
+    "category": "accessibility",
+    "id": 298
+  },
+  {
+    "summary": "AccessibilityKit 文本播报 announce",
+    "path": "kit/accessibility/accessibility-text-announce.ets",
+    "type": "kit",
+    "category": "accessibility",
+    "id": 299
+  },
+  {
+    "summary": "AccountKit 静默登录 silent",
+    "path": "kit/account/account-silent-login.ets",
+    "type": "kit",
+    "category": "account",
+    "id": 300
+  },
+  {
+    "summary": "AccountKit 华为账号登录",
+    "path": "kit/account/account-login.ets",
+    "type": "kit",
+    "category": "account",
+    "id": 301
+  },
+  {
+    "summary": "AccountKit 获取登录状态",
+    "path": "kit/account/account-login-state.ets",
+    "type": "kit",
+    "category": "account",
+    "id": 302
+  },
+  {
+    "summary": "AccountKit 华为账号授权",
+    "path": "kit/account/account-authorization.ets",
+    "type": "kit",
+    "category": "account",
+    "id": 303
+  },
+  {
+    "summary": "AccountKit 取消授权",
+    "path": "kit/account/account-cancel-auth.ets",
+    "type": "kit",
+    "category": "account",
+    "id": 304
+  },
+  {
+    "summary": "AccountKit 获取头像昵称",
+    "path": "kit/account/account-avatar-nickname.ets",
+    "type": "kit",
+    "category": "account",
+    "id": 305
+  },
+  {
+    "summary": "AdsKit 横幅广告 banner",
+    "path": "kit/ads/ads-banner.ets",
+    "type": "kit",
+    "category": "ads",
+    "id": 306
+  },
+  {
+    "summary": "AdsKit 插屏广告 interstitial",
+    "path": "kit/ads/ads-interstitial.ets",
+    "type": "kit",
+    "category": "ads",
+    "id": 307
+  },
+  {
+    "summary": "AdsKit 原生广告 native",
+    "path": "kit/ads/ads-native.ets",
+    "type": "kit",
+    "category": "ads",
+    "id": 308
+  },
+  {
+    "summary": "AdsKit 激励广告 reward",
+    "path": "kit/ads/ads-reward.ets",
+    "type": "kit",
+    "category": "ads",
+    "id": 309
+  },
+  {
+    "summary": "AdsKit 贴片广告 roll",
+    "path": "kit/ads/ads-roll.ets",
+    "type": "kit",
+    "category": "ads",
+    "id": 310
+  },
+  {
+    "summary": "BasicServicesKit 剪贴板复制粘贴 pasteboard",
+    "path": "kit/basic-services/basic-services-clipboard.ets",
+    "type": "kit",
+    "category": "basic-services",
+    "id": 311
+  },
+  {
+    "summary": "BasicServicesKit 文件压缩与解压 zlib",
+    "path": "kit/basic-services/basic-services-compression.ets",
+    "type": "kit",
+    "category": "basic-services",
+    "id": 312
+  },
+  {
+    "summary": "AppLinkingKit openLink 拉起示例",
+    "path": "kit/app-linking/applinking-open.ets",
+    "type": "kit",
+    "category": "app-linking",
+    "id": 313
+  },
+  {
+    "summary": "AppLinkingKit 链接接收与解析 deeplink",
+    "path": "kit/app-linking/applinking-receive.ets",
+    "type": "kit",
+    "category": "app-linking",
+    "id": 314
+  },
+  {
+    "summary": "AppLinkingKit openAtomicService 拉起",
+    "path": "kit/app-linking/open-atomic-service.ets",
+    "type": "kit",
+    "category": "app-linking",
+    "id": 315
+  },
+  {
+    "summary": "AppGalleryKit 应用市场评论 comment",
+    "path": "kit/appgallery/appgallery-review.ets",
+    "type": "kit",
+    "category": "appgallery",
+    "id": 316
+  },
+  {
+    "summary": "BackgroundTaskKit 音频播放后台任务 audioPlayback",
+    "path": "kit/background-task/background-task-audio-playback.ets",
+    "type": "kit",
+    "category": "background-task",
+    "id": 317
+  },
+  {
+    "summary": "BackgroundTaskKit 长时后台任务 continuous",
+    "path": "kit/background-task/background-task-continuous.ets",
+    "type": "kit",
+    "category": "background-task",
+    "id": 318
+  },
+  {
+    "summary": "BackgroundTaskKit 短时后台任务 transient",
+    "path": "kit/background-task/background-task-transient.ets",
+    "type": "kit",
+    "category": "background-task",
+    "id": 319
+  },
+  {
+    "summary": "AVSessionKit 媒体投播选择器 castPicker",
+    "path": "kit/avsession/avsession-cast-picker.ets",
+    "type": "kit",
+    "category": "avsession",
+    "id": 320
+  },
+  {
+    "summary": "AVSessionKit 媒体元数据 metadata",
+    "path": "kit/avsession/avsession-media-metadata.ets",
+    "type": "kit",
+    "category": "avsession",
+    "id": 321
+  },
+  {
+    "summary": "AVSessionKit 媒体会话管理 session",
+    "path": "kit/avsession/avsession-media-session.ets",
+    "type": "kit",
+    "category": "avsession",
+    "id": 322
+  },
+  {
+    "summary": "AVSessionKit 播放控制 play pause",
+    "path": "kit/avsession/avsession-playback-control.ets",
+    "type": "kit",
+    "category": "avsession",
+    "id": 323
+  },
+  {
+    "summary": "CameraPickerKit 系统相机选择器",
+    "path": "kit/camera/camera-picker.ets",
+    "type": "kit",
+    "category": "camera",
+    "id": 324
+  },
+  {
+    "summary": "CameraPickerKit 拍照保存 URI",
+    "path": "kit/camera/camera-save-uri.ets",
+    "type": "kit",
+    "category": "camera",
+    "id": 325
+  },
+  {
+    "summary": "CameraPickerKit 媒体结果展示 PickerResult",
+    "path": "kit/camera/media-display.ets",
+    "type": "kit",
+    "category": "camera",
+    "id": 326
+  },
+  {
+    "summary": "CalendarKit 日历基础操作",
+    "path": "kit/calendar/calendar-basic.ets",
+    "type": "kit",
+    "category": "calendar",
+    "id": 327
+  },
+  {
+    "summary": "CalendarKit 编辑事件跳转系统日历 editEvent",
+    "path": "kit/calendar/calendar-editEvent-jump-system.ets",
+    "type": "kit",
+    "category": "calendar",
+    "id": 328
+  },
+  {
+    "summary": "CalendarKit 日历实例管理",
+    "path": "kit/calendar/calendar-instance.ets",
+    "type": "kit",
+    "category": "calendar",
+    "id": 329
+  },
+  {
+    "summary": "CalendarKit 农历信息查询 lunar",
+    "path": "kit/calendar/calendar-lunar.ets",
+    "type": "kit",
+    "category": "calendar",
+    "id": 330
+  },
+  {
+    "summary": "CalendarKit 重复事件规则 recurrence",
+    "path": "kit/calendar/calendar-recurrence.ets",
+    "type": "kit",
+    "category": "calendar",
+    "id": 331
+  },
+  {
+    "summary": "CalendarKit 日历提醒 reminder",
+    "path": "kit/calendar/calendar-reminder.ets",
+    "type": "kit",
+    "category": "calendar",
+    "id": 332
+  },
+  {
+    "summary": "CalendarKit 日历服务",
+    "path": "kit/calendar/calendar-service.ets",
+    "type": "kit",
+    "category": "calendar",
+    "id": 333
+  },
+  {
+    "summary": "CloudFoundationKit 初始化",
+    "path": "kit/cloud-foundation/cloud-foundation-init.ets",
+    "type": "kit",
+    "category": "cloud-foundation",
+    "id": 334
+  },
+  {
+    "summary": "CloudFoundationKit 云数据库 cloudDB",
+    "path": "kit/cloud-foundation/cloud-foundation-database.ets",
+    "type": "kit",
+    "category": "cloud-foundation",
+    "id": 335
+  },
+  {
+    "summary": "CloudFoundationKit 云函数 cloudFunction",
+    "path": "kit/cloud-foundation/cloud-foundation-function.ets",
+    "type": "kit",
+    "category": "cloud-foundation",
+    "id": 336
+  },
+  {
+    "summary": "CloudFoundationKit 预加载 prefetch",
+    "path": "kit/cloud-foundation/cloud-foundation-prefetch.ets",
+    "type": "kit",
+    "category": "cloud-foundation",
+    "id": 337
+  },
+  {
+    "summary": "CloudFoundationKit 云存储 cloudStorage",
+    "path": "kit/cloud-foundation/cloud-foundation-storage.ets",
+    "type": "kit",
+    "category": "cloud-foundation",
+    "id": 338
+  },
+  {
+    "summary": "ContactsKit 系统联系人选择器",
+    "path": "kit/contacts/contacts-picker.ets",
+    "type": "kit",
+    "category": "contacts",
+    "id": 339
+  },
+  {
+    "summary": "ContactsKit 新建联系人",
+    "path": "kit/contacts/contacts-add-via-ui.ets",
+    "type": "kit",
+    "category": "contacts",
+    "id": 340
+  },
+  {
+    "summary": "ContactsKit 保存到已有联系人",
+    "path": "kit/contacts/contacts-save-existing.ets",
+    "type": "kit",
+    "category": "contacts",
+    "id": 341
+  },
+  {
+    "summary": "DeviceKit 设备显示信息查询 display",
+    "path": "kit/device/device-display.ets",
+    "type": "kit",
+    "category": "device",
+    "id": 342
+  },
+  {
+    "summary": "DeviceKit 设备信息查询",
+    "path": "kit/device/device-info.ets",
+    "type": "kit",
+    "category": "device",
+    "id": 343
+  },
+  {
+    "summary": "DeviceKit 系统版本信息查询 version",
+    "path": "kit/device/device-version.ets",
+    "type": "kit",
+    "category": "device",
+    "id": 344
+  },
+  {
+    "summary": "FileKit 文件读写操作 fs readSync writeSync",
+    "path": "kit/file/file-read-write.ets",
+    "type": "kit",
+    "category": "file",
+    "id": 345
+  },
+  {
+    "summary": "FileKit 目录管理 mkdir listFile",
+    "path": "kit/file/file-dir-manage.ets",
+    "type": "kit",
+    "category": "file",
+    "id": 346
+  },
+  {
+    "summary": "FileKit 文件信息查询 stat",
+    "path": "kit/file/file-info-query.ets",
+    "type": "kit",
+    "category": "file",
+    "id": 347
+  },
+  {
+    "summary": "FileKit 文件选择器操作 FilePicker",
+    "path": "kit/file/file-picker-operate.ets",
+    "type": "kit",
+    "category": "file",
+    "id": 348
+  },
+  {
+    "summary": "FileKit 文件重命名与删除 rename unlink",
+    "path": "kit/file/file-rename-delete.ets",
+    "type": "kit",
+    "category": "file",
+    "id": 349
+  },
+  {
+    "summary": "FileKit 文件流操作 stream",
+    "path": "kit/file/file-stream-operate.ets",
+    "type": "kit",
+    "category": "file",
+    "id": 350
+  },
+  {
+    "summary": "FileKit 文本文件操作 readText",
+    "path": "kit/file/file-text-operate.ets",
+    "type": "kit",
+    "category": "file",
+    "id": 351
+  },
+  {
+    "summary": "FileKit 文件预览",
+    "path": "kit/file/preview.ets",
+    "type": "kit",
+    "category": "file",
+    "id": 352
+  },
+  {
+    "summary": "FormKit 卡片 Ability",
+    "path": "kit/formkit/FormAbility.ets",
+    "type": "kit",
+    "category": "formkit",
+    "id": 353
+  },
+  {
+    "summary": "FormKit 卡片共享状态 sharedState",
+    "path": "kit/formkit/FormSharedState.ets",
+    "type": "kit",
+    "category": "formkit",
+    "id": 354
+  },
+  {
+    "summary": "FormKit 卡片数据绑定 formBindingData",
+    "path": "kit/formkit/formkit-binding-data.ets",
+    "type": "kit",
+    "category": "formkit",
+    "id": 355
+  },
+  {
+    "summary": "FormKit 独立分包卡片",
+    "path": "kit/formkit/formkit-independent-package.ets",
+    "type": "kit",
+    "category": "formkit",
+    "id": 356
+  },
+  {
+    "summary": "FormKit 卡片信息查询",
+    "path": "kit/formkit/formkit-info.ets",
+    "type": "kit",
+    "category": "formkit",
+    "id": 357
+  },
+  {
+    "summary": "FormKit 卡片提供方",
+    "path": "kit/formkit/formkit-provider.ets",
+    "type": "kit",
+    "category": "formkit",
+    "id": 358
+  },
+  {
+    "summary": "FormKit 共享分包卡片",
+    "path": "kit/formkit/formkit-shared-package.ets",
+    "type": "kit",
+    "category": "formkit",
+    "id": 359
+  },
+  {
+    "summary": "GestureKit 点击手势 tap onClick",
+    "path": "kit/gesture/gesture-tap.ets",
+    "type": "kit",
+    "category": "gesture",
+    "id": 360
+  },
+  {
+    "summary": "GestureKit 拖动手势 pan onPanUpdate",
+    "path": "kit/gesture/gesture-pan.ets",
+    "type": "kit",
+    "category": "gesture",
+    "id": 361
+  },
+  {
+    "summary": "GestureKit 捏合手势 pinch zoom",
+    "path": "kit/gesture/gesture-pinch.ets",
+    "type": "kit",
+    "category": "gesture",
+    "id": 362
+  },
+  {
+    "summary": "GestureKit 滑动手势 swipe fling",
+    "path": "kit/gesture/gesture-swipe.ets",
+    "type": "kit",
+    "category": "gesture",
+    "id": 363
+  },
+  {
+    "summary": "GestureKit 手势组合",
+    "path": "kit/gesture/gesture-group.ets",
+    "type": "kit",
+    "category": "gesture",
+    "id": 364
+  },
+  {
+    "summary": "GestureKit 手势优先级与竞争 priority",
+    "path": "kit/gesture/gesture-priority.ets",
+    "type": "kit",
+    "category": "gesture",
+    "id": 365
+  },
+  {
+    "summary": "GestureKit 滑动删除 swipeAction",
+    "path": "kit/gesture/gesture-swipe-delete.ets",
+    "type": "kit",
+    "category": "gesture",
+    "id": 366
+  },
+  {
+    "summary": "HealthServiceKit 健康服务授权",
+    "path": "kit/health-service/health-service-authorization.ets",
+    "type": "kit",
+    "category": "health-service",
+    "id": 367
+  },
+  {
+    "summary": "HealthServiceKit 运动报告查询 activity",
+    "path": "kit/health-service/health-service-activity-report.ets",
+    "type": "kit",
+    "category": "health-service",
+    "id": 368
+  },
+  {
+    "summary": "HealthServiceKit 健康数据聚合 aggregate",
+    "path": "kit/health-service/health-service-data-aggregate.ets",
+    "type": "kit",
+    "category": "health-service",
+    "id": 369
+  },
+  {
+    "summary": "IAPKit 应用内支付查询 purchase",
+    "path": "kit/iap/iap-purchase-query.ets",
+    "type": "kit",
+    "category": "iap",
+    "id": 370
+  },
+  {
+    "summary": "ImageKit 图片解码 JPEG PNG GIF WebP SVG",
+    "path": "kit/image/decoding.ets",
+    "type": "kit",
+    "category": "image",
+    "id": 371
+  },
+  {
+    "summary": "ImageKit 图片编码 JPEG WebP PNG",
+    "path": "kit/image/encoding.ets",
+    "type": "kit",
+    "category": "image",
+    "id": 372
+  },
+  {
+    "summary": "ImageKit PixelMap 位图操作 读写像素",
+    "path": "kit/image/pixelmap-ops.ets",
+    "type": "kit",
+    "category": "image",
+    "id": 373
+  },
+  {
+    "summary": "LocalizationKit 国际化 I18n",
+    "path": "kit/localization/localization-i18n.ets",
+    "type": "kit",
+    "category": "localization",
+    "id": 374
+  },
+  {
+    "summary": "LocalizationKit 国际化 Intl 格式化 DateTimeFormat NumberFormat",
+    "path": "kit/localization/localization-intl.ets",
+    "type": "kit",
+    "category": "localization",
+    "id": 375
+  },
+  {
+    "summary": "LocationKit 位置信息查询 GPS",
+    "path": "kit/location/location-query.ets",
+    "type": "kit",
+    "category": "location",
+    "id": 376
+  },
+  {
+    "summary": "MapKit 地图集成展示",
+    "path": "kit/map/map-integration.ets",
+    "type": "kit",
+    "category": "map",
+    "id": 377
+  },
+  {
+    "summary": "MediaKit 使用 Picker 选择媒体库资源 PhotoViewPicker",
+    "path": "kit/media/media-photo-picker.ets",
+    "type": "kit",
+    "category": "media",
+    "id": 378
+  },
+  {
+    "summary": "MediaLibraryKit 内嵌式图片选择组件 PhotoPickerComponent",
+    "path": "kit/media/media-picker-component.ets",
+    "type": "kit",
+    "category": "media",
+    "id": 379
+  },
+  {
+    "summary": "MediaLibraryKit 最近图片组件 RecentPhotoComponent",
+    "path": "kit/media/media-recent-photo.ets",
+    "type": "kit",
+    "category": "media",
+    "id": 380
+  },
+  {
+    "summary": "NavigationRouterKit 模块内页面路由 pushUrl",
+    "path": "kit/navigation-router/navigation-router-push-by-name.ets",
+    "type": "kit",
+    "category": "navigation-router",
+    "id": 381
+  },
+  {
+    "summary": "NavigationRouterKit 跨模块页面路由",
+    "path": "kit/navigation-router/navigation-router-cross-module.ets",
+    "type": "kit",
+    "category": "navigation-router",
+    "id": 382
+  },
+  {
+    "summary": "NavigationRouterKit 自定义目标页面路由 NavDestination",
+    "path": "kit/navigation-router/navigation-router-push-destination.ets",
+    "type": "kit",
+    "category": "navigation-router",
+    "id": 383
+  },
+  {
+    "summary": "NavigationRouterKit 路由替换与删除 replaceUrl clear",
+    "path": "kit/navigation-router/navigation-router-replace-remove.ets",
+    "type": "kit",
+    "category": "navigation-router",
+    "id": 384
+  },
+  {
+    "summary": "NavigationRouterKit 路由返回传参 pop result",
+    "path": "kit/navigation-router/navigation-router-pop-result.ets",
+    "type": "kit",
+    "category": "navigation-router",
+    "id": 385
+  },
+  {
+    "summary": "NavigationRouterKit 路由拦截 interception",
+    "path": "kit/navigation-router/navigation-router-interception.ets",
+    "type": "kit",
+    "category": "navigation-router",
+    "id": 386
+  },
+  {
+    "summary": "NavigationRouterKit 路由栈查询 NavPathStack",
+    "path": "kit/navigation-router/navigation-router-stack-query.ets",
+    "type": "kit",
+    "category": "navigation-router",
+    "id": 387
+  },
+  {
+    "summary": "NetworkKit HTTP 网络请求",
+    "path": "kit/network/network-http-request.ets",
+    "type": "kit",
+    "category": "network",
+    "id": 388
+  },
+  {
+    "summary": "NetworkKit WebSocket 通信",
+    "path": "kit/network/network-websocket.ets",
+    "type": "kit",
+    "category": "network",
+    "id": 389
+  },
+  {
+    "summary": "NetworkKit 网络连接状态查询 connection",
+    "path": "kit/network/network-connection-status.ets",
+    "type": "kit",
+    "category": "network",
+    "id": 390
+  },
+  {
+    "summary": "NetworkKit mDNS 局域网服务发现 mdns",
+    "path": "kit/network/network-mdns.ets",
+    "type": "kit",
+    "category": "network",
+    "id": 391
+  },
+  {
+    "summary": "PaymentKit 应用内支付（数字商品）",
+    "path": "kit/payment/iap-purchase.ets",
+    "type": "kit",
+    "category": "payment",
+    "id": 392
+  },
+  {
+    "summary": "PaymentKit 华为支付（实物商品）",
+    "path": "kit/payment/payment-request.ets",
+    "type": "kit",
+    "category": "payment",
+    "id": 393
+  },
+  {
+    "summary": "PreferencesKit 轻量级存储基础操作",
+    "path": "kit/preferences/preferences-basic-operations.ets",
+    "type": "kit",
+    "category": "preferences",
+    "id": 394
+  },
+  {
+    "summary": "PreferencesKit 批量操作",
+    "path": "kit/preferences/preferences-batch-operations.ets",
+    "type": "kit",
+    "category": "preferences",
+    "id": 395
+  },
+  {
+    "summary": "PreferencesKit 缓存管理 flush",
+    "path": "kit/preferences/preferences-cache-manage.ets",
+    "type": "kit",
+    "category": "preferences",
+    "id": 396
+  },
+  {
+    "summary": "PreferencesKit 数据变更监听",
+    "path": "kit/preferences/preferences-change-listener.ets",
+    "type": "kit",
+    "category": "preferences",
+    "id": 397
+  },
+  {
+    "summary": "PreferencesKit 存储模式",
+    "path": "kit/preferences/preferences-storage-mode.ets",
+    "type": "kit",
+    "category": "preferences",
+    "id": 398
+  },
+  {
+    "summary": "PreferencesKit 轻量级数据持久化",
+    "path": "kit/preferences/preferences-utils.ets",
+    "type": "kit",
+    "category": "preferences",
+    "id": 399
+  },
+  {
+    "summary": "PreviewKit 单文件预览 previewFile",
+    "path": "kit/preview/preview-open-single.ets",
+    "type": "kit",
+    "category": "preview",
+    "id": 400
+  },
+  {
+    "summary": "PreviewKit 多文件预览",
+    "path": "kit/preview/preview-open-multi.ets",
+    "type": "kit",
+    "category": "preview",
+    "id": 401
+  },
+  {
+    "summary": "PreviewKit 预览能力判断",
+    "path": "kit/preview/preview-can-preview.ets",
+    "type": "kit",
+    "category": "preview",
+    "id": 402
+  },
+  {
+    "summary": "PreviewKit 预览回调处理",
+    "path": "kit/preview/preview-callback.ets",
+    "type": "kit",
+    "category": "preview",
+    "id": 403
+  },
+  {
+    "summary": "PreviewKit 预览数据加载",
+    "path": "kit/preview/preview-load-data.ets",
+    "type": "kit",
+    "category": "preview",
+    "id": 404
+  },
+  {
+    "summary": "PushKit 服务通知订阅请求 subscribe",
+    "path": "kit/push/push-subscribe.ets",
+    "type": "kit",
+    "category": "push",
+    "id": 405
+  },
+  {
+    "summary": "PushKit 接收推送消息处理 onPushMessage",
+    "path": "kit/push/push-receive.ets",
+    "type": "kit",
+    "category": "push",
+    "id": 406
+  },
+  {
+    "summary": "ScanKit 二维码/条形码生成 QRcode barcode",
+    "path": "kit/scan/create-bar-code.ets",
+    "type": "kit",
+    "category": "scan",
+    "id": 407
+  },
+  {
+    "summary": "ScanKit 二维码/条形码扫描 QRcode barcode scan",
+    "path": "kit/scan/scan-bar-code.ets",
+    "type": "kit",
+    "category": "scan",
+    "id": 408
+  },
+  {
+    "summary": "ScenarioFusionKit 选择头像 avatar",
+    "path": "kit/scenario-fusion/scenario-fusion-choose-avatar.ets",
+    "type": "kit",
+    "category": "scenario-fusion",
+    "id": 409
+  },
+  {
+    "summary": "ScenarioFusionKit 反馈与投诉",
+    "path": "kit/scenario-fusion/scenario-fusion-feedback.ets",
+    "type": "kit",
+    "category": "scenario-fusion",
+    "id": 410
+  },
+  {
+    "summary": "ScenarioFusionKit 地图选点 map",
+    "path": "kit/scenario-fusion/scenario-fusion-choose-location.ets",
+    "type": "kit",
+    "category": "scenario-fusion",
+    "id": 411
+  },
+  {
+    "summary": "SecurityKit 加密哈希 hash",
+    "path": "kit/security/security-crypto-hash.ets",
+    "type": "kit",
+    "category": "security",
+    "id": 412
+  },
+  {
+    "summary": "ShareKit 分享功能按钮",
+    "path": "kit/share/share-button.ets",
+    "type": "kit",
+    "category": "share",
+    "id": 413
+  },
+  {
+    "summary": "ShareKit 元服务页面分享回调 onShare",
+    "path": "kit/share/share-on-share.ets",
+    "type": "kit",
+    "category": "share",
+    "id": 414
+  },
+  {
+    "summary": "TelephonyKit 拨打电话 makeCall",
+    "path": "kit/telephony/telephony-make-call.ets",
+    "type": "kit",
+    "category": "telephony",
+    "id": 415
+  },
+  {
+    "summary": "TouboKit 投播控制器 CastController",
+    "path": "kit/toubo/toubo-cast-controller.ets",
+    "type": "kit",
+    "category": "toubo",
+    "id": 416
+  },
+  {
+    "summary": "TouboKit 投播选择器 CastPicker",
+    "path": "kit/toubo/toubo-cast-picker.ets",
+    "type": "kit",
+    "category": "toubo",
+    "id": 417
+  },
+  {
+    "summary": "TouboKit 设备变更处理",
+    "path": "kit/toubo/toubo-device-change.ets",
+    "type": "kit",
+    "category": "toubo",
+    "id": 418
+  },
+  {
+    "summary": "TouboKit DRM 处理 DRM",
+    "path": "kit/toubo/toubo-drm-handling.ets",
+    "type": "kit",
+    "category": "toubo",
+    "id": 419
+  },
+  {
+    "summary": "TouboKit 错误处理",
+    "path": "kit/toubo/toubo-error-handling.ets",
+    "type": "kit",
+    "category": "toubo",
+    "id": 420
+  },
+  {
+    "summary": "TouboKit 播放状态管理",
+    "path": "kit/toubo/toubo-playback-state.ets",
+    "type": "kit",
+    "category": "toubo",
+    "id": 421
+  },
+  {
+    "summary": "TouboKit 准备与开始播放",
+    "path": "kit/toubo/toubo-prepare-start.ets",
+    "type": "kit",
+    "category": "toubo",
+    "id": 422
+  },
+  {
+    "summary": "WindowKit 窗口信息查询 WindowStage",
+    "path": "kit/window/window-info-query.ets",
+    "type": "kit",
+    "category": "window",
+    "id": 423
+  },
+  {
+    "summary": "ConnectivityKit BLE 广播与扫描 bleScan",
+    "path": "kit/connectivity/connectivity-ble-scan.ets",
+    "type": "kit",
+    "category": "connectivity",
+    "id": 424
+  },
+  {
+    "summary": "ConnectivityKit 蓝牙设置与设备发现 bluetoothSetting",
+    "path": "kit/connectivity/connectivity-bluetooth-setting.ets",
+    "type": "kit",
+    "category": "connectivity",
+    "id": 425
+  },
+  {
+    "summary": "ConnectivityKit GATT 协议操作 gattProtocol",
+    "path": "kit/connectivity/connectivity-gatt-protocol.ets",
+    "type": "kit",
+    "category": "connectivity",
+    "id": 426
+  },
+  {
+    "summary": "CryptoArchitectureKit 密钥派生 PBKDF2 HKDF keyDerivation",
+    "path": "kit/crypto-architecture/crypto-key-derivation.ets",
+    "type": "kit",
+    "category": "crypto-architecture",
+    "id": 427
+  },
+  {
+    "summary": "CryptoArchitectureKit 消息认证码 HMAC messageAuthentication",
+    "path": "kit/crypto-architecture/crypto-message-authentication.ets",
+    "type": "kit",
+    "category": "crypto-architecture",
+    "id": 428
+  },
+  {
+    "summary": "CryptoArchitectureKit 消息摘要 SHA256 messageDigest",
+    "path": "kit/crypto-architecture/crypto-message-digest.ets",
+    "type": "kit",
+    "category": "crypto-architecture",
+    "id": 429
+  },
+  {
+    "summary": "CryptoArchitectureKit 安全随机数生成 randomGenerator",
+    "path": "kit/crypto-architecture/crypto-random-generator.ets",
+    "type": "kit",
+    "category": "crypto-architecture",
+    "id": 430
+  },
+  {
+    "summary": "CryptoArchitectureKit 签名验签 RSA signatureVerify",
+    "path": "kit/crypto-architecture/crypto-signature-verify.ets",
+    "type": "kit",
+    "category": "crypto-architecture",
+    "id": 431
+  },
+  {
+    "summary": "CryptoArchitectureKit 对称加解密 AES symmetricEncryption",
+    "path": "kit/crypto-architecture/crypto-symmetric-encryption.ets",
+    "type": "kit",
+    "category": "crypto-architecture",
+    "id": 432
+  },
+  {
+    "summary": "UIDesignKit 操作栏组件 actionBar",
+    "path": "kit/ui-design/uidesign-actionbar.ets",
+    "type": "kit",
+    "category": "ui-design",
+    "id": 433
+  },
+  {
+    "summary": "UIDesignKit 视效组件 blur shadow effect",
+    "path": "kit/ui-design/uidesign-effect.ets",
+    "type": "kit",
+    "category": "ui-design",
+    "id": 434
+  },
+  {
+    "summary": "UIDesignKit 模糊效果 immersive",
+    "path": "kit/ui-design/uidesign-immersive.ets",
+    "type": "kit",
+    "category": "ui-design",
+    "id": 435
+  },
+  {
+    "summary": "UIDesignKit Navigation 导航组件",
+    "path": "kit/ui-design/uidesign-navigation.ets",
+    "type": "kit",
+    "category": "ui-design",
+    "id": 436
+  },
+  {
+    "summary": "UIDesignKit SideBarContainer 侧边栏 sideMenu",
+    "path": "kit/ui-design/uidesign-sidemenu.ets",
+    "type": "kit",
+    "category": "ui-design",
+    "id": 437
+  },
+  {
+    "summary": "UIDesignKit Tabs 底部页签组件",
+    "path": "kit/ui-design/uidesign-tabs.ets",
+    "type": "kit",
+    "category": "ui-design",
+    "id": 438
+  },
+  {
+    "summary": "UniversalKeystoreKit AES RSA 加密解密 encryption",
+    "path": "kit/universal-keystore/keystore-encryption.ets",
+    "type": "kit",
+    "category": "universal-keystore",
+    "id": 439
+  },
+  {
+    "summary": "UniversalKeystoreKit HMAC 与密钥派生 hmac",
+    "path": "kit/universal-keystore/keystore-hmac.ets",
+    "type": "kit",
+    "category": "universal-keystore",
+    "id": 440
+  },
+  {
+    "summary": "UniversalKeystoreKit 密钥生成 AES RSA SM2 keyGeneration",
+    "path": "kit/universal-keystore/keystore-key-generation.ets",
+    "type": "kit",
+    "category": "universal-keystore",
+    "id": 441
+  },
+  {
+    "summary": "UniversalKeystoreKit 密钥管理 查询 导出 删除 management",
+    "path": "kit/universal-keystore/keystore-management.ets",
+    "type": "kit",
+    "category": "universal-keystore",
+    "id": 442
+  },
+  {
+    "summary": "UniversalKeystoreKit RSA ECDSA 签名验签 signature",
+    "path": "kit/universal-keystore/keystore-signature.ets",
+    "type": "kit",
+    "category": "universal-keystore",
+    "id": 443
+  }
+]

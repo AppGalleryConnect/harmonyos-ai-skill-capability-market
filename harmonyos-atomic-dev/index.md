@@ -1,0 +1,454 @@
+﻿## Knowledge Index
+
+### Reference Guides
+- [reference/arkts.md](reference/arkts.md) — ArkTS 语言指南与限制
+- [reference/review.md](reference/review.md) — ArkTS 常见问题与规范
+- [reference/basic_component.md](reference/basic_component.md) — 基础 UI 组件参考 (Text, Image, Button 等)
+- [reference/layout_component.md](reference/layout_component.md) — 布局组件参考 (Column, Row, Stack, Flex 等)
+- [reference/navigation_component.md](reference/navigation_component.md) — 导航与路由组件参考
+- [reference/scroll_component.md](reference/scroll_component.md) — 滚动容器组件参考 (Scroll, List, Grid 等)
+- [reference/tabs_component.md](reference/tabs_component.md) — Tabs 与 TabContent 组件参考
+
+### Component Code Examples
+- [component/actionsheet/actionsheet-basic.ets](component/actionsheet/actionsheet-basic.ets) — ActionSheet 基础用法
+- [component/actionsheet/actionsheet-dismiss.ets](component/actionsheet/actionsheet-dismiss.ets) — ActionSheet 关闭控制 dismiss
+- [component/actionsheet/actionsheet-position.ets](component/actionsheet/actionsheet-position.ets) — ActionSheet 位置设置 position
+- [component/actionsheet/actionsheet-style.ets](component/actionsheet/actionsheet-style.ets) — ActionSheet 样式设置
+- [component/animation/animation-component-transition.ets](component/animation/animation-component-transition.ets) — Animation 组件转场动画
+- [component/animation/animation-explicit.ets](component/animation/animation-explicit.ets) — Animation 显式动画 explicit
+- [component/animation/animation-immediate.ets](component/animation/animation-immediate.ets) — Animation 即时动画 immediate
+- [component/animation/animation-keyframe.ets](component/animation/animation-keyframe.ets) — Animation 关键帧动画 keyframe
+- [component/animation/animation-motion-path.ets](component/animation/animation-motion-path.ets) — Animation 运动路径动画 motion path
+- [component/animation/animation-property.ets](component/animation/animation-property.ets) — Animation 属性动画 animateTo
+- [component/animation/animation-shared-element.ets](component/animation/animation-shared-element.ets) — Animation 共享元素转场 sharedElement
+- [component/animation/animation-spring.ets](component/animation/animation-spring.ets) — Animation 弹性动画 spring
+- [component/animation/animation-transition.ets](component/animation/animation-transition.ets) — Animation 转场动画
+- [component/bindcontentcover/bindcontentcover-basic.ets](component/bindcontentcover/bindcontentcover-basic.ets) — BindContentCover 半模态基础用法
+- [component/bindcontentcover/bindcontentcover-custom.ets](component/bindcontentcover/bindcontentcover-custom.ets) — BindContentCover 自定义半模态
+- [component/bindcontentcover/bindcontentcover-transition.ets](component/bindcontentcover/bindcontentcover-transition.ets) — BindContentCover 转场动画
+- [component/bindsheet/bindsheet-basic.ets](component/bindsheet/bindsheet-basic.ets) — BindSheet 半模态基础用法
+- [component/bindsheet/bindsheet-detents.ets](component/bindsheet/bindsheet-detents.ets) — BindSheet 高度设置 detents
+- [component/bindsheet/bindsheet-style.ets](component/bindsheet/bindsheet-style.ets) — BindSheet 样式设置
+- [component/composetitlebar/composetitlebar-basic.ets](component/composetitlebar/composetitlebar-basic.ets) — ComposeTitleBar 组合标题栏
+- [component/contextmenu/contextmenu-basic.ets](component/contextmenu/contextmenu-basic.ets) — ContextMenu 上下文菜单基础
+- [component/contextmenu/contextmenu-custom.ets](component/contextmenu/contextmenu-custom.ets) — ContextMenu 自定义上下文菜单
+- [component/contextmenu/contextmenu-state.ets](component/contextmenu/contextmenu-state.ets) — ContextMenu 状态控制
+- [component/customdialog/customdialog-basic.ets](component/customdialog/customdialog-basic.ets) — CustomDialog 自定义对话框基础
+- [component/customdialog/customdialog-style.ets](component/customdialog/customdialog-style.ets) — CustomDialog 自定义对话框样式
+- [component/editabletitlebar/editabletitlebar-basic.ets](component/editabletitlebar/editabletitlebar-basic.ets) — EditableTitleBar 可编辑标题栏
+- [component/gauge/gauge-basic.ets](component/gauge/gauge-basic.ets) — Gauge 仪表盘基础
+- [component/hyperlink/hyperlink-basic.ets](component/hyperlink/hyperlink-basic.ets) — Hyperlink 超链接基础
+- [component/theme_settings/theme-settings-colormode.ets](component/theme_settings/theme-settings-colormode.ets) — ThemeSettings 颜色模式设置 darkMode lightMode
+- [component/theme_settings/theme-settings-sysres.ets](component/theme_settings/theme-settings-sysres.ets) — ThemeSettings 系统资源设置
+- [component/calendar_picker/calendar_picker-basic.ets](component/calendar_picker/calendar_picker-basic.ets) — CalendarPicker 日历选择器
+- [component/checkbox/checkbox-basic.ets](component/checkbox/checkbox-basic.ets) — Checkbox 复选框 select
+- [component/checkboxgroup/checkboxgroup-basic.ets](component/checkboxgroup/checkboxgroup-basic.ets) — CheckboxGroup 复选框组 selectAll
+- [component/curves/curves-basic.ets](component/curves/curves-basic.ets) — Curves 动画曲线 easing interpolator
+- [component/dialogs/dialogs-basic.ets](component/dialogs/dialogs-basic.ets) — Dialogs 对话框 alert confirm
+- [component/gesture/gesture-tap.ets](component/gesture/gesture-tap.ets) — Gesture 点击手势 tap onClick
+- [component/gesture/gesture-pan.ets](component/gesture/gesture-pan.ets) — Gesture 拖动手势 pan onPanUpdate
+- [component/gesture/gesture-pinch.ets](component/gesture/gesture-pinch.ets) — Gesture 捏合手势 pinch zoom
+- [component/gesture/gesture-swipe.ets](component/gesture/gesture-swipe.ets) — Gesture 滑动手势 swipe fling
+- [component/gesture/gesture-group.ets](component/gesture/gesture-group.ets) — Gesture 手势组合 GestureGroup
+- [component/gesture/gesture-priority.ets](component/gesture/gesture-priority.ets) — Gesture 手势优先级与竞争 priority
+- [component/image/image-basic.ets](component/image/image-basic.ets) — Image 图片基础用法
+- [component/image/image-fit.ets](component/image/image-fit.ets) — Image 缩放类型 objectFit
+- [component/image/image-event.ets](component/image/image-event.ets) — Image 事件处理 onComplete onError
+- [component/image/image-style.ets](component/image/image-style.ets) — Image 样式设置 borderRadius
+- [component/image/image-list.ets](component/image/image-list.ets) — Image 列表加载示例 LazyForEach
+- [component/imageanimator/imageanimator-basic.ets](component/imageanimator/imageanimator-basic.ets) — ImageAnimator 逐帧动画基础
+- [component/indicator/indicator-basic.ets](component/indicator/indicator-basic.ets) — Indicator 指示器基础
+- [component/lazyvgridlayout/lazyvgridlayout-basic.ets](component/lazyvgridlayout/lazyvgridlayout-basic.ets) — LazyVGridLayout 懒加载网格布局
+- [component/line/line-basic.ets](component/line/line-basic.ets) — Line 直线绘制基础
+- [component/line/line-style.ets](component/line/line-style.ets) — Line 直线样式设置
+- [component/list/list-basic.ets](component/list/list-basic.ets) — List 列表基础 ForEach
+- [component/list/list-direction.ets](component/list/list-direction.ets) — List 排列方向 Axis
+- [component/list/list-divider.ets](component/list/list-divider.ets) — List 分割线 divider
+- [component/list/list-group.ets](component/list/list-group.ets) — List 分组
+- [component/list/list-lanes.ets](component/list/list-lanes.ets) — List 多列布局 lanes
+- [component/list/list-scroll.ets](component/list/list-scroll.ets) — List 滚动控制 scrollTo
+- [component/list/list-style.ets](component/list/list-style.ets) — List 样式设置 edgeEffect
+- [component/list/list-swipe.ets](component/list/list-swipe.ets) — List 滑动删除 swipeAction
+- [component/menu/menu-basic.ets](component/menu/menu-basic.ets) — Menu 菜单基础 bindMenu
+- [component/menu/menu-context.ets](component/menu/menu-context.ets) — Menu 上下文菜单 bindContextMenu
+- [component/menu/menu-item-style.ets](component/menu/menu-item-style.ets) — Menu 菜单项样式 MenuItem
+- [component/menu/menu-submenu.ets](component/menu/menu-submenu.ets) — Menu 子菜单 subMenu
+- [component/menuitemgroup/menuitemgroup-basic.ets](component/menuitemgroup/menuitemgroup-basic.ets) — MenuItemGroup 菜单项分组
+- [component/navigation/navigation.md](component/navigation/navigation.md) — Navigation 导航容器 NavPathStack
+- [component/navigation/nav_destination.md](component/navigation/nav_destination.md) — NavDestination 导航目标页面
+- [component/navigation/nav_router.md](component/navigation/nav_router.md) — NavRouter 声明式路由导航
+- [component/navigation/navigator.md](component/navigation/navigator.md) — Navigator 页面跳转组件 pushUrl
+- [component/panel/panel-basic.ets](component/panel/panel-basic.ets) — Panel 面板 halfModal
+- [component/particle/particle-basic.ets](component/particle/particle-basic.ets) — Particle 粒子动画基础
+- [component/particle/particle-image.ets](component/particle/particle-image.ets) — Particle 图片粒子 particleImage
+- [component/particle/particle-emitter-dynamic.ets](component/particle/particle-emitter-dynamic.ets) — Particle 动态发射器 emitter
+- [component/particle/particle-disturbance.ets](component/particle/particle-disturbance.ets) — Particle 扰动效果 disturbance
+- [component/pastebutton/pastebutton-basic.ets](component/pastebutton/pastebutton-basic.ets) — PasteButton 粘贴按钮基础
+- [component/patternlock/patternlock-basic.ets](component/patternlock/patternlock-basic.ets) — PatternLock 图案锁屏基础
+- [component/polygon/polygon-basic.ets](component/polygon/polygon-basic.ets) — Polygon 多边形绘制基础
+- [component/popup/popup-basic.ets](component/popup/popup-basic.ets) — Popup 弹窗基础
+- [component/progress/progress-type.ets](component/progress/progress-type.ets) — Progress 进度条类型 linear ring eclipse
+- [component/progress/progress-style.ets](component/progress/progress-style.ets) — Progress 进度条样式 strokeWidth
+- [component/progress/progress-dynamic.ets](component/progress/progress-dynamic.ets) — Progress 动态进度
+- [component/relative_container/relative_container-basic.ets](component/relative_container/relative_container-basic.ets) — RelativeContainer 相对布局基础
+- [component/relative_container/relative_container-sibling.ets](component/relative_container/relative_container-sibling.ets) — RelativeContainer 兄弟组件约束 alignRules
+- [component/relative_container/relative_container-barrier.ets](component/relative_container/relative_container-barrier.ets) — RelativeContainer 屏障约束 barrier
+- [component/relative_container/relative_container-guideline.ets](component/relative_container/relative_container-guideline.ets) — RelativeContainer 辅助线 guideline
+- [component/relative_container/relative_container-bias.ets](component/relative_container/relative_container-bias.ets) — RelativeContainer 偏移比例 bias
+- [component/rich_editor/rich_editor-basic.ets](component/rich_editor/rich_editor-basic.ets) — RichEditor 富文本编辑器基础
+- [component/rich_editor/rich_editor-controller.ets](component/rich_editor/rich_editor-controller.ets) — RichEditor 控制器
+- [component/rich_editor/rich_editor-event.ets](component/rich_editor/rich_editor-event.ets) — RichEditor 事件处理 onIMEInputFinish
+- [component/rich_editor/rich_editor-style.ets](component/rich_editor/rich_editor-style.ets) — RichEditor 样式设置 spanStyle
+- [component/rich_text/rich_text-basic.ets](component/rich_text/rich_text-basic.ets) — RichText 富文本显示基础
+- [component/rich_text/rich_text-style.ets](component/rich_text/rich_text-style.ets) — RichText 样式设置
+- [component/save_button/save_button-basic.ets](component/save_button/save_button-basic.ets) — SaveButton 保存按钮基础
+- [component/save_button/save_button-description.ets](component/save_button/save_button-description.ets) — SaveButton 按钮描述
+- [component/save_button/save_button-event.ets](component/save_button/save_button-event.ets) — SaveButton 事件处理
+- [component/save_button/save_button-style.ets](component/save_button/save_button-style.ets) — SaveButton 样式设置
+- [component/scroll/scroll-basic.ets](component/scroll/scroll-basic.ets) — Scroll 滚动容器基础
+- [component/scroll/scroll-direction.ets](component/scroll/scroll-direction.ets) — Scroll 滚动方向 Axis
+- [component/scroll/scroll-bar.ets](component/scroll/scroll-bar.ets) — Scroll 滚动条
+- [component/scroll/scroll-edge.ets](component/scroll/scroll-edge.ets) — Scroll 边缘效果 edgeEffect
+- [component/scroll/scroll-event.ets](component/scroll/scroll-event.ets) — Scroll 滚动事件 onDidScroll
+- [component/scroll/scroll-nested.ets](component/scroll/scroll-nested.ets) — Scroll 嵌套滚动 nestedScroll
+- [component/scroll/scroll-snap.ets](component/scroll/scroll-snap.ets) — Scroll 滑动定位 snapPage
+- [component/scroll_bar/scroll_bar-basic.ets](component/scroll_bar/scroll_bar-basic.ets) — ScrollBar 滚动条基础
+- [component/scroll_bar/scroll_bar-direction.ets](component/scroll_bar/scroll_bar-direction.ets) — ScrollBar 方向设置 Axis
+- [component/scroll_bar/scroll_bar-state.ets](component/scroll_bar/scroll_bar-state.ets) — ScrollBar 状态控制
+- [component/scroll_bar/scroll_bar-nested-scroll.ets](component/scroll_bar/scroll_bar-nested-scroll.ets) — ScrollBar 嵌套滚动
+- [component/select/select-basic.ets](component/select/select-basic.ets) — Select 下拉选择基础
+- [component/select/select-divider.ets](component/select/select-divider.ets) — Select 分割线 divider
+- [component/select/select-layout.ets](component/select/select-layout.ets) — Select 布局设置
+- [component/select/select-style.ets](component/select/select-style.ets) — Select 样式设置
+- [component/selecttitlebar/selecttitlebar-basic.ets](component/selecttitlebar/selecttitlebar-basic.ets) — SelectTitleBar 选择标题栏
+- [component/shape/shape-basic.ets](component/shape/shape-basic.ets) — Shape 图形基础
+- [component/shape/shape-mesh.ets](component/shape/shape-mesh.ets) — Shape 网格绘制 mesh
+- [component/shape/shape-style.ets](component/shape/shape-style.ets) — Shape 样式设置
+- [component/shape/shape-viewport.ets](component/shape/shape-viewport.ets) — Shape 视口 viewport
+- [component/span/span-basic.ets](component/span/span-basic.ets) — Span 文本片段基础
+- [component/span/span-container.ets](component/span/span-container.ets) — Span 容器设置
+- [component/span/span-decoration.ets](component/span/span-decoration.ets) — Span 文本装饰 textDecoration
+- [component/span/span-event.ets](component/span/span-event.ets) — Span 事件处理
+- [component/subpackaging/subpackaging-bundle-info.ets](component/subpackaging/subpackaging-bundle-info.ets) — SubPackaging 分包信息查询
+- [component/symbolglyph/symbolglyph-basic.ets](component/symbolglyph/symbolglyph-basic.ets) — SymbolGlyph 符号图标基础
+- [component/symbolglyph/symbolglyph-rendering.ets](component/symbolglyph/symbolglyph-rendering.ets) — SymbolGlyph 渲染模式 rendering
+- [component/tabcontent/tabcontent-basic.ets](component/tabcontent/tabcontent-basic.ets) — TabContent 标签内容基础
+- [component/tabcontent/tabcontent-style.ets](component/tabcontent/tabcontent-style.ets) — TabContent 标签内容样式
+- [component/text_picker/text_picker-basic.ets](component/text_picker/text_picker-basic.ets) — TextPicker 文本选择器基础
+- [component/text_picker/text_picker_dialog.ets](component/text_picker/text_picker_dialog.ets) — TextPicker 对话框模式 showTextPickerDialog
+- [component/text_picker/text_picker_divider.ets](component/text_picker/text_picker_divider.ets) — TextPicker 分割线 divider
+- [component/text_picker/text_picker_multi_column.ets](component/text_picker/text_picker_multi_column.ets) — TextPicker 多列选择 multiColumn
+- [component/text_picker/text_picker_style.ets](component/text_picker/text_picker_style.ets) — TextPicker 样式设置
+- [component/video/video-basic.ets](component/video/video-basic.ets) — Video 视频播放
+- [component/text/text-adaptive.ets](component/text/text-adaptive.ets) — Text 自适应高度 maxLines
+- [component/text/text-alignment.ets](component/text/text-alignment.ets) — Text 文本对齐 TextAlign
+- [component/text/text-basic.ets](component/text/text-basic.ets) — Text 文本基础用法
+- [component/text/text-copy-event.ets](component/text/text-copy-event.ets) — Text 复制事件处理 onCopy
+- [component/text/text-decoration.ets](component/text/text-decoration.ets) — Text 文本装饰 TextDecorationType
+- [component/text/text-font-style.ets](component/text/text-font-style.ets) — Text 字体样式 fontWeight fontSize fontFamily
+- [component/text/text-overflow.ets](component/text/text-overflow.ets) — Text 文本溢出处理 TextOverflow
+- [component/text/text-shadow-effect.ets](component/text/text-shadow-effect.ets) — Text 文本阴影效果 ShadowOptions
+- [component/text_timer/text_timer-basic.ets](component/text_timer/text_timer-basic.ets) — TextTimer 文本计时器基础
+- [component/text_timer/text_timer-content-modifier.ets](component/text_timer/text_timer-content-modifier.ets) — TextTimer 自定义内容 ContentModifier
+- [component/text_timer/text_timer-countdown.ets](component/text_timer/text_timer-countdown.ets) — TextTimer 倒计时 countdown
+- [component/text_timer/text_timer-event.ets](component/text_timer/text_timer-event.ets) — TextTimer 事件处理 onTimer
+- [component/text_timer/text_timer-font-style.ets](component/text_timer/text_timer-font-style.ets) — TextTimer 字体样式 fontFamily
+- [component/text_timer/text_timer-format.ets](component/text_timer/text_timer-format.ets) — TextTimer 格式设置 HH:mm:ss
+- [component/text_timer/text_timer-shadow.ets](component/text_timer/text_timer-shadow.ets) — TextTimer 阴影效果 ShadowOptions
+- [component/toast/toast-basic.ets](component/toast/toast-basic.ets) — Toast 提示基础 showToast
+- [component/toast/toast-position.ets](component/toast/toast-position.ets) — Toast 提示位置 alignment
+- [component/toast/toast-showmode.ets](component/toast/toast-showmode.ets) — Toast 显示模式 showMode
+- [component/toast/toast-style.ets](component/toast/toast-style.ets) — Toast 样式设置
+- [component/uipickercomponent/uipickercomponent-basic.ets](component/uipickercomponent/uipickercomponent-basic.ets) — UIPickerComponent 选择器基础
+- [component/uipickercomponent/uipickercomponent-cascade.ets](component/uipickercomponent/uipickercomponent-cascade.ets) — UIPickerComponent 级联选择 cascade
+- [component/uipickercomponent/uipickercomponent-events.ets](component/uipickercomponent/uipickercomponent-events.ets) — UIPickerComponent 事件处理
+- [component/uipickercomponent/uipickercomponent-haptic.ets](component/uipickercomponent/uipickercomponent-haptic.ets) — UIPickerComponent 触感反馈 haptic
+- [component/uipickercomponent/uipickercomponent-hybrid.ets](component/uipickercomponent/uipickercomponent-hybrid.ets) — UIPickerComponent 混合选择 hybrid
+- [component/uipickercomponent/uipickercomponent-image.ets](component/uipickercomponent/uipickercomponent-image.ets) — UIPickerComponent 图片选择 image
+- [component/uipickercomponent/uipickercomponent-indicator.ets](component/uipickercomponent/uipickercomponent-indicator.ets) — UIPickerComponent 指示器 indicator
+- [component/uipickercomponent/uipickercomponent-loop.ets](component/uipickercomponent/uipickercomponent-loop.ets) — UIPickerComponent 循环滚动 loop
+- [component/with_theme/with_theme-color-mode.ets](component/with_theme/with_theme-color-mode.ets) — WithTheme 颜色模式 darkMode lightMode
+- [component/with_theme/with_theme-custom-colors.ets](component/with_theme/with_theme-custom-colors.ets) — WithTheme 自定义颜色
+- [component/with_theme/with_theme-dynamic-switch.ets](component/with_theme/with_theme-dynamic-switch.ets) — WithTheme 动态主题切换
+- [component/xcomponent/xcomponent-surface-basic.ets](component/xcomponent/xcomponent-surface-basic.ets) — XComponent 基础用法
+- [component/xcomponent/xcomponent-surface-rect.ets](component/xcomponent/xcomponent-surface-rect.ets) — XComponent 区域设置
+- [component/xcomponent/xcomponent-surface-rotation.ets](component/xcomponent/xcomponent-surface-rotation.ets) — XComponent 旋转控制
+
+### Experience (开发实践)
+- [experience/experience_ability.md](experience/experience_ability.md) — AbilityKit 能力开发实践
+- [experience/experience_accessibility.md](experience/experience_accessibility.md) — AccessibilityKit 无障碍开发实践
+- [experience/experience_actionsheet.md](experience/experience_actionsheet.md) — ActionSheet 操作表开发实践
+- [experience/experience_animation.md](experience/experience_animation.md) — Animation 动画开发实践
+- [experience/experience_bindcontentcover.md](experience/experience_bindcontentcover.md) — BindContentCover 半模态开发实践
+- [experience/experience_bindsheet.md](experience/experience_bindsheet.md) — BindSheet 半模态开发实践
+- [experience/experience_composetitlebar.md](experience/experience_composetitlebar.md) — ComposeTitleBar 组合标题栏开发实践
+- [experience/experience_contextmenu.md](experience/experience_contextmenu.md) — ContextMenu 上下文菜单开发实践
+- [experience/experience_customdialog.md](experience/experience_customdialog.md) — CustomDialog 自定义对话框开发实践
+- [experience/experience_editabletitlebar.md](experience/experience_editabletitlebar.md) — EditableTitleBar 可编辑标题栏开发实践
+- [experience/experience_embeddedcomponent.md](experience/experience_embeddedcomponent.md) — EmbeddedComponent 嵌入式组件开发实践
+- [experience/experience_formkit.md](experience/experience_formkit.md) — FormKit 卡片开发实践
+- [experience/experience_gauge.md](experience/experience_gauge.md) — Gauge 仪表盘开发实践
+- [experience/experience_hyperlink.md](experience/experience_hyperlink.md) — Hyperlink 超链接开发实践
+- [experience/experience_theme_settings.md](experience/experience_theme_settings.md) — ThemeSettings 主题设置开发实践
+- [experience/experience_ads.md](experience/experience_ads.md) — 广告 Ads Kit 开发实践经验
+- [experience/experience_app-linking.md](experience/experience_app-linking.md) — App Linking 链接跳转开发实践
+- [experience/experience_appgallery.md](experience/experience_appgallery.md) — 应用市场 AppGallery 开发实践
+- [experience/experience_avsession.md](experience/experience_avsession.md) — 媒体会话 AVSession 开发实践
+- [experience/experience_background-task.md](experience/experience_background-task.md) — BackgroundTask 后台任务开发实践
+- [experience/experience_basic-services.md](experience/experience_basic-services.md) — BasicServicesKit 基础服务开发实践
+- [experience/experience_badge.md](experience/experience_badge.md) — Badge 角标组件开发实践
+- [experience/experience_blank.md](experience/experience_blank.md) — Blank 空白填充组件开发实践
+- [experience/experience_button.md](experience/experience_button.md) — Button 按钮组件开发实践
+- [experience/experience_calendar_picker.md](experience/experience_calendar_picker.md) — CalendarPicker 日历选择器开发实践
+- [experience/experience_camera.md](experience/experience_camera.md) — 相机选择器开发实践
+- [experience/experience_checkbox.md](experience/experience_checkbox.md) — Checkbox 复选框开发实践
+- [experience/experience_checkboxgroup.md](experience/experience_checkboxgroup.md) — CheckboxGroup 复选框组开发实践
+- [experience/experience_column.md](experience/experience_column.md) — Column 垂直布局开发实践
+- [experience/experience_connectivity.md](experience/experience_connectivity.md) — 蓝牙与连接能力开发实践
+- [experience/experience_contacts.md](experience/experience_contacts.md) — 联系人 Contacts Kit 开发实践
+- [experience/experience_counter.md](experience/experience_counter.md) — Counter 计数器开发实践
+- [experience/experience_curves.md](experience/experience_curves.md) — Curves 动画曲线开发实践
+- [experience/experience_data_panel.md](experience/experience_data_panel.md) — DataPanel 数据面板开发实践
+- [experience/experience_date_picker.md](experience/experience_date_picker.md) — DatePicker 日期选择器开发实践
+- [experience/experience_device.md](experience/experience_device.md) — 设备信息查询开发实践
+- [experience/experience_dialogs.md](experience/experience_dialogs.md) — Dialogs 对话框开发实践
+- [experience/experience_divider.md](experience/experience_divider.md) — Divider 分割线开发实践
+- [experience/experience_file.md](experience/experience_file.md) — 文件管理能力开发实践
+- [experience/experience_flex.md](experience/experience_flex.md) — Flex 弹性布局开发实践
+- [experience/experience_gesture.md](experience/experience_gesture.md) — Gesture 手势组件开发实践
+- [experience/experience_health-service.md](experience/experience_health-service.md) — 健康服务开发实践
+- [experience/experience_iap.md](experience/experience_iap.md) — 应用内支付 IAP 开发实践
+- [experience/experience_image.md](experience/experience_image.md) — Image 图片编解码开发实践
+- [experience/experience_imageanimator.md](experience/experience_imageanimator.md) — ImageAnimator 逐帧动画开发实践
+- [experience/experience_indicator.md](experience/experience_indicator.md) — Indicator 指示器开发实践
+- [experience/experience_lazy_for_each.md](experience/experience_lazy_for_each.md) — LazyForEach 延迟加载开发实践
+- [experience/experience_lazyvgridlayout.md](experience/experience_lazyvgridlayout.md) — LazyVGridLayout 懒加载网格布局开发实践
+- [experience/experience_line.md](experience/experience_line.md) — Line 直线绘制开发实践
+- [experience/experience_list.md](experience/experience_list.md) — List 列表组件开发实践
+- [experience/experience_localization.md](experience/experience_localization.md) — 国际化与本地化开发实践
+- [experience/experience_map.md](experience/experience_map.md) — MapKit 地图服务开发实践
+- [experience/experience_location.md](experience/experience_location.md) — 位置服务开发实践
+- [experience/experience_media-library.md](experience/experience_media-library.md) — MediaLibraryKit 媒体库管理开发实践
+- [experience/experience_menu.md](experience/experience_menu.md) — Menu 菜单组件开发实践
+- [experience/experience_menuitemgroup.md](experience/experience_menuitemgroup.md) — MenuItemGroup 菜单项分组开发实践
+- [experience/experience_navigation-router.md](experience/experience_navigation-router.md) — Navigation 路由跳转（模块内页面路由、跨模块页面路由）开发实践
+- [experience/experience_network.md](experience/experience_network.md) — 网络请求开发实践
+- [experience/experience_panel.md](experience/experience_panel.md) — Panel 面板组件开发实践
+- [experience/experience_particle.md](experience/experience_particle.md) — Particle 粒子动画开发实践
+- [experience/experience_pastebutton.md](experience/experience_pastebutton.md) — PasteButton 粘贴按钮开发实践
+- [experience/experience_patternlock.md](experience/experience_patternlock.md) — PatternLock 图案锁屏开发实践
+- [experience/experience_polygon.md](experience/experience_polygon.md) — Polygon 多边形绘制开发实践
+- [experience/experience_popup.md](experience/experience_popup.md) — Popup 弹窗开发实践
+- [experience/experience_payment.md](experience/experience_payment.md) — 支付 Payment Kit 开发实践经验
+- [experience/experience_preview.md](experience/experience_preview.md) — 文件预览开发实践
+- [experience/experience_progress.md](experience/experience_progress.md) — Progress 进度条开发实践
+- [experience/experience_push.md](experience/experience_push.md) — 推送 Push Kit 开发实践经验
+- [experience/experience_radio.md](experience/experience_radio.md) — Radio 单选按钮开发实践
+- [experience/experience_rating.md](experience/experience_rating.md) — Rating 评分组件开发实践
+- [experience/experience_refresh.md](experience/experience_refresh.md) — Refresh 下拉刷新开发实践
+- [experience/experience_relative_container.md](experience/experience_relative_container.md) — RelativeContainer 相对布局开发实践
+- [experience/experience_repeat.md](experience/experience_repeat.md) — Repeat 循环渲染开发实践
+- [experience/experience_rich_editor.md](experience/experience_rich_editor.md) — RichEditor 富文本编辑器开发实践
+- [experience/experience_rich_text.md](experience/experience_rich_text.md) — RichText 富文本显示开发实践
+- [experience/experience_row.md](experience/experience_row.md) — Row 水平布局开发实践
+- [experience/experience_save_button.md](experience/experience_save_button.md) — SaveButton 保存按钮开发实践
+- [experience/experience_scan.md](experience/experience_scan.md) — ScanKit 扫码能力开发实践
+- [experience/experience_scenario_fusion.md](experience/experience_scenario_fusion.md) — ScenarioFusionKit 融合场景服务开发实践
+- [experience/experience_scroll.md](experience/experience_scroll.md) — Scroll 滚动容器开发实践
+- [experience/experience_scroll_bar.md](experience/experience_scroll_bar.md) — ScrollBar 滚动条开发实践
+- [experience/experience_search.md](experience/experience_search.md) — Search 搜索框开发实践
+- [experience/experience_security.md](experience/experience_security.md) — 安全加密开发实践
+- [experience/experience_select.md](experience/experience_select.md) — Select 下拉选择开发实践
+- [experience/experience_shape.md](experience/experience_shape.md) — Shape 图形开发实践
+- [experience/experience_share.md](experience/experience_share.md) — 元服务分享能力开发实践
+- [experience/experience_slider.md](experience/experience_slider.md) — Slider 滑动选择器开发实践
+- [experience/experience_span.md](experience/experience_span.md) — Span 文本片段开发实践
+- [experience/experience_stack.md](experience/experience_stack.md) — Stack 层叠布局开发实践
+- [experience/experience_subpackaging.md](experience/experience_subpackaging.md) — 分包加载开发实践
+- [experience/experience_swiper.md](experience/experience_swiper.md) — Swiper 轮播组件开发实践
+- [experience/experience_symbolglyph.md](experience/experience_symbolglyph.md) — SymbolGlyph 符号图标开发实践
+- [experience/experience_tabcontent.md](experience/experience_tabcontent.md) — TabContent 标签内容开发实践
+- [experience/experience_text_area.md](experience/experience_text_area.md) — TextArea 多行文本输入开发实践
+- [experience/experience_text_input.md](experience/experience_text_input.md) — TextInput 单行文本输入开发实践
+- [experience/experience_text_picker.md](experience/experience_text_picker.md) — TextPicker 文本选择器开发实践
+- [experience/experience_toggle.md](experience/experience_toggle.md) — Toggle 开关切换开发实践
+- [experience/experience_video.md](experience/experience_video.md) — Video 视频播放开发实践
+- [experience/experience_water_flow.md](experience/experience_water_flow.md) — WaterFlow 瀑布流布局开发实践
+- [experience/experience_window.md](experience/experience_window.md) — 窗口管理开发实践
+- [experience/experience_account.md](experience/experience_account.md) — AccountKit 账号服务开发实践
+- [experience/experience_text.md](experience/experience_text.md) — Text 文本组件开发实践
+- [experience/experience_text_timer.md](experience/experience_text_timer.md) — TextTimer 文本计时器开发实践
+- [experience/experience_toast.md](experience/experience_toast.md) — Toast 提示开发实践
+- [experience/experience_with_theme.md](experience/experience_with_theme.md) — WithTheme 主题定制开发实践
+- [experience/experience_xcomponent.md](experience/experience_xcomponent.md) — XComponent 开发实践
+- [experience/experience_agent-framework.md](experience/experience_agent-framework.md) — AgentFrameworkKit 代理框架开发实践
+- [experience/experience_atomic-service-enhanced-web.md](experience/experience_atomic-service-enhanced-web.md) — AtomicServiceEnhancedWeb 增强Web组件开发实践
+- [experience/experience_cloud-foundation.md](experience/experience_cloud-foundation.md) — CloudFoundationKit 云基础服务开发实践
+- [experience/experience_calendar.md](experience/experience_calendar.md) — CalendarKit 日历开发实践
+- [experience/experience_preferences.md](experience/experience_preferences.md) — Preferences 轻量级存储开发实践
+- [experience/experience_telephony.md](experience/experience_telephony.md) — TelephonyKit 电话能力开发实践
+- [experience/experience_toubo.md](experience/experience_toubo.md) — Toubo 投播开发实践
+- [experience/experience_uipickercomponent.md](experience/experience_uipickercomponent.md) — UIPickerComponent 选择器开发实践
+- [experience/experience_ui-design.md](experience/experience_ui-design.md) — UIDesignKit 界面设计开发实践
+- [experience/experience_crypto-architecture-kit.md](experience/experience_crypto-architecture-kit.md) — CryptoArchitectureKit 加密算法框架开发实践
+- [experience/experience_universal-keystore.md](experience/experience_universal-keystore.md) — UniversalKeystoreKit 密钥管理服务开发实践
+
+
+### Kit Capabilities (Code Examples)
+- [kit/ability/ability-ContextInfo.ets](kit/ability/ability-ContextInfo.ets) — AbilityKit 上下文信息 ContextInfo
+- [kit/ability/ability-OpenLink.ets](kit/ability/ability-OpenLink.ets) — AbilityKit 打开链接 OpenLink
+- [kit/ability/ability-WantDataTransfer.ets](kit/ability/ability-WantDataTransfer.ets) — AbilityKit Want 数据传递
+- [kit/ability/ability-openAtomicService.ets](kit/ability/ability-openAtomicService.ets) — AbilityKit 打开元服务 openAtomicService
+- [kit/accessibility/accessibility-advanced.ets](kit/accessibility/accessibility-advanced.ets) — AccessibilityKit 高级无障碍
+- [kit/accessibility/accessibility-focus-events.ets](kit/accessibility/accessibility-focus-events.ets) — AccessibilityKit 焦点事件 focus
+- [kit/accessibility/accessibility-group.ets](kit/accessibility/accessibility-group.ets) — AccessibilityKit 无障碍组 group
+- [kit/accessibility/accessibility-navigation.ets](kit/accessibility/accessibility-navigation.ets) — AccessibilityKit 无障碍导航
+- [kit/accessibility/accessibility-role-type.ets](kit/accessibility/accessibility-role-type.ets) — AccessibilityKit 角色类型 role
+- [kit/accessibility/accessibility-state-query.ets](kit/accessibility/accessibility-state-query.ets) — AccessibilityKit 状态查询 state
+- [kit/accessibility/accessibility-state.ets](kit/accessibility/accessibility-state.ets) — AccessibilityKit 无障碍状态
+- [kit/accessibility/accessibility-text-announce.ets](kit/accessibility/accessibility-text-announce.ets) — AccessibilityKit 文本播报 announce
+- [kit/account/account-silent-login.ets](kit/account/account-silent-login.ets) — AccountKit 静默登录 silent
+- [kit/account/account-login.ets](kit/account/account-login.ets) — AccountKit 华为账号登录
+- [kit/account/account-login-state.ets](kit/account/account-login-state.ets) — AccountKit 获取登录状态
+- [kit/account/account-authorization.ets](kit/account/account-authorization.ets) — AccountKit 华为账号授权
+- [kit/account/account-cancel-auth.ets](kit/account/account-cancel-auth.ets) — AccountKit 取消授权
+- [kit/account/account-avatar-nickname.ets](kit/account/account-avatar-nickname.ets) — AccountKit 获取头像昵称
+- [kit/ads/ads-banner.ets](kit/ads/ads-banner.ets) — AdsKit 横幅广告 banner
+- [kit/ads/ads-interstitial.ets](kit/ads/ads-interstitial.ets) — AdsKit 插屏广告 interstitial
+- [kit/ads/ads-native.ets](kit/ads/ads-native.ets) — AdsKit 原生广告 native
+- [kit/ads/ads-reward.ets](kit/ads/ads-reward.ets) — AdsKit 激励广告 reward
+- [kit/ads/ads-roll.ets](kit/ads/ads-roll.ets) — AdsKit 贴片广告 roll
+- [kit/basic-services/basic-services-clipboard.ets](kit/basic-services/basic-services-clipboard.ets) — BasicServicesKit 剪贴板复制粘贴 pasteboard
+- [kit/basic-services/basic-services-compression.ets](kit/basic-services/basic-services-compression.ets) — BasicServicesKit 文件压缩与解压 zlib
+- [kit/app-linking/applinking-open.ets](kit/app-linking/applinking-open.ets) — AppLinkingKit openLink 拉起示例
+- [kit/app-linking/applinking-receive.ets](kit/app-linking/applinking-receive.ets) — AppLinkingKit 链接接收与解析 deeplink
+- [kit/app-linking/open-atomic-service.ets](kit/app-linking/open-atomic-service.ets) — AppLinkingKit openAtomicService 拉起
+- [kit/appgallery/appgallery-review.ets](kit/appgallery/appgallery-review.ets) — AppGalleryKit 应用市场评论 comment
+- [kit/background-task/background-task-audio-playback.ets](kit/background-task/background-task-audio-playback.ets) — BackgroundTaskKit 音频播放后台任务 audioPlayback
+- [kit/background-task/background-task-continuous.ets](kit/background-task/background-task-continuous.ets) — BackgroundTaskKit 长时后台任务 continuous
+- [kit/background-task/background-task-transient.ets](kit/background-task/background-task-transient.ets) — BackgroundTaskKit 短时后台任务 transient
+- [kit/avsession/avsession-cast-picker.ets](kit/avsession/avsession-cast-picker.ets) — AVSessionKit 媒体投播选择器 castPicker
+- [kit/avsession/avsession-media-metadata.ets](kit/avsession/avsession-media-metadata.ets) — AVSessionKit 媒体元数据 metadata
+- [kit/avsession/avsession-media-session.ets](kit/avsession/avsession-media-session.ets) — AVSessionKit 媒体会话管理 session
+- [kit/avsession/avsession-playback-control.ets](kit/avsession/avsession-playback-control.ets) — AVSessionKit 播放控制 play pause
+- [kit/camera/camera-picker.ets](kit/camera/camera-picker.ets) — CameraPickerKit 系统相机选择器
+- [kit/camera/camera-save-uri.ets](kit/camera/camera-save-uri.ets) — CameraPickerKit 拍照保存 URI
+- [kit/camera/media-display.ets](kit/camera/media-display.ets) — CameraPickerKit 媒体结果展示 PickerResult
+- [kit/calendar/calendar-basic.ets](kit/calendar/calendar-basic.ets) — CalendarKit 日历基础操作
+- [kit/calendar/calendar-editEvent-jump-system.ets](kit/calendar/calendar-editEvent-jump-system.ets) — CalendarKit 编辑事件跳转系统日历 editEvent
+- [kit/calendar/calendar-instance.ets](kit/calendar/calendar-instance.ets) — CalendarKit 日历实例管理
+- [kit/calendar/calendar-lunar.ets](kit/calendar/calendar-lunar.ets) — CalendarKit 农历信息查询 lunar
+- [kit/calendar/calendar-recurrence.ets](kit/calendar/calendar-recurrence.ets) — CalendarKit 重复事件规则 recurrence
+- [kit/calendar/calendar-reminder.ets](kit/calendar/calendar-reminder.ets) — CalendarKit 日历提醒 reminder
+- [kit/calendar/calendar-service.ets](kit/calendar/calendar-service.ets) — CalendarKit 日历服务
+- [kit/cloud-foundation/cloud-foundation-init.ets](kit/cloud-foundation/cloud-foundation-init.ets) — CloudFoundationKit 初始化
+- [kit/cloud-foundation/cloud-foundation-database.ets](kit/cloud-foundation/cloud-foundation-database.ets) — CloudFoundationKit 云数据库 cloudDB
+- [kit/cloud-foundation/cloud-foundation-function.ets](kit/cloud-foundation/cloud-foundation-function.ets) — CloudFoundationKit 云函数 cloudFunction
+- [kit/cloud-foundation/cloud-foundation-prefetch.ets](kit/cloud-foundation/cloud-foundation-prefetch.ets) — CloudFoundationKit 预加载 prefetch
+- [kit/cloud-foundation/cloud-foundation-storage.ets](kit/cloud-foundation/cloud-foundation-storage.ets) — CloudFoundationKit 云存储 cloudStorage
+- [kit/contacts/contacts-picker.ets](kit/contacts/contacts-picker.ets) — ContactsKit 系统联系人选择器
+- [kit/contacts/contacts-add-via-ui.ets](kit/contacts/contacts-add-via-ui.ets) — ContactsKit 新建联系人
+- [kit/contacts/contacts-save-existing.ets](kit/contacts/contacts-save-existing.ets) — ContactsKit 保存到已有联系人
+- [kit/device/device-display.ets](kit/device/device-display.ets) — DeviceKit 设备显示信息查询 display
+- [kit/device/device-info.ets](kit/device/device-info.ets) — DeviceKit 设备信息查询
+- [kit/device/device-version.ets](kit/device/device-version.ets) — DeviceKit 系统版本信息查询 version
+- [kit/file/file-read-write.ets](kit/file/file-read-write.ets) — FileKit 文件读写操作 fs readSync writeSync
+- [kit/file/file-dir-manage.ets](kit/file/file-dir-manage.ets) — FileKit 目录管理 mkdir listFile
+- [kit/file/file-info-query.ets](kit/file/file-info-query.ets) — FileKit 文件信息查询 stat
+- [kit/file/file-picker-operate.ets](kit/file/file-picker-operate.ets) — FileKit 文件选择器操作 FilePicker
+- [kit/file/file-rename-delete.ets](kit/file/file-rename-delete.ets) — FileKit 文件重命名与删除 rename unlink
+- [kit/file/file-stream-operate.ets](kit/file/file-stream-operate.ets) — FileKit 文件流操作 stream
+- [kit/file/file-text-operate.ets](kit/file/file-text-operate.ets) — FileKit 文本文件操作 readText
+- [kit/file/preview.ets](kit/file/preview.ets) — FileKit 文件预览
+- [kit/formkit/FormAbility.ets](kit/formkit/FormAbility.ets) — FormKit 卡片 Ability
+- [kit/formkit/FormSharedState.ets](kit/formkit/FormSharedState.ets) — FormKit 卡片共享状态 sharedState
+- [kit/formkit/formkit-binding-data.ets](kit/formkit/formkit-binding-data.ets) — FormKit 卡片数据绑定 formBindingData
+- [kit/formkit/formkit-independent-package.ets](kit/formkit/formkit-independent-package.ets) — FormKit 独立分包卡片
+- [kit/formkit/formkit-info.ets](kit/formkit/formkit-info.ets) — FormKit 卡片信息查询
+- [kit/formkit/formkit-provider.ets](kit/formkit/formkit-provider.ets) — FormKit 卡片提供方
+- [kit/formkit/formkit-shared-package.ets](kit/formkit/formkit-shared-package.ets) — FormKit 共享分包卡片
+- [kit/gesture/gesture-tap.ets](kit/gesture/gesture-tap.ets) — GestureKit 点击手势 tap onClick
+- [kit/gesture/gesture-pan.ets](kit/gesture/gesture-pan.ets) — GestureKit 拖动手势 pan onPanUpdate
+- [kit/gesture/gesture-pinch.ets](kit/gesture/gesture-pinch.ets) — GestureKit 捏合手势 pinch zoom
+- [kit/gesture/gesture-swipe.ets](kit/gesture/gesture-swipe.ets) — GestureKit 滑动手势 swipe fling
+- [kit/gesture/gesture-group.ets](kit/gesture/gesture-group.ets) — GestureKit 手势组合
+- [kit/gesture/gesture-priority.ets](kit/gesture/gesture-priority.ets) — GestureKit 手势优先级与竞争 priority
+- [kit/gesture/gesture-swipe-delete.ets](kit/gesture/gesture-swipe-delete.ets) — GestureKit 滑动删除 swipeAction
+- [kit/health-service/health-service-authorization.ets](kit/health-service/health-service-authorization.ets) — HealthServiceKit 健康服务授权
+- [kit/health-service/health-service-activity-report.ets](kit/health-service/health-service-activity-report.ets) — HealthServiceKit 运动报告查询 activity
+- [kit/health-service/health-service-data-aggregate.ets](kit/health-service/health-service-data-aggregate.ets) — HealthServiceKit 健康数据聚合 aggregate
+- [kit/iap/iap-purchase-query.ets](kit/iap/iap-purchase-query.ets) — IAPKit 应用内支付查询 purchase
+- [kit/image/decoding.ets](kit/image/decoding.ets) — ImageKit 图片解码 JPEG PNG GIF WebP SVG
+- [kit/image/encoding.ets](kit/image/encoding.ets) — ImageKit 图片编码 JPEG WebP PNG
+- [kit/image/pixelmap-ops.ets](kit/image/pixelmap-ops.ets) — ImageKit PixelMap 位图操作 读写像素
+- [kit/localization/localization-i18n.ets](kit/localization/localization-i18n.ets) — LocalizationKit 国际化 I18n
+- [kit/localization/localization-intl.ets](kit/localization/localization-intl.ets) — LocalizationKit 国际化 Intl 格式化 DateTimeFormat NumberFormat
+- [kit/location/location-query.ets](kit/location/location-query.ets) — LocationKit 位置信息查询 GPS
+- [kit/map/map-integration.ets](kit/map/map-integration.ets) — MapKit 地图集成展示
+- [kit/media/media-photo-picker.ets](kit/media/media-photo-picker.ets) — MediaKit 使用 Picker 选择媒体库资源 PhotoViewPicker
+- [kit/media/media-picker-component.ets](kit/media/media-picker-component.ets) — MediaLibraryKit 内嵌式图片选择组件 PhotoPickerComponent
+- [kit/media/media-recent-photo.ets](kit/media/media-recent-photo.ets) — MediaLibraryKit 最近图片组件 RecentPhotoComponent
+- [kit/navigation-router/navigation-router-push-by-name.ets](kit/navigation-router/navigation-router-push-by-name.ets) — NavigationRouterKit 模块内页面路由 pushUrl
+- [kit/navigation-router/navigation-router-cross-module.ets](kit/navigation-router/navigation-router-cross-module.ets) — NavigationRouterKit 跨模块页面路由
+- [kit/navigation-router/navigation-router-push-destination.ets](kit/navigation-router/navigation-router-push-destination.ets) — NavigationRouterKit 自定义目标页面路由 NavDestination
+- [kit/navigation-router/navigation-router-replace-remove.ets](kit/navigation-router/navigation-router-replace-remove.ets) — NavigationRouterKit 路由替换与删除 replaceUrl clear
+- [kit/navigation-router/navigation-router-pop-result.ets](kit/navigation-router/navigation-router-pop-result.ets) — NavigationRouterKit 路由返回传参 pop result
+- [kit/navigation-router/navigation-router-interception.ets](kit/navigation-router/navigation-router-interception.ets) — NavigationRouterKit 路由拦截 interception
+- [kit/navigation-router/navigation-router-stack-query.ets](kit/navigation-router/navigation-router-stack-query.ets) — NavigationRouterKit 路由栈查询 NavPathStack
+- [kit/network/network-http-request.ets](kit/network/network-http-request.ets) — NetworkKit HTTP 网络请求
+- [kit/network/network-websocket.ets](kit/network/network-websocket.ets) — NetworkKit WebSocket 通信
+- [kit/network/network-connection-status.ets](kit/network/network-connection-status.ets) — NetworkKit 网络连接状态查询 connection
+- [kit/network/network-mdns.ets](kit/network/network-mdns.ets) — NetworkKit mDNS 局域网服务发现 mdns
+- [kit/payment/iap-purchase.ets](kit/payment/iap-purchase.ets) — PaymentKit 应用内支付（数字商品）
+- [kit/payment/payment-request.ets](kit/payment/payment-request.ets) — PaymentKit 华为支付（实物商品）
+- [kit/storage/preferences-basic-operations.ets](kit/preferences/preferences-basic-operations.ets) — PreferencesKit 轻量级存储基础操作
+- [kit/storage/preferences-batch-operations.ets](kit/preferences/preferences-batch-operations.ets) — PreferencesKit 批量操作
+- [kit/storage/preferences-cache-manage.ets](kit/preferences/preferences-cache-manage.ets) — PreferencesKit 缓存管理 flush
+- [kit/storage/preferences-change-listener.ets](kit/preferences/preferences-change-listener.ets) — PreferencesKit 数据变更监听
+- [kit/storage/preferences-storage-mode.ets](kit/preferences/preferences-storage-mode.ets) — PreferencesKit 存储模式
+- [kit/storage/preferences-utils.ets](kit/preferences/preferences-utils.ets) — PreferencesKit 轻量级数据持久化
+- [kit/preview/preview-open-single.ets](kit/preview/preview-open-single.ets) — PreviewKit 单文件预览 previewFile
+- [kit/preview/preview-open-multi.ets](kit/preview/preview-open-multi.ets) — PreviewKit 多文件预览
+- [kit/preview/preview-can-preview.ets](kit/preview/preview-can-preview.ets) — PreviewKit 预览能力判断
+- [kit/preview/preview-callback.ets](kit/preview/preview-callback.ets) — PreviewKit 预览回调处理
+- [kit/preview/preview-load-data.ets](kit/preview/preview-load-data.ets) — PreviewKit 预览数据加载
+- [kit/push/push-subscribe.ets](kit/push/push-subscribe.ets) — PushKit 服务通知订阅请求 subscribe
+- [kit/push/push-receive.ets](kit/push/push-receive.ets) — PushKit 接收推送消息处理 onPushMessage
+- [kit/scan/create-bar-code.ets](kit/scan/create-bar-code.ets) — ScanKit 二维码/条形码生成 QRcode barcode
+- [kit/scan/scan-bar-code.ets](kit/scan/scan-bar-code.ets) — ScanKit 二维码/条形码扫描 QRcode barcode scan
+- [kit/scenario-fusion/scenario-fusion-choose-avatar.ets](kit/scenario-fusion/scenario-fusion-choose-avatar.ets) — ScenarioFusionKit 选择头像 avatar
+- [kit/scenario-fusion/scenario-fusion-feedback.ets](kit/scenario-fusion/scenario-fusion-feedback.ets) — ScenarioFusionKit 反馈与投诉
+- [kit/scenario-fusion/scenario-fusion-choose-location.ets](kit/scenario-fusion/scenario-fusion-choose-location.ets) — ScenarioFusionKit 地图选点 map
+- [kit/security/security-crypto-hash.ets](kit/security/security-crypto-hash.ets) — SecurityKit 加密哈希 hash
+- [kit/share/share-button.ets](kit/share/share-button.ets) — ShareKit 分享功能按钮
+- [kit/share/share-on-share.ets](kit/share/share-on-share.ets) — ShareKit 元服务页面分享回调 onShare
+- [kit/telephony/telephony-make-call.ets](kit/telephony/telephony-make-call.ets) — TelephonyKit 拨打电话 makeCall
+- [kit/toubo/toubo-cast-controller.ets](kit/toubo/toubo-cast-controller.ets) — TouboKit 投播控制器 CastController
+- [kit/toubo/toubo-cast-picker.ets](kit/toubo/toubo-cast-picker.ets) — TouboKit 投播选择器 CastPicker
+- [kit/toubo/toubo-device-change.ets](kit/toubo/toubo-device-change.ets) — TouboKit 设备变更处理
+- [kit/toubo/toubo-drm-handling.ets](kit/toubo/toubo-drm-handling.ets) — TouboKit DRM 处理 DRM
+- [kit/toubo/toubo-error-handling.ets](kit/toubo/toubo-error-handling.ets) — TouboKit 错误处理
+- [kit/toubo/toubo-playback-state.ets](kit/toubo/toubo-playback-state.ets) — TouboKit 播放状态管理
+- [kit/toubo/toubo-prepare-start.ets](kit/toubo/toubo-prepare-start.ets) — TouboKit 准备与开始播放
+- [kit/window/window-info-query.ets](kit/window/window-info-query.ets) — WindowKit 窗口信息查询 WindowStage
+- [kit/connectivity/connectivity-ble-scan.ets](kit/connectivity/connectivity-ble-scan.ets) — ConnectivityKit BLE 广播与扫描 bleScan
+- [kit/connectivity/connectivity-bluetooth-setting.ets](kit/connectivity/connectivity-bluetooth-setting.ets) — ConnectivityKit 蓝牙设置与设备发现 bluetoothSetting
+- [kit/connectivity/connectivity-gatt-protocol.ets](kit/connectivity/connectivity-gatt-protocol.ets) — ConnectivityKit GATT 协议操作 gattProtocol
+- [kit/crypto-architecture/crypto-key-derivation.ets](kit/crypto-architecture/crypto-key-derivation.ets) — CryptoArchitectureKit 密钥派生 PBKDF2 HKDF keyDerivation
+- [kit/crypto-architecture/crypto-message-authentication.ets](kit/crypto-architecture/crypto-message-authentication.ets) — CryptoArchitectureKit 消息认证码 HMAC messageAuthentication
+- [kit/crypto-architecture/crypto-message-digest.ets](kit/crypto-architecture/crypto-message-digest.ets) — CryptoArchitectureKit 消息摘要 SHA256 messageDigest
+- [kit/crypto-architecture/crypto-random-generator.ets](kit/crypto-architecture/crypto-random-generator.ets) — CryptoArchitectureKit 安全随机数生成 randomGenerator
+- [kit/crypto-architecture/crypto-signature-verify.ets](kit/crypto-architecture/crypto-signature-verify.ets) — CryptoArchitectureKit 签名验签 RSA signatureVerify
+- [kit/crypto-architecture/crypto-symmetric-encryption.ets](kit/crypto-architecture/crypto-symmetric-encryption.ets) — CryptoArchitectureKit 对称加解密 AES symmetricEncryption
+- [kit/ui-design/uidesign-actionbar.ets](kit/ui-design/uidesign-actionbar.ets) — UIDesignKit 操作栏组件 actionBar
+- [kit/ui-design/uidesign-effect.ets](kit/ui-design/uidesign-effect.ets) — UIDesignKit 视效组件 blur shadow effect
+- [kit/ui-design/uidesign-immersive.ets](kit/ui-design/uidesign-immersive.ets) — UIDesignKit 模糊效果 immersive
+- [kit/ui-design/uidesign-navigation.ets](kit/ui-design/uidesign-navigation.ets) — UIDesignKit Navigation 导航组件
+- [kit/ui-design/uidesign-sidemenu.ets](kit/ui-design/uidesign-sidemenu.ets) — UIDesignKit SideBarContainer 侧边栏 sideMenu
+- [kit/ui-design/uidesign-tabs.ets](kit/ui-design/uidesign-tabs.ets) — UIDesignKit Tabs 底部页签组件
+- [kit/universal-keystore/keystore-encryption.ets](kit/universal-keystore/keystore-encryption.ets) — UniversalKeystoreKit AES RSA 加密解密 encryption
+- [kit/universal-keystore/keystore-hmac.ets](kit/universal-keystore/keystore-hmac.ets) — UniversalKeystoreKit HMAC 与密钥派生 hmac
+- [kit/universal-keystore/keystore-key-generation.ets](kit/universal-keystore/keystore-key-generation.ets) — UniversalKeystoreKit 密钥生成 AES RSA SM2 keyGeneration
+- [kit/universal-keystore/keystore-management.ets](kit/universal-keystore/keystore-management.ets) — UniversalKeystoreKit 密钥管理 查询 导出 删除 management
+- [kit/universal-keystore/keystore-signature.ets](kit/universal-keystore/keystore-signature.ets) — UniversalKeystoreKit RSA ECDSA 签名验签 signature
+

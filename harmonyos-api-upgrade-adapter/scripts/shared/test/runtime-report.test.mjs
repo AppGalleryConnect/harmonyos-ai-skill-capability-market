@@ -60,7 +60,7 @@ test('CSV按顺序输出评估与处理结论并保留可选截图', () => {
   const decisions = s.rows.map(r => ({ rowId: r.rowId, 处理结论: '无需适配', 处理说明: '正常功能', 后续事项: '' }));
   const plain = parseCsv(formatUpgradeResults(bytes, decisions));
   assert.deepEqual(plain.headers.slice(-4), ['评估结论', '处理结论', '处理说明', '后续事项']);
-  assert.equal(plain.rows[0]['评估结论'], '待分类');
+  assert.equal(plain.rows[0]['评估结论'], '评估待定');
   const shots = { [s.rows[0].rowId]: 'before/C1/P1: evidence/before.png\nafter/C1/P1: evidence/after.png' };
   const csv = parseCsv(formatUpgradeResults(bytes, decisions, { screenshots: shots }));
   assert.equal(csv.headers.at(-1), '测试截图'); assert.equal(csv.rows[0]['测试截图'], shots[s.rows[0].rowId]);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,6 @@ import { writeReport } from '../../runtime/report.mjs';
 import { createSource } from '../../runtime/contracts.mjs';
 import { hap } from './fixtures/runtime/hap.mjs';
 import { packageIdentity, checkInstalled, checkDeclaration } from '../../runtime/package-identity.mjs';
-import { auditRun } from '../../runtime/report.mjs';
 import { fingerprint } from '../../runtime/io.mjs';
 import { runProcess } from '../platform/process.mjs';
 

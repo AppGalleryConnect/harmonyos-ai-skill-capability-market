@@ -15,7 +15,11 @@ export function checkInstallConditions(packages, device, phases) {
   }
   if (phases.includes('before') && phases.includes('after')) {
     requireValue(packages.before.rawIdentity.bundle === packages.after.rawIdentity.bundle &&
-      packages.before.module === packages.after.module, '两个阶段包不是同一应用/模块');
+      packages.before.module === packages.after.module && packages.before.product === packages.after.product &&
+      packages.before.ability === packages.after.ability, '两个阶段包不是同一应用/模块');
+    const a = packages.before.rawIdentity, b = packages.after.rawIdentity;
+    requireValue(a.target !== b.target || !a.targetApi || !b.targetApi || a.targetApi === b.targetApi,
+      '包内 API 级别与 target 编码相互矛盾');
     requireValue(packages.before.rawIdentity.compatible === packages.after.rawIdentity.compatible,
       '前后compatible不一致，需先核对升级方案与阶段包');
   }

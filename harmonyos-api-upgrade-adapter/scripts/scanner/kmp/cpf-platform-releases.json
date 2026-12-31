@@ -1,0 +1,24 @@
+{
+  "indexSha256": "3d7b9a499e0a0a635be054a0f9dabda790789d61db68c23336937bd9ae722841",
+  "releases": {
+    "2.2.21-1.0.0": {
+      "archiveSha256": "5bc56531eeb4d306e39f3daa4e618531dc761bbef7b16e7cb98c4a6b3c5ffde4",
+      "abis": ["arm64-v8a", "x86_64"],
+      "comparisonSha256": [
+        "69f5d4b460b2b5fb7ba83bb425c710e24739613af1183e0d88d28c69556e48b1",
+        "75d2b89ed02d3ca84212df4acff833dc79913251e6655c23fe318c72fb027859",
+        "68e90fc19372316758d36bce9980c46392b0b963cffeb4fe10cd79c6cd2cc86a"
+      ]
+    },
+    "2.2.21-1.1.0": {
+      "archiveSha256": "9611c593d5144b5a822ba54f90d79ac6c1ee6d0dd62db05d70ba35aa9ae02e84",
+      "abis": ["arm64-v8a", "x86_64"],
+      "comparisonSha256": ["f7407130e5698bd822c98cdb937b723762f9415fd48f9584bc035453c2d1a512"]
+    },
+    "2.2.21-1.2.0": {
+      "archiveSha256": "d39abc67ac649b9036197199954545da15eddeb14583c7506c43f009f3b5f4cf",
+      "abis": ["arm64-v8a", "x86_64"],
+      "comparisonSha256": ["409682804f857668b46b5a33826e47240d62581e496d5567fef8198151875bf3"]
+    }
+  }
+}

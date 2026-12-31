@@ -4,7 +4,9 @@
 
 ## 扫描与输入边界
 
-保留scanner逐模块DevEco后端、真实compileNative/Ninja上下文、nativePasses、超时和完整性诊断。一模块超时不丢弃其他模块或ArkTS结果；零行或数量相同不能证明完整，不能用grep或伪造AST兜底。
+两种扫描模式默认使用 `--native-build auto`。仅扫描评估、跳过前置完整构建或不运行设备测试时仍保留默认值。缺少 `build.ninja` 或编译上下文过期时，扫描器可在工程根执行 `ohpm install`，再对相应模块执行 `compileNative`。这一步只为 C/C++ 语义扫描准备上下文，不能证明原工程完整构建成功。用户明确禁止任何构建、禁止安装依赖或要求严格只读时传 `--native-build off`，仅复用已有的有效上下文。
+
+逐模块核对扫描 JSON 的 `scanCoverage.nativePasses`。准备失败的模块记为 `stage: NATIVE_BUILD`，保留原因和未扫描文件，详细命令及日志见诊断中的 `nativeBuildFailures`。单个模块补建、后端执行失败或超时时，保留同模块 ArkTS 及其他模块的可信结果，继续评估和交付。零行不能证明完整，不能用 grep 或伪造 AST 兜底。工具链不满足目标、扫描输入改变或证据完整性校验失败时仍须停止。
 
 长扫支持范围和 `--cpp-module-timeout-seconds` 的取值见[扫描器参数](../../scripts/scanner/README.md)。整模块超时、后端返回跳过文件、JAR 执行失败或回报已扫描 0 个文件分别记录。只将完成的语义结果纳入 CSV，行为 HTML 的遗留事项保留覆盖缺口摘要及证据链接。
 

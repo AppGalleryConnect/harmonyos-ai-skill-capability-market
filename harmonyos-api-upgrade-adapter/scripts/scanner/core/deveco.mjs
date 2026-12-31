@@ -1,10 +1,13 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { exists, sha256, sha256File } from '../../shared/io/fs-utils.mjs';
-import { canonicalHarmonyVersion as canonicalVersion, compareHarmonyVersions as compareVersions, parseVersion } from '../../shared/platform/version.mjs';
+import { canonicalHarmonyVersion as canonicalVersion, compareHarmonyVersions as compareVersions, parseSdkVersion } from '../../shared/platform/version.mjs';
 import { listZipEntries } from '../../shared/format/zip.mjs';
 import { resolveSdkRoot } from '../../shared/platform/sdk-layout.mjs';
 import { runProcess } from '../../shared/platform/process.mjs';
+import { discoverScanVersions } from '../../shared/platform/scan-versions.mjs';
+import { resolveTargetVersion, inspectSdkCompatibility } from './sdk-target.mjs';
+import { errorWithCode } from '../../shared/platform/errors.mjs';
 import { assertDevEcoCompatibility, inspectDevEcoCompatibility } from '../../shared/platform/deveco-version.mjs';
 import { resolveDevEcoHome, readProductInfo, executableNames, firstExisting, discoverDevEcoTools } from '../../shared/platform/deveco-home.mjs';
 
@@ -148,21 +151,7 @@ export async function discoverSdkLayout(sdkRoot) {
   };
 }
 
-export async function inspectDevEcoLayout(contentsRoot, sdkRoot, platform = process.platform, { targetVersion = null } = {}) {
-  const root = await resolveDevEcoHome(path.join(contentsRoot, 'sdk'), contentsRoot);
-  if (!(await exists(root))) return null;
-  const productInfo = await readProductInfo(root, platform);
-  const probeHelp = !targetVersion || inspectDevEcoCompatibility(productInfo, targetVersion, root).status === 'COMPATIBLE';
-  const sdkLayout = sdkRoot ? await discoverSdkLayout(sdkRoot) : null;
-  const roots = await analyzerRoots(root);
-  const scannerCandidates = [];
-  for (const analyzerRoot of roots) {
-    const files = await listFiles(analyzerRoot, file => /\.(?:c?js|mjs)$/i.test(file), 1);
-    for (const file of files) scannerCandidates.push({ file, analyzerRoot, contract: await scannerContract(file, probeHelp) });
-  }
-  const scanner = scannerCandidates.find(item => item.contract === 'integrated')
-    ?? scannerCandidates.find(item => item.contract === 'index') ?? null;
-  const analyzerRoot = scanner?.analyzerRoot ?? roots[0] ?? null;
+async function discoverRuleResources(root, roots) {
   const resourceCandidates = roots.map(candidate => path.join(candidate, 'resources', 'apiChange'));
   for (const candidate of roots) {
     const ruleFiles = await listFiles(candidate, file => /^HarmonyOS_.+\.json$/i.test(path.basename(file)), 3);
@@ -184,10 +173,6 @@ export async function inspectDevEcoLayout(contentsRoot, sdkRoot, platform = proc
     path.join(root, 'plugins', 'harmony', 'lib'),
     path.join(root, 'plugins', 'openharmony', 'lib'),
   ];
-  const cApiScanJar = await newestMatching([
-    ...roots.map(candidate => path.join(candidate, 'lib')),
-    ...harmonyLibRoots,
-  ], /^(?:c[-_]?api[-_]?scan|capiscan)(?:-.*)?\.jar$/i);
   const projectApiChangeJar = await newestMatching(harmonyLibRoots,
     /^project[-_]?api[-_]?change[-_]?assistant(?:-.*)?\.jar$/i);
   let apiChangeResourceArchive = null;
@@ -202,6 +187,46 @@ export async function inspectDevEcoLayout(contentsRoot, sdkRoot, platform = proc
       archiveError = error.message;
     }
   }
+  return { resourceCandidates, apiChangeResourceRoot, apiChangeResourceArchive, projectApiChangeJar,
+    archiveEntries, archiveError, harmonyLibRoots };
+}
+
+export function resolveDevEcoTarget(input, sdkVersion, root, options) {
+  return resolveTargetVersion(input, sdkVersion, { ...options, localVersions: async () => {
+    const resources = await discoverRuleResources(root, await analyzerRoots(root));
+    return discoverScanVersions({ ...resources, sdkVersion });
+  } });
+}
+
+export async function inspectDevEcoLayout(contentsRoot, sdkRoot, platform = process.platform, { targetVersion = null } = {}) {
+  const root = await resolveDevEcoHome(path.join(contentsRoot, 'sdk'), contentsRoot);
+  if (!(await exists(root))) return null;
+  const productInfo = await readProductInfo(root, platform);
+  let target = targetVersion;
+  if (target !== null && sdkRoot) {
+    const sdk = await resolveSdkRoot(sdkRoot, { required: false });
+    if (sdk) {
+      const metadata = JSON.parse(await readFile(sdk.packagePath, 'utf8'));
+      target = (await resolveDevEcoTarget(targetVersion, parseSdkVersion(metadata.data), root)).target;
+    }
+  }
+  const probeHelp = !target || inspectDevEcoCompatibility(productInfo, target, root).status === 'COMPATIBLE';
+  const sdkLayout = sdkRoot ? await discoverSdkLayout(sdkRoot) : null;
+  const roots = await analyzerRoots(root);
+  const scannerCandidates = [];
+  for (const analyzerRoot of roots) {
+    const files = await listFiles(analyzerRoot, file => /\.(?:c?js|mjs)$/i.test(file), 1);
+    for (const file of files) scannerCandidates.push({ file, analyzerRoot, contract: await scannerContract(file, probeHelp) });
+  }
+  const scanner = scannerCandidates.find(item => item.contract === 'integrated')
+    ?? scannerCandidates.find(item => item.contract === 'index') ?? null;
+  const analyzerRoot = scanner?.analyzerRoot ?? roots[0] ?? null;
+  const { resourceCandidates, apiChangeResourceRoot, apiChangeResourceArchive, projectApiChangeJar,
+    archiveEntries, archiveError, harmonyLibRoots } = await discoverRuleResources(root, roots);
+  const cApiScanJar = await newestMatching([
+    ...roots.map(candidate => path.join(candidate, 'lib')),
+    ...harmonyLibRoots,
+  ], /^(?:c[-_]?api[-_]?scan|capiscan)(?:-.*)?\.jar$/i);
   const components = {
     ...await discoverDevEcoTools(root, productInfo, platform),
     hdc: sdkLayout ? await firstExisting(sdkLayout.candidates.flatMap(family => executableNames('hdc', platform)
@@ -243,11 +268,15 @@ export async function discoverDevEco(sdkPath, devecoHomePath = null, {
   const { root: sdkRoot, packagePath: sdkPackage } = sdkLocation;
   const sdkMetadata = JSON.parse(await readFile(sdkPackage, 'utf8'));
   const contentsRoot = await resolveDevEcoHome(sdkRoot, devecoHomePath, env);
-  const rawVersion = `${sdkMetadata.data.platformVersion}(${sdkMetadata.data.apiVersion}) ${sdkMetadata.data.releaseType}`;
-  const sdkVersion = parseVersion(rawVersion);
+  const sdkVersion = parseSdkVersion(sdkMetadata.data);
   const productInfo = await readProductInfo(contentsRoot, platform);
-  const devecoCompatibility = inspectDevEcoCompatibility(productInfo, targetVersion ?? sdkVersion, contentsRoot);
-  assertDevEcoCompatibility(devecoCompatibility);
+  const resolution = await resolveDevEcoTarget(targetVersion, sdkVersion, contentsRoot, { env });
+  const { targetResolution } = resolution;
+  const devecoCompatibility = inspectDevEcoCompatibility(productInfo, resolution.target, contentsRoot, resolution.requiredIde);
+  assertDevEcoCompatibility(devecoCompatibility, targetResolution);
+  const sdkCompatibility = inspectSdkCompatibility(sdkVersion, resolution);
+  if (sdkCompatibility.status === 'TOO_OLD')
+    throw errorWithCode(sdkCompatibility.message, 'SDK_TARGET_NOT_COVERED', { ...sdkCompatibility, targetResolution });
   const layout = await inspectDevEcoLayout(contentsRoot, sdkRoot, platform);
   const required = [
     ['compatible API scan CLI', layout?.components.apiChangeScan],
@@ -296,6 +325,8 @@ export async function discoverDevEco(sdkPath, devecoHomePath = null, {
     sdkFamilies: components.sdkFamilies,
     productInfo: layout.productInfo,
     devecoCompatibility,
+    targetResolution,
+    exactTargetStage: resolution.exactStage,
     layoutDiagnostics: layout.diagnostics,
     sdkMetadata,
     sdkVersion,
@@ -304,7 +335,9 @@ export async function discoverDevEco(sdkPath, devecoHomePath = null, {
 }
 
 export function validateTargetCoverage(toolchain, target) {
-  assertDevEcoCompatibility(inspectDevEcoCompatibility(toolchain.productInfo, target, toolchain.contentsRoot));
+  const resolution = toolchain.targetResolution;
+  const requiredIde = resolution?.platformVersion === target.platformVersion ? resolution.requiredIde : undefined;
+  assertDevEcoCompatibility(inspectDevEcoCompatibility(toolchain.productInfo, target, toolchain.contentsRoot, requiredIde), resolution);
   if (compareVersions(toolchain.sdkVersion, target) < 0) {
     const error = new Error(
       `Installed SDK ${toolchain.sdkMetadata.data.platformVersion} ${toolchain.sdkMetadata.data.releaseType} `

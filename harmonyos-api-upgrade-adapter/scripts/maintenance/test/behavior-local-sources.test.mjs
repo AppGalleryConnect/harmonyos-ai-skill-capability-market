@@ -12,25 +12,25 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const references = path.join(root, 'references');
 const changelogs = path.join(references, 'changelogs');
 const expected = [
-  ['CH2026010615012', 966],
-  ['CH2026031846233', 36],
-  ['CH2026032761266', 146],
-  ['CH2026032801249', 87],
+  'CH2026010615012',
+  'CH2026031846233',
+  'CH2026032761266',
+  'CH2026032801249',
 ];
 
-test('four-change fixture resolves current local headings and exact versions', async () => {
+test('four-change fixture resolves standalone changelogs at their exact versions', async () => {
   const { rows } = parseCsv(await readFile(new URL('./fixtures/behavior/local-sources.csv', import.meta.url), 'utf8'));
   const { entries } = await loadQueryCatalog(changelogs);
-  assert.deepEqual(rows.map(row => row['Rule ID']), expected.map(([id]) => id));
+  assert.deepEqual(rows.map(row => row['Rule ID']), expected);
   assert.equal(new Set(rows.map(row => row['Source Reference'])).size, 4);
-  for (const [i, row] of rows.entries()) {
-    const [id, line] = expected[i];
+  for (const row of rows) {
+    const id = row['Rule ID'];
     const source = row['Source Reference'];
-    const relative = source.replace(/:\d+$/, '');
-    assert.ok(source.endsWith(`:${line}`));
-    const matches = entries.filter(entry => entry.document === relative && entry.startLine === line
+    const matches = entries.filter(entry => entry.sourceReference === source
       && entry.title === row.Title && compareHarmonyVersions(entry.version, row['Changed in SDK']) === 0);
     assert.equal(matches.length, 1, `${id}: exact official identity`);
+    assert.equal(matches[0].document, `${id}.md`);
+    assert.equal(matches[0].localReference, source);
     assert.equal(new URL(matches[0].officialEntryUrl).hash, `#${id.toLowerCase()}`);
     assert.equal(compareHarmonyVersions(matches[0].version, '26.0.0(26) Beta2'), -1);
     assert.equal(compareHarmonyVersions(matches[0].version, '26.0.0(26) Release'), -1);

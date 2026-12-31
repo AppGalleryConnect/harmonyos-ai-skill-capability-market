@@ -8,11 +8,14 @@ import {errorWithCode} from './errors.mjs';
 import {requireScanMode} from './scan-mode.mjs';
 import {readScanInput} from '../format/scan-input.mjs';
 import {batchArtifactPaths,createScanBatch,ensureBatchDirectory,assertBatchDirectory} from './artifact-layout.mjs';
-import {canonicalHarmonyVersion} from './version.mjs';
+import {canonicalHarmonyVersion,parseHarmonyVersion} from './version.mjs';
+import {publishedScanVersions,scanPlatformApis} from './scan-versions.mjs';
+import {resolveProjectRoot} from './project-root.mjs';
 
 const invalid=details=>errorWithCode('任务上下文无效或目录已变化','TASK_CONTEXT_INVALID',details);
 const targetCoverageErrors = new Set(['DEVECO_TARGET_NOT_COVERED', 'DEVECO_VERSION_UNRESOLVED',
   'SCAN_TARGET_NOT_COVERED', 'SDK_TARGET_NOT_COVERED']);
+const publishedApis = scanPlatformApis(publishedScanVersions);
 const json=file=>readFile(file,'utf8').then(JSON.parse);
 const writeJson=async(file,data)=>{
   const content=JSON.stringify(data,null,2)+'\n';await atomicWrite(file,content);
@@ -58,10 +61,17 @@ function directoryKey(name) {
   return key;
 }
 
-export async function initTask(taskRoot,{outputRoot=null,projects=[],mode='upgrade'}={}) {
+export const isOpenCodeSessionId = id => typeof id==='string' && /^ses_[a-zA-Z0-9_-]+$/.test(id);
+
+export async function initTask(taskRoot,{outputRoot=null,projects=[],mode='upgrade',usageInput,sessionId}={}) {
   if (!taskRoot) throw errorWithCode('init-task 必须提供任务启动根目录','TASK_ROOT_REQUIRED');
+  if (sessionId && usageInput) throw new Error('--usage-input 和 --session-id 只能指定一个统计源');
+  if (sessionId && !isOpenCodeSessionId(sessionId)) throw new Error('无效的 OpenCode 会话 ID');
   requireScanMode(mode);
   taskRoot=path.resolve(taskRoot);
+  // Resolve every project before creating output, so an unusable path leaves nothing behind.
+  const projectPaths=[];
+  for(const project of projects) projectPaths.push(await resolveProjectRoot(path.resolve(taskRoot,project)));
   const physicalRoot=await realpath(taskRoot);
   const output=outputRoot?path.resolve(taskRoot,outputRoot):path.join(taskRoot,'.api-change-output');
   await mkdir(output,{recursive:true});
@@ -70,7 +80,9 @@ export async function initTask(taskRoot,{outputRoot=null,projects=[],mode='upgra
   await ensureBatchDirectory(rootLayout(directory),path.dirname(taskFile));
   const task={schemaVersion:1,taskId:randomBytes(6).toString('hex'),taskRoot,physicalRoot,outputRoot:output,physicalOutput,
     taskDirectory:directory,physicalDirectory:await realpath(directory),taskFile,createdAt:new Date().toISOString(),participants:[]};
-  for(const project of projects) await participant(task,{projectPath:path.resolve(taskRoot,project),mode},true);
+  if (usageInput) task.usageInput=path.resolve(usageInput);
+  if (sessionId) task.openCodeSessionId=sessionId;
+  for(const projectPath of projectPaths) await participant(task,{projectPath,mode},true);
   await writeFile(taskFile,JSON.stringify(task,null,2)+'\n',{flag:'wx'});
   return task;
 }
@@ -93,6 +105,7 @@ export async function readTask(taskFile) {
   } catch(error){if(error.code==='TASK_CONTEXT_INVALID')throw error;throw invalid({taskFile,reason:error.message});}
 }
 
+export { locked as withTaskLock };
 async function locked(taskFile,action) {
   const task=await readTask(taskFile),lock=path.join(task.taskDirectory,'.internal','.task-lock');
   for(let i=0;;i++) {
@@ -101,6 +114,21 @@ async function locked(taskFile,action) {
   }
   try {return await action(await readTask(taskFile));}
   finally {await rmdir(lock);}
+}
+
+// The first receipt is only a lookup hint. Report rendering verifies its
+// parent and the task initialization receipt before importing any usage.
+export async function recordChildSession(taskFile, childSessionId) {
+  if (!isOpenCodeSessionId(childSessionId)) throw new Error('无效的 OpenCode 子会话 ID');
+  return locked(taskFile, async task => {
+    if (task.usageInput) return 'usageInput';
+    if (task.openCodeSessionId) return 'openCodeSessionId';
+    if (!task.openCodeChildSessionId) {
+      task.openCodeChildSessionId = childSessionId;
+      await writeJson(task.taskFile, task);
+    }
+    return 'openCodeChildSessionId';
+  });
 }
 
 function toolchainBlockIndex(blocks, { mode, physicalRoot }) {
@@ -112,6 +140,16 @@ function assertTaskToolchainReady(task, mode) {
   if (blocks.length) throw errorWithCode(
     '本次任务的工具链不满足目标要求。请使用同一任务、工程和目标重新检查环境，或停止任务。',
     'TASK_TOOLCHAIN_BLOCKED', { blocks });
+}
+
+export async function recordOfficialReferences(taskFile, references) {
+  return locked(taskFile, async task => {
+    if (!task.officialReferences || (task.officialReferences.source !== 'custom' && references.source !== 'custom')) {
+      task.officialReferences = references;
+      await writeJson(task.taskFile, task);
+    }
+    return task;
+  });
 }
 
 export async function readTaskForReport(taskFile, mode) {
@@ -131,23 +169,33 @@ function targetCompatibilityFailures({ devecoCompatibility, sdkCompatibility }) 
   return failures;
 }
 
+function hasVerifiedBlockedTarget(target) {
+  // Older task files may contain a syntactically valid platform with no verified API mapping.
+  try { return parseHarmonyVersion(target, publishedApis).apiLevel !== null; }
+  catch { return false; }
+}
+
 export async function inspectTaskToolchain(taskFile, { mode, projectPath, targetVersion }, inspect) {
-  const project = { mode: requireScanMode(mode), physicalRoot: await realpath(path.resolve(projectPath)) };
-  const target = canonicalHarmonyVersion(targetVersion);
+  projectPath = await resolveProjectRoot(path.resolve(projectPath));
+  const project = { mode: requireScanMode(mode), physicalRoot: await realpath(projectPath) };
   const task = await readTask(taskFile);
   if (toolchainBlockIndex(task.participants, project) < 0)
     throw errorWithCode('环境检查的工程尚未登记到该任务功能', 'TASK_PROJECT_NOT_REGISTERED');
-  const result = await inspect();
+  const result = await inspect(projectPath);
+  const target = result.targetResolution?.sdkVersion ?? canonicalHarmonyVersion(targetVersion);
   const failures = targetCompatibilityFailures(result);
   await locked(taskFile, async current => {
     const blocks = current.toolchainBlocks ?? [];
     const index = toolchainBlockIndex(blocks, project);
     const previous = blocks[index];
-    if (previous?.target && previous.target !== target)
+    if (previous?.target && hasVerifiedBlockedTarget(previous.target)
+      && previous.target !== target && previous.requestedTarget !== targetVersion
+      && !(previous.requestedTarget === undefined && /^\d+$/.test(String(targetVersion))
+        && previous.target === canonicalHarmonyVersion(targetVersion)))
       throw errorWithCode('请按原目标重新检查工具链', 'TASK_TOOLCHAIN_TARGET_MISMATCH',
         { expected: previous.target, actual: target });
     if (failures.length) {
-      const block = { ...project, target, failures };
+      const block = { ...project, target, requestedTarget: targetVersion, failures };
       if (index < 0) blocks.push(block);
       else blocks[index] = block;
     } else if (index >= 0) {
@@ -161,7 +209,7 @@ export async function inspectTaskToolchain(taskFile, { mode, projectPath, target
   if (mode === 'upgrade' && result.status === 'COMPLETE') {
     return { ...result, baselineBuildPrompt: {
       instruction: '本任务尚未问过且用户未明确选择时，现在单独调用宿主提问工具。仅扫描评估也要询问。',
-      question: '是否执行前置构建，检查升级 DevEco Studio 后原工程能否编译？本次使用原源码和原 target，检查工具链升级的编译影响。API 升级影响另行扫描评估。大型工程构建可能较慢。',
+      question: '是否执行前置构建，检查升级 DevEco Studio 后原工程能否编译？本次使用原源码和原 target，检查工具链升级的编译影响。API 升级影响另行扫描评估。大型工程构建可能较慢。直接扫描时仍可能安装依赖并按需补建 Native 模块。',
       options: ['直接扫描并评估（默认）', '同时验证原工程能否编译'],
     } };
   }
@@ -170,7 +218,7 @@ export async function inspectTaskToolchain(taskFile, { mode, projectPath, target
 
 async function participant(task,options,declared=false) {
   const {mode}=options;requireScanMode(mode);
-  const projectRoot=path.resolve(options.projectPath),physicalRoot=await physicalCandidate(projectRoot);
+  const projectRoot=await resolveProjectRoot(options.projectPath),physicalRoot=await physicalCandidate(projectRoot);
   if(task.participants.some(item=>item.mode===mode && samePath(item.projectRoot,projectRoot) && !samePath(item.physicalRoot,physicalRoot)))
     throw errorWithCode('已登记工程的物理目录已变化','TASK_PROJECT_CHANGED');
   const inputs={projectRoot:normalizeComparablePath(physicalRoot),product:options.productName ?? 'default',projectType:options.projectType ?? 'app',
@@ -189,7 +237,7 @@ async function participant(task,options,declared=false) {
   if(task.participants.some(item=>item.mode===mode && item.projectKey.toLowerCase()===projectKey.toLowerCase()))
     throw errorWithCode('工程目录短标识冲突','TASK_PROJECT_CONFLICT');
   item={mode,projectRoot,physicalRoot,projectKey,identity:declared?null:identity,inputs:declared?null:inputs,
-    initialBatchId:null,status:'NOT_STARTED',attempts:[]};
+    ...(mode==='upgrade' ? {assessmentContract:2} : {}), initialBatchId:null,status:'NOT_STARTED',attempts:[]};
   task.participants.push(item);return item;
 }
 
@@ -266,10 +314,15 @@ export async function completeTaskScan(taskFile,batchId,{error=null,source=null,
         if(attempt.scanPurpose==='initial')item.status='SCAN_FAILED';
         if (attempt.origin === 'SCANNER' && targetCoverageErrors.has(error.code)) {
           const blocks = task.toolchainBlocks ??= [];
-          if (toolchainBlockIndex(blocks, item) < 0) blocks.push({
-            mode: item.mode, physicalRoot: item.physicalRoot,
-            target: scanTarget ? canonicalHarmonyVersion(scanTarget) : null, failures: [attempt.error],
-          });
+          if (toolchainBlockIndex(blocks, item) < 0) {
+            let target = error.details?.targetResolution?.sdkVersion ?? scanTarget;
+            if (target && !error.details?.targetResolution) {
+              try { target = canonicalHarmonyVersion(scanTarget); }
+              catch { /* An uncovered API-only request may not have a known platform yet. */ }
+            }
+            blocks.push({ mode: item.mode, physicalRoot: item.physicalRoot,
+              target, requestedTarget: scanTarget, failures: [attempt.error] });
+          }
         }
       } else {
         assertTaskToolchainReady(task, item.mode);
@@ -308,7 +361,7 @@ export async function completeTaskScan(taskFile,batchId,{error=null,source=null,
   });
 }
 
-export async function importTaskCsv(taskFile,{inputCsv,evidenceFiles=[],encoding='auto',...options}) {
+export async function importTaskCsv(taskFile,{inputCsv,evidenceFiles=[],encoding='auto',prepareReferences,...options}) {
   const layout=await beginTaskScan(taskFile,{...options,origin:'IMPORTED_CSV'});
   try {
     const original=path.resolve(inputCsv),bytes=await readFile(original),parsed=path.parse(original),files=[];
@@ -328,7 +381,8 @@ export async function importTaskCsv(taskFile,{inputCsv,evidenceFiles=[],encoding
       if(sha256(await readFile(copy))!==sha256(content))throw errorWithCode('导入证据回读失败','SCAN_READBACK_FAILED');
       files.push({original:file,path:copy,sha256:sha256(content)});
     }
+    const officialReferences = await prepareReferences?.(taskFile);
     const outputLayout=await completeTaskScan(taskFile,layout.batchId,{source:{originalPath:original,sha256:sha256(bytes),files,csv}});
-    return {outputCsv:outputLayout.rawCsv,batchId:layout.batchId,outputLayout,csv};
+    return {outputCsv:outputLayout.rawCsv,projectKey:outputLayout.projectKey,batchId:layout.batchId,outputLayout,csv,...(officialReferences ? {officialReferences} : {})};
   } catch(error){await completeTaskScan(taskFile,layout.batchId,{error});throw error;}
 }

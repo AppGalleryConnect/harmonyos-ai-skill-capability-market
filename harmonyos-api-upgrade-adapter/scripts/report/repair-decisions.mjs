@@ -50,7 +50,7 @@ export async function reportRepairDecisions(state, items, gaps) {
     for (const snapshot of [saved, archive]) if (snapshot && !state.snapshots.some(entry => entry.file === snapshot.file && entry.hash === snapshot.hash)) {
       state.snapshots.push({ file: snapshot.file, hash: snapshot.hash });
     }
-    decisions.push({ ...item, rowIds, description: scope.description });
+    decisions.push({ ...item, rowIds, title: scope.acceptanceTitle, description: scope.description });
   }
   return decisions;
 }

@@ -8,7 +8,7 @@ import { jsonInput, locked, unchanged } from './storage.mjs';
 const show = problem => problem.location
   ? `${problem.location.file}:${problem.location.line}${problem.location.column ? `:${problem.location.column}` : ''}` : problem.text;
 
-// 登记 U07/U02 对构建回执里每条报错的原因与解决方案。位置与日志行必须和工具从回执日志提取到的一致，
+// 登记第 7、2 步对构建回执里每条报错的原因与解决方案。位置与日志行必须和工具从回执日志提取到的一致，
 // 模型不能登记日志里不存在的报错；同一次回执重复登记时整体替换。
 export async function recordBuildAnalysis(options) {
   const { participant } = await taskProject(options), layout = participant.outputLayout;

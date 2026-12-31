@@ -64,9 +64,39 @@ test('语义冻结允许补定位，拒绝修改预期、漏分支、复验缩�
   const subset = structuredClone(plan); subset.sources[0].rows[1].selected = false;
   assert.throws(() => verifySemanticBaseline(baseline, subset), /范围已变化/);
   subset.spec.smoke = { bindings: [{ regressionSubset: true }] };
-  assert.doesNotThrow(() => verifySemanticBaseline(baseline, subset));
+  assert.throws(() => verifySemanticBaseline(baseline, subset), /范围已变化/);
+  const omitted=new Set(Object.keys(units).slice(1));
+  assert.doesNotThrow(() => verifySemanticBaseline(baseline, subset,omitted));
   subset.cases.cases[0].assertions = [];
-  assert.throws(() => verifySemanticBaseline(baseline, subset), /测试语义已变化/);
+  assert.throws(() => verifySemanticBaseline(baseline, subset,omitted), /测试语义已变化/);
+});
+
+test('新独立基线冻结两阶段的业务控件、列表对象和落点；旧基线仍按原规则复核', () => {
+  const plan = fixture(), c = plan.cases.cases[0];
+  c.assertions[0].branchId = 'B1';
+  c.branches = [{ id: 'B1', pointId: c.assertions[0].pointId, phaseTrigger: 'act' }];
+  const scope = { type: 'ListItem', contains: { text: '条目一' } };
+  c.phaseActions = { act: {
+    before: [{ op: 'click', args: [{ text: '删除' }, scope] }],
+    after: [{ op: 'click_at', args: [{ key: 'delete' }, 0.5, 1.04, scope] }],
+  } };
+  function baseline(schemaVersion) {
+    const units = semanticUnits(structuredClone(plan), schemaVersion);
+    return { schemaVersion, units, sha256: semanticHash(units) };
+  }
+  const current = baseline(3), historical = baseline(2);
+  for (const [phase, index, value] of [['before', 0, { text: '其他页签' }],
+    ['after', 0, { key: 'other' }], ['after', 2, 0.5], ['after', 3, { contains: { text: '条目二' } }]]) {
+    const changed = structuredClone(plan);
+    changed.cases.cases[0].phaseActions.act[phase][0].args[index] = value;
+    assert.throws(() => verifySemanticBaseline(current, changed), /测试语义已变化/);
+    if (index === 0) assert.doesNotThrow(() => verifySemanticBaseline(historical, changed));
+  }
+  c.phaseActions.act.after[0].args[0].type = 'Button';
+  assert.doesNotThrow(() => verifySemanticBaseline(current, plan));
+  const typed = baseline(3);
+  c.phaseActions.act.after[0].args[0].type = 'Text';
+  assert.throws(() => verifySemanticBaseline(typed, plan), /测试语义已变化/);
 });
 
 test('归档将修改前语义与原始源码绑定，晚冻结或原始输入漂移拒绝归档', async t => {

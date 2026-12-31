@@ -7,13 +7,13 @@ import { samePath } from './paths.mjs';
 // libraries and SDK metadata. This is not a repository or reference-package manifest.
 export async function captureInputBasis(files, directory) {
   if (!Array.isArray(files) || !files.length || files.some(file => typeof file !== 'string' || !file.trim())) throw new Error('构建输入必须是非空文件路径数组');
-  await mkdir(directory, { recursive: true });
+  await mkdir(directory, { recursive: true, mode: 0o700 });
   const snapshots = [];
   for (const file of files) {
     const physical = await realpath(path.resolve(file));
     if (snapshots.some(item => samePath(item.file, physical))) throw new Error('构建输入包含重复物理文件');
     const bytes = await readFile(physical), snapshot = path.join(directory, `${snapshots.length}-${path.basename(physical)}`);
-    await writeFile(snapshot, bytes, { flag: 'wx' });
+    await writeFile(snapshot, bytes, { flag: 'wx', mode: 0o600 });
     snapshots.push({ file: physical, hash: sha256(bytes), snapshot });
   }
   return { schemaVersion: 1, files: snapshots, sha256: sha256(JSON.stringify(snapshots)) };

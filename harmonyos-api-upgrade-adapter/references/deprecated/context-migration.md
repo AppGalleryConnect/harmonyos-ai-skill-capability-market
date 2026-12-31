@@ -1,6 +1,6 @@
 # Context与UIContext废弃接口迁移
 
-仅由废弃流程D05/D07在命中上下文或全局UI接口迁移时加载；完整任务顺序见[废弃主流程](deprecated-api-adaptation.md)。先读准确旧/替代SDK声明，再按下面顺序选择来源。通用[异常与异步规则](../common/arkts-coding-standards.md#异常异步与-api-迁移)、[版本保护](../common/compatibility.md#迁移调用的版本与回退)只维护在公共专题。
+仅由废弃流程第 5、7 步在命中上下文或全局UI接口迁移时加载；完整任务顺序见[废弃主流程](deprecated-api-adaptation.md)。先读准确旧/替代SDK声明，再按下面顺序选择来源。通用[异常与异步规则](../common/arkts-coding-standards.md#异常异步与-api-迁移)、[版本保护](../common/compatibility.md#迁移调用的版本与回退)只维护在公共专题。
 
 阅读顺序：[类型与选择](#类型与迁移选择顺序) → [四种来源](#四种上下文来源) → [接口对照](#全局接口到uicontext接口) → [迁移代码](#按场景迁移代码) → [约束复核](#迁移后的约束复核)。没有对应来源时保留具体缺口，不能因为普通类没有this就直接跳过。
 

@@ -119,7 +119,7 @@
       "id": "sigaction-reset-hand",
       "binding": {
         "platformVersion": "5.0.3",
-        "title": "信号处理方法注册接口sigaction支持SA\\_RESETHAND标志位变更"
+        "title": "信号处理方法注册接口sigaction支持SA_RESETHAND标志位变更"
       },
       "changeType": "API Behavior Change",
       "framework": [

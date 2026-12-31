@@ -5,12 +5,10 @@ import { resolveDevEcoHome, readProductInfo, discoverDevEcoTools } from '../../s
 import { inspectDevEcoCompatibility } from '../../shared/platform/deveco-version.mjs';
 import { runProcess, prependPath, processDiagnostics } from '../../shared/platform/process.mjs';
 import { atomicWrite } from '../../shared/io/fs-utils.mjs';
-import { canonicalHarmonyVersion, compareHarmonyVersions } from '../../shared/platform/version.mjs';
+import { parseSdkVersion } from '../../shared/platform/version.mjs';
+import { resolveDevEcoTarget } from './deveco.mjs';
+import { inspectSdkCompatibility } from './sdk-target.mjs';
 import { errorWithCode } from '../../shared/platform/errors.mjs';
-
-const formatSdkMessage = ({ installedVersion, requiredVersion }) => `当前 HarmonyOS SDK 为 ${installedVersion}。目标 ${requiredVersion} 需要不低于目标的 HarmonyOS SDK。`
-  + '请前往华为官方下载中心下载并安装符合要求的 DevEco Studio，选用覆盖目标的 HarmonyOS SDK 后重新检查环境。'
-  + ' https://developer.huawei.com/consumer/cn/download/';
 
 async function fixedMacHome(app) {
   try { return (await stat(app)).isDirectory() ? path.join(app, 'Contents') : null; }
@@ -42,21 +40,17 @@ async function resolveEnvironmentPaths(sdkPath, devecoHomePath, env, platform, m
 }
 
 export async function inspectEnvironment({ sdkPath, devecoHomePath = null, projectPath = null, targetVersion = null, outputPath = null }, {
-  platform = process.platform, env = process.env, probe = runProcess,
+  platform = process.platform, env = process.env, probe = runProcess, lookupRelease,
   macDefaultApp = path.join(path.sep, 'Applications', 'DevEco-Studio.app'),
 } = {}) {
   const { sdk, contentsRoot } = await resolveEnvironmentPaths(sdkPath, devecoHomePath, env, platform, macDefaultApp);
   const productInfo = await readProductInfo(contentsRoot, platform);
   const sdkMetadata = JSON.parse(await readFile(sdk.packagePath, 'utf8'));
   const data = sdkMetadata.data;
-  const installedSdk = `${data.platformVersion}(${data.apiVersion}) ${data.releaseType}`;
-  const target = targetVersion ?? installedSdk;
-  const devecoCompatibility = inspectDevEcoCompatibility(productInfo, target, contentsRoot);
-  const sdkCompatibility = { status: compareHarmonyVersions(installedSdk, target) < 0 ? 'TOO_OLD' : 'COMPATIBLE', targetVersion: target };
-  if (sdkCompatibility.status === 'TOO_OLD') {
-    const installedVersion = canonicalHarmonyVersion(installedSdk), requiredVersion = canonicalHarmonyVersion(target, false);
-    Object.assign(sdkCompatibility, { installedVersion, requiredVersion, message: formatSdkMessage({ installedVersion, requiredVersion }) });
-  }
+  const installedSdk = parseSdkVersion(data);
+  const resolution = await resolveDevEcoTarget(targetVersion, installedSdk, contentsRoot, { env, lookupRelease });
+  const devecoCompatibility = inspectDevEcoCompatibility(productInfo, resolution.target, contentsRoot, resolution.requiredIde);
+  const sdkCompatibility = inspectSdkCompatibility(installedSdk, resolution);
   const paths = { node: process.execPath, ...await discoverDevEcoTools(contentsRoot, productInfo, platform) };
   const cwd = await realpath(path.resolve(projectPath ?? process.cwd()));
   const javaHome = paths.java ? path.dirname(path.dirname(paths.java)) : env.JAVA_HOME;
@@ -77,6 +71,7 @@ export async function inspectEnvironment({ sdkPath, devecoHomePath = null, proje
       && Object.values(tools).every(t => t.status === 'AVAILABLE') ? 'COMPLETE' : 'INCOMPLETE',
     contentsRoot, sdkRoot: sdk.root, sdkDefaultRoot: sdk.defaultRoot, sdkPackagePath: sdk.packagePath,
     sdkMetadata, productInfo, devecoCompatibility, sdkCompatibility, tools,
+    targetResolution: resolution.targetResolution,
     processEnvironment: { JAVA_HOME: javaHome ?? null, DEVECO_HOME: contentsRoot, DEVECO_SDK_HOME: sdk.root,
       prependPath: [...new Set([paths.node, paths.java, paths.ohpm, paths.hvigorw].filter(Boolean).map(file => path.dirname(file)))] },
     optionalTools: { emulator: paths.emulator } };

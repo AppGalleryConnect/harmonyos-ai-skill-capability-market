@@ -1,13 +1,15 @@
+import { requireRuleGapReviews } from '../shared/platform/rule-gap-reviews.mjs';
 import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { taskProject, checkSnapshot } from '../shared/platform/group-results.mjs';
 import { readScanInput } from '../shared/format/scan-input.mjs';
-import { checkUpgradeResultColumns, displayUpgradeAssessment, matchesUpgradeResult } from '../shared/format/upgrade-results.mjs';
+import { matchUpgradeResultRows, summarizeUpgradeAssessment } from '../shared/format/upgrade-results.mjs';
 import { sha256 } from '../shared/io/fs-utils.mjs';
 import { samePath } from '../shared/platform/paths.mjs';
 import { readTaskView } from '../shared/platform/task-view.mjs';
 import { currentThirdPartyReviews } from '../shared/platform/third-party-reviews.mjs';
 import { activeDecision } from '../shared/platform/assessment-source.mjs';
+import { readUsage, usageCheck } from '../report/usage.mjs';
 
 function configurationHash(progress) {
   const versions = progress?.versions ?? {};
@@ -18,8 +20,11 @@ function configurationHash(progress) {
 const oldCompatibleHash = progress => sha256(JSON.stringify(progress?.versions?.oldCompatible ?? null));
 
 function thirdPartyReviewHash(state) {
-  const { reviews, upgradeHints, targetChecks, routes, matches, stale, routed } = currentThirdPartyReviews(state.scanMetadata, state.progress.value);
-  return sha256(JSON.stringify([[...reviews], routes, stale, routed, ...(upgradeHints.size ? [[...upgradeHints]] : []),
+  const { reviews, upgradeHints, targetChecks, routes, matches, stale, routed, sdkCoverage, categories } = currentThirdPartyReviews(state.scanMetadata, state.progress.value);
+  return sha256(JSON.stringify([[...reviews], routes, stale, routed,
+    ...(state.progress.value?.thirdPartyReview?.refresh ? [state.progress.value.thirdPartyReview.refresh] : []), ...(sdkCoverage ? [sdkCoverage] : []),
+    ...(categories ? [categories] : []),
+    ...(upgradeHints.size ? [[...upgradeHints]] : []),
     ...(Object.keys(matches).length ? [matches] : []), ...(targetChecks.size ? [[...targetChecks]] : [])]));
 }
 
@@ -38,16 +43,13 @@ export function deliveryInputs(state) {
     decisionsSha256:sha256(JSON.stringify(state.progress.value?.decisions ?? {})) };
 }
 export async function verifyDelivery(options) {
-  const {participant}=await taskProject(options), layout=participant.outputLayout;
+  const {task,participant}=await taskProject(options), layout=participant.outputLayout;
   const state=await readTaskView(participant,options.mode,{strict:true});
+  await requireRuleGapReviews(state);
   if (state.buildReceiptGaps.length) throw new Error(state.buildReceiptGaps.join('\n'));
   const target=path.resolve(options.adapted ?? state.progress.value?.delivery?.adaptedCsv ?? layout.adaptedCsv), bytes=await readFile(target), adapted=readScanInput(bytes);
-  const {raw}=state, expected=state.projectedRows;
-  const fields=checkUpgradeResultColumns(raw, adapted);
-  for (const [index, row] of expected.entries()) {
-    const mismatch = fields.find(field => !matchesUpgradeResult(field, adapted.rows[index][field], row[field]));
-    if (mismatch) throw new Error(`结果表CSV与当前逐行判断不一致：${mismatch}，rowId=${row.rowId}`);
-  }
+  const {raw}=state, projected=new Map(state.projectedRows.map(row=>[row.rowId,row]));
+  matchUpgradeResultRows(raw,adapted,projected,{screenshots:state.screenshots,context:`工程 ${participant.projectKey}，${target}：`});
   const published=state.progress.value?.delivery, report=path.resolve(options.report ?? published?.report ?? layout.taskReportPath);
   const reportBytes=await readFile(report);
   if (published?.thirdPartyCsv) {
@@ -57,6 +59,7 @@ export async function verifyDelivery(options) {
   }
   if (published?.reportSha256 && sha256(reportBytes)!==published.reportSha256) throw new Error('报告文件已变化，不能沿用旧发布结果');
   let reportSourceStatus='LEGACY_UNVERIFIED';
+  let usage={status:'UNCHECKED',warning:'旧报告没有用量核对记录'};
   if (published?.reportInputs) {
     const source=published.reportInputs;
     if (source.csvInterpretation && (source.csvInterpretation.encoding!==state.raw.encoding
@@ -81,6 +84,11 @@ export async function verifyDelivery(options) {
     if (source.verificationAnalysisSha256 && source.verificationAnalysisSha256!==verificationAnalysisHash(state.progress.value))
       throw new Error('报告来源构建错误分析已变化，请重新生成报告');
     for (const file of source.files) try { await checkSnapshot(file); } catch { throw new Error(`报告来源已变化或过期：${file.file}`); }
+    if (source.usageSha256) {
+      // Only verify published evidence. Exporting again would move the cutoff past delivery.
+      usage=usageCheck(await readUsage(task,{refresh:false,unavailable:source.usageUnavailable}));
+      if (sha256(JSON.stringify(usage))!==source.usageSha256) throw new Error('报告来源用量已变化，请重新生成报告');
+    }
     // A replaced/new group reference must not escape a previous report's manifest.
     for (const file of state.snapshots.filter(s=>s.file!==state.progress.file)) {
       const physical=await realpath(file.file);
@@ -96,7 +104,7 @@ export async function verifyDelivery(options) {
     .filter(item => item?.action === 'ACCEPT_NEW_BEHAVIOR' && activeDecision(item, repair)).map(item => item.id));
   let acceptedNewBehaviorCount = 0;
   for (const row of state.canonical.values()) {
-    const category = displayUpgradeAssessment(row.category ?? '未分类');
+    const category = summarizeUpgradeAssessment(row.category ?? '未分类');
     const outcome = row.outcome;
     categoryCounts[category] = (categoryCounts[category] ?? 0) + 1;
     outcomeCounts[outcome] = (outcomeCounts[outcome] ?? 0) + 1;
@@ -106,8 +114,10 @@ export async function verifyDelivery(options) {
       acceptedNewBehaviorCount++;
   }
   const assessmentSourceRows=state.records.reduce((n,record)=>n+(record.value?.assessmentSource ? record.value.rowResults.length : 0),0);
-  return {validationScope:'STRUCTURE_AND_PROJECTION',projectKey:participant.projectKey,rowCount:raw.rows.length,
+  const changelogAssessmentRows = state.changelogAssessmentRows.size;
+  return {validationScope:'STRUCTURE_AND_PROJECTION',verifiedAt:new Date().toISOString(),projectKey:participant.projectKey,rowCount:raw.rows.length,
     categoryCounts,outcomeCounts,categoryOutcomeCounts,acceptedNewBehaviorCount,pendingCount:state.pendingCount,...state.pendingCounts,
-    assessmentSourceRows,unverifiedAssessmentRows:raw.rows.length-assessmentSourceRows,reportSourceStatus,gaps:state.gaps,
-    ...(state.ruleGaps?.counts ?? {}),...(state.rnohReviews?.counts ?? {})};
+    assessmentSourceRows, ...(changelogAssessmentRows ? { changelogAssessmentRows } : {}),
+    unverifiedAssessmentRows:raw.rows.length-assessmentSourceRows-changelogAssessmentRows,reportSourceStatus,usage,gaps:state.gaps,
+    ...(state.ruleGaps?.status ?? {}),...(state.rnohReviews?.counts ?? {})};
 }

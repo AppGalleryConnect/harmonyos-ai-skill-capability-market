@@ -1,131 +1,171 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { stringifyCsv } from '../format/csv.mjs';
 import { sha256 } from '../io/fs-utils.mjs';
-import { canonicalHarmonyVersion, parseVersion } from '../platform/version.mjs';
-import { THIRD_PARTY_ANALYSIS_COLUMNS, THIRD_PARTY_ANALYSIS_HEADERS, loadThirdPartyAnalysis, matchThirdPartyAnalysis } from '../platform/third-party-analysis.mjs';
+import { loadThirdPartyAnalysis, matchThirdPartyAnalysis, parseThirdPartyDataset } from '../platform/third-party-analysis.mjs';
+import { resolveThirdPartyEntries, thirdPartyReviewValue } from '../platform/third-party-reviews.mjs';
+import { THIRD_PARTY_ALL_SCOPE } from '../format/third-party-results.mjs';
+import { loadThirdPartyTable } from '../../knowledge/third-party-source.mjs';
+import { landAnalysis } from './helpers/analysis-fixture.mjs';
 
-const HEADERS = ['SDK名称', '计数', '是否扫描', '是否受升级影响', '评估意见', '备注'];
-const row = (name, count, scanned, affected, evaluation = '', remarks = '') =>
-  Object.fromEntries(HEADERS.map((header, column) => [header, [name, String(count), scanned, affected, evaluation, remarks][column]]));
-const A = row('@ohos/a', 12, '是', '否', 'a 无需适配'), B = row('@ohos/b', 7, '是', '是', 'b 一处需改');
-const KNOWN = row('closed', 5, '否', '是', '仅初步判断', '非开源'), DESCRIPTION = row('described', 4, '否', '', '腾讯质量监控SDK', '非开源');
-const BARE = row('bare', 1, '', '', '', ''), ALIAS_ROW = row('alias-row', 3, '是', '否', '', '同@ohos/a');
-const VERSIONS = { schemaVersion: 1, checkedAt: '2026-11-25', registries: { ohpm: 'https://ohpm.example', npm: 'https://npm.example' },
-  packages: { '@ohos/a': { ohpm: '1.0.0' }, '@ohos/b': { ohpm: '2.0.0', npm: '2.0.1' }, 'alias-row': { npm: '0.0.1' } } };
-
-async function land(rows, { target = '26.0.0(26)', directory, aliases, versions = VERSIONS, patch } = {}) {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'third-party-analysis-'));
-  await writeDataset(root, rows, { target, directory, aliases, patch });
-  if (versions) await writeFile(path.join(root, 'versions.json'), `${JSON.stringify(versions, null, 2)}\n`);
-  return root;
+const scope = { from: '5.0.0(12) Release', target: '26.0.0(26) Release' };
+const impact = { changedInSdk: '5.1.0(18) Release', changeIds: ['337'], impact: '动画变化', suggestion: '调整时机。' };
+function fixture() {
+  return { schemaVersion: 3, fromSdk: { version: scope.from, apiLevel: 12 }, targetSdk: { version: scope.target, apiLevel: 26 },
+    packages: { lib: { category: 'arkts-native-sysapi', assessments: [
+      { versions: ['1.0.0'], impacts: [{ ...impact, changedInSdk: scope.target, impact: '正式版变化' }, impact] },
+      { versions: ['1.1.0'], impacts: [impact] }, { versions: ['1.2.0'], reason: '未调用相关接口。' },
+    ] } } };
 }
+const parse = data => parseThirdPartyDataset(Buffer.from(JSON.stringify(data)));
 
-async function writeDataset(root, rows, { target = '26.0.0(26)', directory, aliases, patch } = {}) {
-  const dir = path.join(root, directory ?? parseVersion(target).platformVersion);
-  await mkdir(dir, { recursive: true });
-  const csv = Buffer.from(stringifyCsv(HEADERS, rows), 'utf8');
-  await writeFile(path.join(dir, 'analysis.csv'), csv);
-  const index = { schemaVersion: 1,
-    source: { title: '三方库表', url: 'https://example.doc/sheet/1', exportedAt: '2026-11-25', sha256: 'b'.repeat(64) },
-    table: { path: 'analysis.csv', sha256: sha256(csv), rows: rows.length, columns: { ...THIRD_PARTY_ANALYSIS_COLUMNS } },
-    targetSdk: { version: canonicalHarmonyVersion(target), apiLevel: parseVersion(target).apiLevel },
-    ...(aliases ? { aliases } : {}) };
-  await writeFile(path.join(dir, 'index.json'), `${JSON.stringify(patch ? patch(index, csv) : index, null, 2)}\n`);
-}
-
-async function temporary(t) {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'third-party-analysis-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  return root;
-}
-
-const statusOf = (analysis, name, version, apiLevel = 26) =>
-  matchThirdPartyAnalysis(analysis, name, version, { apiLevel }).status;
-
-test('legacy registry versions and aliases are advisory', async t => {
-  const analysis = await loadThirdPartyAnalysis(await land([A, B, KNOWN, DESCRIPTION, BARE, ALIAS_ROW],
-    { aliases: { 'alias-row': '@ohos/a', 'alias-only': '@ohos/b' } }));
-  t.after(() => rm(analysis.root, { recursive: true, force: true }));
-  const [dataset] = analysis.datasets;
-  assert.equal(dataset.name, '26.0.0');
-  assert.equal(dataset.dir, path.join(analysis.root, '26.0.0'));
-  assert.deepEqual(dataset.rows.map(item => item.analyzed), [true, true, false, false, false, true]);
-  assert.deepEqual(dataset.rows.map(item => item.versions), [['1.0.0'], ['2.0.0', '2.0.1'], [], [], [], ['0.0.1']]);
-  assert.equal(statusOf(analysis, '@ohos/a', '1.0.0'), 'ANALYSIS_UNBOUND');
-  assert.equal(statusOf(analysis, '@ohos/b', '2.0.1'), 'ANALYSIS_UNBOUND');
-  assert.equal(statusOf(analysis, '@ohos/a', '1.0.0', 20), 'SDK_MISMATCH');
-  assert.equal(statusOf(analysis, 'closed', '1.0.0'), 'TABLE_UNANALYZED');
-  assert.equal(statusOf(analysis, 'described', '1.0.0'), 'TABLE_UNANALYZED');
-  assert.equal(statusOf(analysis, '@ohos/unknown', '1.0.0'), 'LIB_NOT_FOUND');
-  const alias = matchThirdPartyAnalysis(analysis, 'alias-row', '0.0.1', { apiLevel: 26 });
-  assert.equal(alias.status, 'ANALYSIS_UNBOUND');
-  assert.equal(alias.row.name, '@ohos/a');
-});
-
-test('the target SDK selects the analysis set', async t => {
-  const root = await temporary(t);
-  await writeDataset(root, [A, B, row('@ohos/both', 1, '是', '否', '26 的结论')]);
-  await writeDataset(root, [row('@ohos/both', 1, '是', '是', '20 的结论'), row('@ohos/old', 1, '是', '否', '仅在 20 分析集'), row('@ohos/none', 1, '否', '', '', '')],
-    { target: '6.0.0(20)' });
+test('root v3 file is required and hashed', async t => {
+  const root = await landAnalysis(t, []);
+  const file = path.join(root, 'analysis.json');
   const analysis = await loadThirdPartyAnalysis(root);
-  assert.deepEqual(analysis.datasets.map(dataset => dataset.name), ['26.0.0', '6.0.0']);
-  assert.equal(matchThirdPartyAnalysis(analysis, '@ohos/both', '1.0.0', { apiLevel: 20 }).row.evaluation, '20 的结论');
-  assert.equal(matchThirdPartyAnalysis(analysis, '@ohos/both', '1.0.0', { apiLevel: 26 }).row.evaluation, '26 的结论');
-  // Only the 26 set is analyzed for it, so a task targeting API 20 must not reuse that conclusion.
-  assert.equal(statusOf(analysis, '@ohos/a', '1.0.0', 20), 'SDK_MISMATCH');
-  assert.equal(statusOf(analysis, '@ohos/old', '1.0.0', 26), 'SDK_MISMATCH');
-  assert.equal(statusOf(analysis, '@ohos/none', '1.0.0', 26), 'TABLE_UNANALYZED');
-  assert.equal(statusOf(analysis, '@ohos/unknown', '1.0.0', 20), 'LIB_NOT_FOUND');
+  assert.equal(analysis.dataset.table.sha256, sha256(await readFile(file)));
+  assert.equal(matchThirdPartyAnalysis(analysis, 'lib', '1.2.0', scope).status, 'LIB_NOT_FOUND');
+  await writeFile(file, JSON.stringify({ schemaVersion: 1, rows: [] }));
+  await assert.rejects(loadThirdPartyAnalysis(root), /仅支持 schemaVersion 3/);
+  await assert.rejects(loadThirdPartyAnalysis(path.join(root, 'missing')), { code: 'ENOENT' });
 });
 
-test('a broken analysis set fails loudly', async t => {
-  const cases = [
-    ['hash mismatch', { patch: index => ({ ...index, table: { ...index.table, sha256: '0'.repeat(64) } }) }, /哈希不一致/],
-    ['changed header', { patch: index => ({ ...index, table: { ...index.table, columns: { ...index.table.columns, name: '名称' } } }) }, /表头与列映射不一致/],
-    ['duplicate header', { patch: index => ({ ...index, table: { ...index.table, columns: { ...index.table.columns, scanned: index.table.columns.name } } }) }, /重复表头/],
-    ['row count', { patch: index => ({ ...index, table: { ...index.table, rows: index.table.rows + 1 } }) }, /行数与索引登记不一致/],
-    ['source', { patch: index => ({ ...index, source: { ...index.source, exportedAt: '' } }) }, /来源信息不完整/],
-    ['target', { patch: index => ({ ...index, targetSdk: { ...index.targetSdk, apiLevel: 20 } }) }, /目标 SDK 与目录名或 API 级不一致/],
-    ['unsafe path', { patch: index => ({ ...index, table: { ...index.table, path: path.join('..', 'outside.csv') } }) }, /必须是目录内的相对路径/],
-    ['schema', { patch: index => ({ ...index, schemaVersion: 2 }) }, /索引版本不受支持/],
-    ['rows', { rows: [row('a', 1, 'yes', '', 'x')], patch: null }, /取值无法识别：yes/],
-    ['duplicates', { rows: [row('a', 1, '是', '否', 'x'), row('a', 2, '否', '', '', '')] }, /库名重复：a/],
-    ['empty name', { rows: [row('', 1, '', '', '')] }, /第 2 行库名为空/],
-    ['alias target', { rows: [A, B, KNOWN, ALIAS_ROW], aliases: { 'alias-row': '@ohos/a', x: 'missing' } }, /别名 x 指向的行不存在或没有评估意见/],
-    ['alias with evaluation', { rows: [A, B, KNOWN, ALIAS_ROW], aliases: { 'alias-row': '@ohos/a', '@ohos/b': '@ohos/a' } }, /别名 @ohos\/b 自身已有评估意见/],
-    ['alias to itself', { rows: [A, B, KNOWN, ALIAS_ROW], aliases: { 'alias-row': '@ohos/a', '@ohos/a': '@ohos/a' } }, /别名登记无效/],
-    ['versions entry', { versions: { ...VERSIONS, packages: { '@ohos/a': { version: '1.0.0' } } } }, /条目无效：@ohos\/a/],
-    ['versions registry', { versions: { ...VERSIONS, packages: { '@ohos/a': { github: '1.0.0' } } } }, /条目无效：@ohos\/a/],
-    ['versions value', { versions: { ...VERSIONS, packages: { '@ohos/a': { ohpm: 'latest' } } } }, /条目无效：@ohos\/a/],
-    ['versions shape', { versions: { schemaVersion: 1, checkedAt: '2026-11-25', packages: {} } }, /格式无效/],
-    ['versions registries', { versions: { ...VERSIONS, registries: {} } }, /没有登记仓库地址/],
-  ];
-  for (const [label, options, expected] of cases) {
-    const root = await land(options.rows ?? [A, B, KNOWN], { ...options, patch: options.patch ?? undefined });
-    await assert.rejects(loadThirdPartyAnalysis(root), error => error.code === 'THIRD_PARTY_ANALYSIS_INVALID' && expected.test(error.message), label);
-    await rm(root, { recursive: true, force: true });
+test('knowledge lookup accepts only the shared analysis document with one complete v3 JSON table', async t => {
+  const previousOffline = process.env.HARMONYOS_KNOWLEDGE_OFFLINE;
+  process.env.HARMONYOS_KNOWLEDGE_OFFLINE = '0';
+  t.after(() => {
+    if (previousOffline === undefined) delete process.env.HARMONYOS_KNOWLEDGE_OFFLINE;
+    else process.env.HARMONYOS_KNOWLEDGE_OFFLINE = previousOffline;
+  });
+  const name = 'kms-rag/harmonyos-api-adapter/analysis#0';
+  const local = await loadThirdPartyAnalysis();
+  const content = '```json\n' + await readFile(path.join(local.root, 'analysis.json'), 'utf8') + '```';
+  const lookup = (documents, parents = [name]) => loadThirdPartyTable(async operation => {
+    if (operation === 'search') return parents.map(parent => ({ parent }));
+    return documents;
+  });
+  const title = '三方库升级影响评估表';
+  const remote = await lookup([{ name, title, content }]);
+  assert.equal(remote.tableIdentifier, name);
+  assert.equal(remote.root, null);
+  assert.deepEqual(remote.dataset.byName, local.dataset.byName);
+  const result = await lookup([{ name, title, content: '\uFEFF' + content.replaceAll('\n', '\r\n') }]);
+  assert.deepEqual(result.dataset.table, remote.dataset.table);
+  assert.equal(matchThirdPartyAnalysis(result, '@ohos/axios', '2.2.15', scope).status, 'HIT');
+  // An interval neither table covers is reported against the table actually consulted.
+  const beyond = { from: scope.from, target: '27.0.0(27) Release' };
+  assert.equal(matchThirdPartyAnalysis(result, 'dayjs', '1.11.13', beyond).row.reason, undefined);
+  assert.match(matchThirdPartyAnalysis(result, 'dayjs', '1.11.13', scope).row.reason, /constructor.name/);
+  assert.match(matchThirdPartyAnalysis(result, '@ohos/axios', '2.2.15', beyond).row.coverageNotice, /^知识库评估表未完整覆盖 26\.0\.0\(26\) Release → 27\.0\.0\(27\) Release，需自行确认。$/);
+  assert.match(matchThirdPartyAnalysis(local, '@ohos/axios', '2.2.15', beyond).row.coverageNotice, /^内置分析表未完整覆盖 /);
+  const fallback = async (pending, reason) => {
+    const analysis = await pending;
+    assert.equal(analysis.fallbackReason, reason);
+    assert.equal(analysis.tableIdentifier, undefined);
+    assert.deepEqual(analysis.dataset.table, local.dataset.table);
+  };
+  await fallback(lookup([], []), 'DOCUMENT_NOT_FOUND');
+  await fallback(lookup([], [name, name.replace('#0', '#1')]), 'AMBIGUOUS_DOCUMENT');
+  await fallback(lookup([{ name: name + 'x', title, content }]), 'DOCUMENT_MISMATCH');
+  await fallback(lookup([{ name, content }]), 'DOCUMENT_MISMATCH');
+  await fallback(lookup([{ name, title: title + ' 26', content }]), 'DOCUMENT_MISMATCH');
+  // A document without a complete v3 table is unusable; a legacy v2 table is rejected like any other.
+  const legacy = { schemaVersion: 2, targetSdk: local.dataset.targetSdk, packages: {} };
+  for (const body of [content.slice(0, -3), content + '\n' + content, '```json\n{}\n```', '```json\n{\n```',
+    '```json\n' + JSON.stringify(legacy) + '\n```'])
+    await fallback(lookup([{ name, title, content: body }]), 'INVALID_JSON_TABLE');
+  await fallback(loadThirdPartyTable(async () => { throw new Error('offline'); }), 'KNOWLEDGE_ERROR');
+});
+
+test('rejects legacy data, malformed records, ambiguous versions and out-of-range impacts', () => {
+  for (const patch of [
+    data => { data.schemaVersion = 1; }, data => { data.schemaVersion = 2; },
+    data => { data.fromSdk = data.targetSdk; }, data => { data.targetSdk.apiLevel = 20; },
+    data => { data.fromSdk.version = '12'; }, data => { data.packages = []; },
+    data => { data.packages.lib.assessments[0].reason = '冲突'; },
+    data => { data.packages.lib.assessments[2].reason = ' '; },
+    data => { data.packages.lib.assessments[2].reason = 123; },
+    data => { data.packages.lib.assessments = { '1.0.0': { impacts: [] } }; },
+    data => { data.packages.lib.assessments[0].versions = ['latest']; },
+    data => { data.packages.lib.assessments[0].versions = []; },
+    data => { data.packages.lib.assessments[2].versions.push('1.0.0'); },
+    data => { data.packages.lib.assessments[2].versions.push('1.2.0'); },
+    data => { data.packages.lib.assessments[0].impacts = []; },
+    data => { data.packages.lib.assessments[0].impacts[0].changeIds = []; },
+    data => { data.packages.lib.assessments[0].impacts[0].suggestion = ' '; },
+    data => { data.packages.lib.assessments[0].impacts[0] = { changedInSdk: scope.target, evaluation: '旧意见' }; },
+    data => { data.packages.lib.assessments[0] = { affected: false, evaluation: '旧表' }; },
+    data => { data.packages.lib.assessments[0] = {}; },
+    data => { data.packages.lib.assessments[0].impacts.push(impact); },
+    ...[scope.from, '27.0.0(27) Release', '18'].map(changedInSdk => data => {
+      data.packages.lib.assessments[0].impacts.push({ ...impact, changedInSdk });
+    }),
+    data => { data.packages.lib.assessments[0].impacts.push({ ...impact, impact: ' ' }); },
+  ]) {
+    const data = fixture();
+    patch(data);
+    assert.throws(() => parse(data), { code: 'THIRD_PARTY_ANALYSIS_INVALID' });
   }
-  const missing = await loadThirdPartyAnalysis(path.join(os.tmpdir(), 'third-party-analysis-absent'));
-  assert.deepEqual(missing.datasets, []);
-  assert.equal(missing.versions, null);
-  assert.equal(missing.lookup('@ohos/a'), null);
 });
 
-test('bundled analysis matches documented versions at the target SDK regardless of the starting SDK', async () => {
+test('filters (from, target] including channel boundaries and only suggests fully covered upgrades', () => {
+  const analysis = { dataset: parse(fixture()) };
+  const find = (from, target, version = '1.0.0') => matchThirdPartyAnalysis(analysis, 'lib', version, { from, target });
+  assert.deepEqual(find('12', '26').row.impacts.map(item => item.impact), ['动画变化', '正式版变化']);
+  assert.equal(find('12', '18').row.affected, true);
+  assert.equal(find('18', '24').row.affected, false);
+  assert.equal(find('26.0.0(26) Beta2', '26').row.impacts[0].impact, '正式版变化');
+  const beta1 = '26.0.0(26) Beta1', beta2 = '26.0.0(26) Beta2';
+  for (const [from, target] of [['20', beta1], ['20', beta2], [beta1, beta2]]) {
+    const { row } = find(from, target);
+    assert.equal(row.coverageStatus, 'FULL');
+    assert.equal(row.coverageNotice, '');
+    assert.equal(row.affected, false);
+  }
+  assert.equal(find('20', beta2, '0.9.0').upgradeHint.version, '1.0.0');
+  assert.equal(find('20', '26').upgradeHint.version, '1.1.0');
+  assert.equal(find('12', '26').upgradeHint.version, '1.2.0');
+  assert.equal(find('12', '26', '1.0.1').upgradeHint.version, '1.2.0');
+  assert.equal(find('20', '27.0.0(27) Release', '1.0.1').upgradeHint, undefined);
+  assert.equal(find('18', '18').status, 'SDK_MISMATCH');
+  assert.equal(find(null, '26').status, 'SDK_MISMATCH');
+});
+
+test('a Beta2 table covers earlier betas and stops at the exact channel number', () => {
+  const data = fixture();
+  const sdk = channel => `26.0.0(26) ${channel}`;
+  data.targetSdk.version = sdk('Beta2');
+  data.packages.lib.assessments[0].impacts = [
+    { ...impact, changedInSdk: sdk('Beta1'), impact: '第一次变化' },
+    { ...impact, changedInSdk: sdk('Beta2'), impact: '第二次变化' },
+  ];
+  const analysis = { dataset: parse(data) };
+  const find = (from, channel) => matchThirdPartyAnalysis(analysis, 'lib', '1.0.0', { from, target: sdk(channel) });
+  const early = find('20', 'Beta1').row;
+  assert.equal(early.coverageStatus, 'FULL');
+  assert.deepEqual(early.impacts.map(item => item.impact), ['第一次变化']);
+  const next = find(sdk('Beta1'), 'Beta2').row;
+  assert.equal(next.coverageStatus, 'FULL');
+  assert.deepEqual(next.impacts.map(item => item.impact), ['第二次变化']);
+  for (const channel of ['Beta3', 'Beta10', 'Release']) {
+    const partial = find('20', channel);
+    assert.equal(partial.row.coverageStatus, 'PARTIAL');
+    assert.equal(partial.row.impacts.length, 2);
+    assert.equal(partial.upgradeHint, undefined);
+    const uncovered = find(sdk('Beta2'), channel).row;
+    assert.equal(uncovered.coverageStatus, 'NONE');
+    assert.equal(uncovered.affected, null);
+  }
+});
+
+test('bundled analysis matches exact library versions and compares upgrade candidates numerically', async () => {
   const analysis = await loadThirdPartyAnalysis();
-  const [dataset] = analysis.datasets;
-  assert.equal(dataset.targetSdk.apiLevel, 26);
-  assert.equal(dataset.rows.length, 142);
-  assert.deepEqual(Object.values(dataset.columns), [...THIRD_PARTY_ANALYSIS_HEADERS, '分析版本']);
-  assert.equal(dataset.rows.filter(row => row.binding).length, 125);
-  assert.ok(dataset.rows.every(item => item.scanned === true));
-  assert.equal(analysis.versions.packages.size, 141);
-  assert.ok([...analysis.versions.packages.keys()].every(name => dataset.byName.has(name)));
-  const scope = { apiLevel: 26, target: '26.0.0(26) Release' };
+  for (const version of ['2.2.15', '2.2.9', '2.2.8']) {
+    const match = matchThirdPartyAnalysis(analysis, '@ohos/axios', version, scope);
+    assert.equal(match.status, 'HIT');
+    assert.deepEqual(match.analysisVersions, [version]);
+  }
   assert.equal(matchThirdPartyAnalysis(analysis, '@ppd/ffrt', '1.1.11', scope).status, 'HIT');
   const older = matchThirdPartyAnalysis(analysis, '@ppd/ffrt', '1.1.10', scope);
   assert.equal(older.status, 'VERSION_MISMATCH');
@@ -135,16 +175,75 @@ test('bundled analysis matches documented versions at the target SDK regardless 
     assert.equal(matchThirdPartyAnalysis(analysis, '@ppd/ffrt', version, scope).upgradeHint, undefined);
   assert.deepEqual(matchThirdPartyAnalysis(analysis, '@ppd/ffrt', '1.1.10', { ...scope, from: '5.0.0(12) Release' }).upgradeHint, older.upgradeHint);
   assert.equal(matchThirdPartyAnalysis(analysis, '@ppd/ffrt', '1.1.11', { ...scope, from: '5.0.0(12) Release' }).status, 'HIT');
-  const beta = { ...scope, target: '26.0.0(26) Beta1' };
-  assert.equal(matchThirdPartyAnalysis(analysis, '@ppd/ffrt', '1.1.11', beta).status, 'SDK_MISMATCH');
-  assert.equal(matchThirdPartyAnalysis(analysis, '@ppd/ffrt', '1.1.10', beta).upgradeHint, undefined);
   assert.equal(matchThirdPartyAnalysis(analysis, 'fflate', '0.8.3', scope).status, 'HIT');
-  assert.equal(matchThirdPartyAnalysis(analysis, 'fflate', '0.8.2', scope).status, 'VERSION_MISMATCH');
+  assert.equal(matchThirdPartyAnalysis(analysis, 'fflate', '0.8.2', scope).status, 'HIT');
   assert.equal(matchThirdPartyAnalysis(analysis, '@abner/dialog', '1.2.6', scope).status, 'HIT');
-  assert.equal(matchThirdPartyAnalysis(analysis, '@abner/dialog', '1.2.8', scope).status, 'VERSION_MISMATCH');
-  assert.equal(matchThirdPartyAnalysis(analysis, '@ohos/sax', '1.2.4', scope).status, 'ANALYSIS_UNBOUND');
-  assert.equal(matchThirdPartyAnalysis(analysis, 'opus', '0.0.0', scope).status, 'ANALYSIS_UNBOUND');
-  assert.equal(matchThirdPartyAnalysis(analysis, 'pako', '2.1.0', scope).status, 'ANALYSIS_UNBOUND');
-  assert.equal(statusOf(analysis, '@types/pako', '2.0.0'), 'ANALYSIS_UNBOUND');
-  assert.equal(statusOf(analysis, 'bugly', '1.0.0'), 'LIB_NOT_FOUND');
+  assert.equal(matchThirdPartyAnalysis(analysis, '@abner/dialog', '1.2.8', scope).status, 'HIT');
+  assert.equal(matchThirdPartyAnalysis(analysis, '@ohos/sax', '1.2.4', scope).status, 'VERSION_MISMATCH');
+  assert.equal(matchThirdPartyAnalysis(analysis, 'opus', '0.0.0', scope).status, 'LIB_NOT_FOUND');
+  assert.equal(matchThirdPartyAnalysis(analysis, '@lengain/opusohos', '1.0.1', scope).status, 'HIT');
+  assert.equal(matchThirdPartyAnalysis(analysis, 'pako', '2.1.0', scope).status, 'HIT');
+  assert.equal(matchThirdPartyAnalysis(analysis, '@types/pako', '2.0.0', scope).status, 'HIT');
+  assert.equal(matchThirdPartyAnalysis(analysis, 'bugly', '0.7.2', scope).status, 'HIT');
+  assert.equal(matchThirdPartyAnalysis(analysis, 'bugly', '1.0.0', scope).status, 'VERSION_MISMATCH');
+});
+
+test('all bundled versions preserve their own impacts when recording a full-range review', async () => {
+  const analysis = await loadThirdPartyAnalysis();
+  const { packages, fromSdk, targetSdk } = JSON.parse(await readFile(path.join(analysis.root, 'analysis.json'), 'utf8'));
+  const libs = Object.entries(packages).flatMap(([name, pkg]) =>
+    pkg.assessments.flatMap(group => group.versions).map(version => ({ name, version, versionResolved: true })));
+  const resolved = resolveThirdPartyEntries(analysis, { thirdPartyLibs: { schemaVersion: 5, scope: THIRD_PARTY_ALL_SCOPE, libs } },
+    { versions: { oldTarget: fromSdk.version, target: targetSdk.version } });
+  const { reviews } = thirdPartyReviewValue(resolved);
+  assert.equal(reviews.length, libs.length);
+  for (const review of reviews) {
+    const { impacts = [], reason } = packages[review.name].assessments.find(group => group.versions.includes(review.version));
+    assert.equal(review.reason, reason);
+    if (!impacts.length) assert.match(reason, /^(?:[^。]+。){2,3}$/u);
+    assert.equal(review.coverageStatus, 'FULL');
+    assert.deepEqual(review.impacts, impacts);
+    assert.equal(review.conclusion, impacts.length ? 'AFFECTED' : 'NOT_AFFECTED');
+    for (const item of impacts) assert.ok(review.evaluation.includes(item.impact));
+  }
+});
+
+test('retains known impacts and reports missing coverage on either side of the table', () => {
+  const analysis = { dataset: parse(fixture()) };
+  const find = (from, target) => matchThirdPartyAnalysis(analysis, 'lib', '1.0.0', { from, target }).row;
+  const partial = find('20', '27.0.0(27) Release');
+  assert.equal(partial.coverageStatus, 'PARTIAL');
+  assert.equal(partial.affected, true);
+  assert.match(partial.evaluation, /正式版变化.*\n适配建议：调整时机。\n.*27\.0\.0/);
+  assert.equal(find('26', '27.0.0(27) Release').coverageStatus, 'NONE');
+  assert.equal(find('26', '27.0.0(27) Release').affected, null);
+  assert.equal(find('4.1.0(11) Release', '13').affected, null);
+});
+
+test('a scan supplies the release channel when the project only specifies the platform', () => {
+  const analysis = { dataset: parse(fixture()) };
+  const scan = { versionResolution: { scanFromSdkVersion: '26.0.0(26) Beta2', scanToSdkVersion: scope.target },
+    thirdPartyLibs: { schemaVersion: 5, scope: THIRD_PARTY_ALL_SCOPE, libs: [{ name: 'lib', version: '1.0.0', versionResolved: true }] } };
+  const lookup = oldTarget => resolveThirdPartyEntries(analysis, scan, { versions: { oldTarget, target: '26' } });
+  assert.equal(lookup('26.0.0').entries[0].table.impacts.length, 1);
+  assert.throws(() => lookup('26.0.0(26) Beta1'), { code: 'THIRD_PARTY_SCAN_RANGE_MISMATCH' });
+  assert.throws(() => lookup('26.1.0(26)'), { code: 'THIRD_PARTY_SCAN_RANGE_MISMATCH' });
+});
+
+test('two-part releases match exactly and only suggest other two-part releases', () => {
+  const data = fixture();
+  data.packages.lib.assessments = [
+    { versions: ['1.15', '1.14', '1.10', '1.13.1', '2.0.0'], reason: '未涉及相关接口。' },
+    { versions: ['1.13'], impacts: [impact] },
+  ];
+  const analysis = { dataset: parse(data) };
+  const find = version => matchThirdPartyAnalysis(analysis, 'lib', version, scope);
+  assert.equal(find('1.13').row.affected, true);
+  assert.equal(find('1.13').upgradeHint.version, '1.14');
+  assert.equal(find('1.9').upgradeHint.version, '1.10');
+  assert.equal(find('1.15-beta.1').upgradeHint.version, '1.15');
+  assert.equal(find('1.15').row.affected, false);
+  assert.equal(find('1.15.0').status, 'VERSION_MISMATCH');
+  assert.equal(find('1.16').upgradeHint, undefined);
+  assert.equal(find('1.13.2').upgradeHint.version, '2.0.0');
 });

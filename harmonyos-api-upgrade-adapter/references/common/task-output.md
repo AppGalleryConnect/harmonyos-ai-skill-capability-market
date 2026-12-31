@@ -12,6 +12,8 @@
 node "<skill-root>/scripts/scanner/bin/harmony-api-scan.mjs" init-task --task-root "<启动根目录>" --mode upgrade --project "<HAR工程>" --project "<HAP工程>"
 ```
 
+初始化时按[任务与测试统计](../../templates/html-reports.md#任务与测试统计)绑定宿主用量。已有统计配置传 `--usage-input`，支持会话导出的宿主可绑定本任务专用的主会话。回读 `result.usageInput` 或 `result.openCodeSessionId`，后续复用同一绑定。两者均缺失时，行为升级首次接收评估可用 `import-assessment --child-session-id <子会话ID>` 登记本任务的直接子会话。`task.json` 中的 `openCodeChildSessionId` 仅用于定位候选主会话，渲染时才核验任务归属。
+
 回读 JSON result.taskFile、taskDirectory 和 outputRoot，后续全部引用真实返回值。默认 outputRoot 是 taskRoot 下的 .api-change-output；--output-dir 只在初始化时选择其他输出根。--project 指向含app.products和模块注册的真实根工程，同一工程内的entry/HAR模块不是独立参与工程，模块范围用--scan-module/--scan-dir表达。--project 可重复用于登记全部计划工程，确保暂未开始的工程也能出现在汇总报告中；--mode 选择这些登记项的功能。另一功能或后续追加工程通过 register-project 登记，不重新 init-task。
 
 ```console
@@ -22,6 +24,10 @@ node "<skill-root>/scripts/scanner/bin/harmony-api-scan.mjs" scan --task "<绝�
 登记和扫描开始仅维护内部索引/诊断，不预建空交付目录；首次发布CSV、写进度或保存证据时才创建对应目录。失败和未开始工程仍在索引及报告中出现，不以目录是否存在推断完成。
 
 scan 缺少 --task 时在创建输出前停止；遗留 --output-dir 若与固定根目录冲突则拒绝。所有工具即使从子工程、临时目录或其他 cwd 执行，也只使用上下文中的输出根。两个同名工程、大小写冲突及不同 product/范围使用稳定唯一工程键，不能覆盖别的工程。物理身份使用 native/异步 realpath，Windows 短路径和 junction 不产生第二份工程身份。
+
+同一路径调整扫描范围后，保留各自的工程键、原表和失败记录。保存 `scan`（含 `--summary`）或 `import-csv` 回执的 `projectKey`。后续任务模式的 CSV 和设备验证命令在 `--task`、`--project` 基础上追加 `--project-key "<工程键>"`，工程键必须匹配当前功能和物理路径。
+
+省略工程键时，同一功能、同一路径只有一份已发布的初始原表，且没有其他范围正在初扫，工具会自动选用该原表。存在多个可用范围或另一个范围正在初扫时，按 `TASK_PROJECT_AMBIGUOUS` 的候选项核对 product 和扫描范围，显式指定工程键。尚无原表时按 `TASK_BASELINE_REQUIRED` 核对扫描状态和失败原因。
 
 ## 目录结构与路径字段
 
@@ -36,6 +42,8 @@ scan 缺少 --task 时在创建输出前停止；遗留 --output-dir 若与固�
       imported/                      # 仅导入时：原来源证据的副本
   upgrade/
     api-adapt-report.html               # 该功能唯一汇总报告
+    test-report.html                    # 首个登记工程的测试报告，按需生成
+    test-report-ohos_library.html       # 其他工程的测试报告，按需生成
     ohos-hardemo/
       scan-results-<HAP扫描ID>.csv
       adapted-results-<HAP扫描ID>.csv
@@ -52,7 +60,9 @@ scan 缺少 --task 时在创建输出前停止；遗留 --output-dir 若与固�
       evidence/
 ```
 
-deprecated 同样按工程分目录，原表仍为 apiChange_<任务时间戳>.csv。结果名复用该工程初始扫描的独立 12 位 batchId。单工程也采用同样布局；同一时间戳可有 upgrade 和 deprecated，各功能保留自己的汇总报告。设备报告只在实际选择并执行或受阻时生成，保存在实际执行工程目录；库引用真实宿主的证据，不复制为第二次测试通过。
+deprecated 同样按工程分目录，原表仍为 apiChange_<任务时间戳>.csv。结果名复用该工程初始扫描的独立 12 位 batchId。单工程也采用同样布局；同一时间戳可有 upgrade 和 deprecated，各功能保留自己的汇总报告。
+
+行为变更的设备测试报告按需生成在 `upgrade/` 根部，与 `api-adapt-report.html` 同目录。首个登记工程使用 `test-report.html` 并汇总任务用量，其他参与测试的工程使用 `test-report-<工程键>.html`。即使首个工程未进入设备验证，其他工程参与测试时也会生成主报告。拒绝环境下载或验证受阻时，报告说明未执行或受阻原因。库引用真实宿主的证据，不重复计为测试通过。
 
 outputLayout 提供 taskFile、taskDirectory、projectKey、deliveryDirectory、batchId、rawCsv、adaptedCsv、taskReportPath、batchMetadataPath、scannerDirectory 和 evidenceDirectory。文件路径使用实际返回值，不按旧层级或时间戳猜测，也不通过版本编号推断目录。扫描事实 JSON 的 schemaVersion=4、任务索引的 schemaVersion=1 属于各自的数据格式，继续保留。
 
@@ -70,7 +80,7 @@ node "<skill-root>/scripts/scanner/bin/harmony-api-scan.mjs" import-csv --task "
 
 导入复制原始 CSV 字节并记录原件、SHA-256 和证据来源。存在同目录伴随文件时保留副本；位于旧 .internal 或其他位置的证据用重复 --evidence 显式指定，缺失的指定证据会报错。旧元数据只存入 imported，不覆盖当前 scan-batch.json，不把旧 ID 改成本次 ID，也不冒充重新扫描。CSV_ONLY、旧 SDK/源码、未知覆盖等边界由模型核对后保留。
 
-失败尝试的诊断留在本工程 scans/<ID>，重试 initial 不新建外层时间戳。已有成功初始扫描时拒绝重复 initial，不覆盖原表。废弃 D10 使用同一 taskFile、product/范围与 --scan-purpose rescan；结果只在内部目录，adaptedCsv=null，不替换 D03 基线。行为流程不复扫。中断保留索引和内部字节，继续前核对真实工具退出及证据，不因索引状态自动继承业务成功。
+失败尝试的诊断留在本工程 scans/<ID>，重试 initial 不新建外层时间戳。已有成功初始扫描时拒绝重复 initial，不覆盖原表。废弃迁移第 9 步复扫时使用同一 taskFile、product/范围与 --scan-purpose rescan；结果只在内部目录，adaptedCsv=null，不替换第 3 步基线。行为流程不复扫。中断保留索引和内部字节，继续前核对真实工具退出及证据，不因索引状态自动继承业务成功。
 
 ## 一份功能汇总报告
 

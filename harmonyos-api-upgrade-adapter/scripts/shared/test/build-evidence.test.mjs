@@ -8,7 +8,7 @@ import os from 'node:os';
 import { runBuild } from '../../toolchain/build.mjs';
 import { readVerification } from '../platform/task-view.mjs';
 import { semanticHash } from '../../runtime/semantic-baseline.mjs';
-import { archiveFromReceipt } from '../../runtime/phase-archive.mjs';
+import { archiveFromReceipt, checkPhaseSigning } from '../../runtime/phase-archive.mjs';
 import { hap } from './fixtures/runtime/hap.mjs';
 
 async function setup(t) {
@@ -268,6 +268,26 @@ test('AFTER_ONLY uses an embedded baseline without a before trial and enforces d
   assert.match(unconfigured.stderr, /缺少已有签名配置/);
   await assert.rejects(readdir(options.evidenceDirectory), { code: 'ENOENT' });
 
+  const local = path.join(project, '.sign');
+  await mkdir(local);
+  const legacy = await json(path.join('.sign', 'sign-config.json'), { app: {
+    products: [{ name: 'default', signingConfig: 'phone' }], signingConfigs: [{ name: 'phone' }]
+  } });
+  await json('build-profile.json5', { app: { products: [{ name: 'default' }] } });
+  await checkPhaseSigning(project, config);
+  const file = path.join(local, 'sign-config.json5');
+  await writeFile(file, "{products:[{name:'other',signingConfig:'phone'}], signingConfigs:[{name:'phone'}]}");
+  await assert.rejects(checkPhaseSigning(project, config), /缺少已有签名配置/);
+  await json('build-profile.json5', { app: { products: [{ name: 'default', signingConfig: 'phone' }] } });
+  await checkPhaseSigning(project, config);
+  await writeFile(file, "{signingConfigs:[{name:'different'}]}");
+  await assert.rejects(checkPhaseSigning(project, config), /缺少已有签名配置/);
+  await writeFile(file, '{invalid: privateValue}');
+  await assert.rejects(checkPhaseSigning(project, config), error =>
+    error.message.includes('格式无效') && !error.message.includes('privateValue'));
+  await checkPhaseSigning(project, { ...config, deviceKind: 'emulator' });
+  await rm(file);
+  await rm(legacy);
   await json('build-profile.json5', { app: {
     products: [{ name: 'default', signingConfig: 'test' }], signingConfigs: [{ name: 'test' }]
   } });

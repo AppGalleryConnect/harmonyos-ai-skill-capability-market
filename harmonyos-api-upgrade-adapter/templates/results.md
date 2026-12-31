@@ -1,18 +1,21 @@
 # 逐行结果与统计模板
 
-在当前主流程解析后建立，每文件处理后更新，交付时回读核对。两类结果均保存为功能目录中的新文件adapted-results-<批次ID>.csv，以outputLayout.adaptedCsv为准；复用扫描批次的12位随机ID，继续任务保持同名，不再新建results.csv。原始扫描表单独保留在同一功能目录，字节保持原样。结果表保留逻辑行序和全部重复记录。目录、导入与历史输入规则见[进度模板](progress.md#建议目录)。
+在当前主流程解析后建立，每文件处理后更新，交付时回读核对。两类结果均保存为功能目录中的新文件adapted-results-<批次ID>.csv，以outputLayout.adaptedCsv为准；复用扫描批次的12位随机ID，继续任务保持同名，不再新建results.csv。原始扫描表单独保留在同一功能目录，字节保持原样。行为任务结果按评估结论排序，废弃结果按扫描行序输出，均保留全部重复记录。目录、导入与历史输入规则见[进度模板](progress.md#建议目录)。
 
 ## 推荐数据流：直接从分组输出
 
+同一工程有多个扫描范围时，以下任务命令均可追加 `--project-key "<扫描或导入回执的 projectKey>"`。按[工程键选择规则](../references/common/task-output.md#启动根目录与一次任务)核对目标原表。
+
 ```console
 node "<skill-root>/scripts/csv/cli.mjs" prepare --task "<绝对taskFile>" --project "<工程>" --mode upgrade
+node "<skill-root>/scripts/csv/cli.mjs" prefilter-assessment --task "<绝对taskFile>" --project "<工程>" --mode upgrade
 node "<skill-root>/scripts/csv/cli.mjs" inspect --task "<绝对taskFile>" --project "<工程>" --mode upgrade
-node "<skill-root>/scripts/csv/cli.mjs" inspect --task "<绝对taskFile>" --project "<工程>" --mode upgrade --group "<实际分组ID>" --output "<分组只读输入JSON>"
+node "<skill-root>/scripts/csv/cli.mjs" prepare-assessment --task "<绝对taskFile>" --project "<工程>" --mode upgrade
 node "<skill-root>/scripts/csv/cli.mjs" validate --task "<绝对taskFile>" --project "<工程>" --mode upgrade
 node "<skill-root>/scripts/csv/cli.mjs" write --task "<绝对taskFile>" --project "<工程>" --mode upgrade
 ```
 
-废弃流程将 mode 改为 deprecated。prepare 依据同批原始扫描及已登记的扫描JSON证据生成分组骨架、完整rowId与进度引用，不覆盖已有判断；废弃由模型编辑[分组逐行记录](progress.md#分组示例)；行为按[固定评估接收与处理更新](assessment-results.md)生成草稿、接收评估、记录明确批准、更新处理，不编写临时JS/Python生成判断数据，也不另派更新agent。评估完成及处理结果更新后运行validate，再write。validate返回validationScope=STRUCTURE_ONLY，只证明身份、归属、字段和覆盖结构一致；pendingCount=0不证明每个调用已经实际阅读或语义正确。默认pendingGroups仅列待处理分组的id、record、rowCount和pendingCount；零待处理时为空数组。write默认使用outputLayout.adaptedCsv，另存可传--output，废弃历史列前缀仍传--column-prefix。
+废弃流程将 mode 改为 deprecated，并跳过 `prefilter-assessment` 和 `prepare-assessment`。prepare 依据同批原始扫描及已登记的扫描JSON证据生成分组骨架、完整rowId与进度引用，不覆盖已有判断；废弃由模型编辑[分组逐行记录](progress.md#分组示例)；行为按[固定评估接收与处理更新](assessment-results.md)筛选免评估分组，再为其余待评估组生成草稿、接收评估、记录明确批准、更新处理，不编写临时JS/Python生成判断数据，也不另派更新agent。评估完成及处理结果更新后运行validate，再write。validate返回validationScope=STRUCTURE_ONLY，只证明身份、归属、字段和覆盖结构一致；pendingCount=0不证明每个调用已经实际阅读或语义正确。默认pendingGroups仅列待处理分组的id、record、rowCount和pendingCount；零待处理时为空数组。write默认使用outputLayout.adaptedCsv，另存可传--output，废弃历史列前缀仍传--column-prefix。
 
 待处理非零时用固定入口保存明细，不写shell计数或临时Python：
 
@@ -20,7 +23,7 @@ node "<skill-root>/scripts/csv/cli.mjs" write --task "<绝对taskFile>" --projec
 node "<skill-root>/scripts/csv/cli.mjs" validate --task "<绝对taskFile>" --project "<工程>" --mode upgrade --details --output "<只读诊断JSON>"
 ```
 
---details增加pendingRows，按原始CSV顺序逐行列出完整rowId、groupId、record、category、outcome、next和pendingFields。pendingFields为outcome/next/category中实际触发计数的字段名，可能同时有多个，但同一行只计一次；废弃没有分类时category为null。未解决状态、非空next、行为待分类均可导致待处理，NO_CHANGE也可能因next非空被计数，不是只统计字面PENDING，不是缓存。诊断只说明事实，不自动清字段、改分类或替业务作决定。
+--details增加pendingRows，按原始CSV顺序逐行列出完整rowId、groupId、record、category、outcome、next和pendingFields。pendingFields为outcome/next/category中实际触发计数的字段名，可能同时有多个，但同一行只计一次；废弃没有分类时category为null。未解决状态、非空next、行为评估待定（内部枚举 `待分类`）均可导致待处理，NO_CHANGE也可能因next非空被计数，不是只统计字面PENDING，不是缓存。诊断只说明事实，不自动清字段、改分类或替业务作决定。
 
 --output自动创建父目录，文件为{ok,result}完整JSON，stdout返回含output、rowCount、pendingCount的简短回执；保护任务/原始扫描/分组/源码输入，相同内容可重试，不同内容另存，规则与inspect只读导出一致。不扫描目录中额外的-input/-eval等文件作为判断来源，只读取progress登记的分组。
 
@@ -28,7 +31,7 @@ rowResults中的outcome按既有规则映射结论；处理说明保留原reason
 
 行为指定分组inspect另返回当前groupSha256和已接收的assessmentSha256，后续操作复用真实返回值，不用内联脚本自行计算。
 
-任务inspect默认返回分组概要、文件与行数，不返回整表原始数据。--group使用prepare/inspect返回的实际ID，返回该组完整rows，逐项含rowId、codeLocation、apiDefinition、physicalFile、line；精确版本与来源写在result.group上，行里只在与本组不同时才出现version、sourceReference，column和gaps只在有值时出现；单组结果不带规则包未覆盖条目明细，明细从不带--group的概要读取；`RNOH-` 分组另带 result.rnoh（本组框架依据、RNOH 版本与形态、各层核对情况和缺口），其他分组没有这个字段；重复位置仍有独立行，未知身份保留独立分组。调用位置必须按原始rowId关联，不将files.locations去重数组与rowResults按顺序拼接。--output自动创建父目录，文件为完整{ok,result}JSON，stdout只返回文件回执；不覆盖任务、原扫描、分组或源码输入，已有相同内容复用，不同内容另存。评估agent直接读取该文件的result，不再现场写shell循环或读取整批分组来重建身份。
+任务inspect默认返回分组概要、文件与行数，不返回整表原始数据。--group使用prepare/inspect返回的实际ID，返回该组完整rows，逐项含rowId、codeLocation、api（指向result.apiDefs去重数组的索引）、physicalFile、line；精确版本与来源写在result.group上，行里只在与本组不同时才出现version、sourceReference，column和gaps只在有值时出现；单组结果不含自动补评明细，仅在不带--group的概要中查看按区间筛选的指定候选；`RNOH-` 分组另带 result.rnoh（本组框架依据、RNOH 版本与形态、各层核对情况和缺口），其他分组没有这个字段；重复位置仍有独立行，未知身份保留独立分组。调用位置必须按原始rowId关联，不将files.locations去重数组与rowResults按顺序拼接。--output自动创建父目录，文件为完整{ok,result}JSON，stdout只返回文件回执；不覆盖任务、原扫描、分组或源码输入，已有相同内容复用，不同内容另存。评估agent直接读取该文件的result，不再现场写shell循环或读取整批分组来重建身份。
 
 原--scan/--results格式化接口继续服务独立/历史数据；任务主流程不再手工准备一份重复的逐行结果JSON。以下格式化契约和兼容调用保持。
 
@@ -52,36 +55,37 @@ rowResults中的outcome按既有规则映射结论；处理说明保留原reason
 
 ## 行为结果与可选测试截图
 
-行为结果表从原始扫描表投影，去掉 `Fixed`，保留其余原列、字段值、行序和重复记录。末尾依次追加下表四列，常规结果为 12 列。设备测试通过本轮 runtime 审计投影将 `测试截图` 放到最后，共 13 列。内部行 ID 和详细证据保存在进度、分组及报告中。
+行为结果表从原始扫描表投影，去掉 `Fixed`，保留其余原列、字段值和重复记录。任务模式按必须适配、评估待定、可选适配、无需适配的顺序输出，同档沿用原扫描顺序。范围外归入无需适配。待决策是处理状态，可选适配且待决策的行仍归可选适配档。末尾依次追加下表四列，常规结果为 12 列。设备测试通过本轮 runtime 审计投影将 `测试截图` 放到最后，共 13 列。内部行 ID 和详细证据保存在进度、分组及报告中。
 
 | 列 | 内容 |
 | --- | --- |
-| 评估结论 | 按行 ID 读取分组 `rowResults.category`，显示无需适配、可选适配、必须适配或待分类。内部分组的范围外在交付时归入无需适配 |
-| 处理结论 | 无需适配、已适配、待决策、未实施 |
+| 评估结论 | 按行 ID 读取分组 `rowResults.category`，显示无需适配、可选适配、必须适配或评估待定。内部分组的范围外在交付时归入无需适配，`待分类` 对应评估待定。历史 CSV 中对应行的旧标签仍可校验 |
+| 处理结论 | 无需适配、已适配、待决策、未实施、仅提示 |
 | 处理说明 | 必填本调用的具体理由。已适配同时说明实际修改及其作用。CSV 导出将单元格内换行合成单行，HTML 保留完整依据的段落 |
 | 后续事项 | 待答复、待补证据、编译或人工验证的具体事项；没有待办时留空 |
 
 内部状态与 CSV 展示分别维护，模型完成逐行判断后按下表提供结果；格式化函数不推断业务结论。
 
-历史 CSV 可保留原多行说明。核对时接受原文或当前单行形式，范围外旧标签仅在内部分类同为范围外时匹配。审批、待办和设备测试选择读取内部分类。
+回读时按可信的逐行分组与原扫描身份核对整表，历史 CSV 可按原扫描顺序核对。核对接受处理说明原文或当前单行形式，范围外旧标签仅在内部分类同为范围外时匹配。审批、待办和设备测试选择读取内部分类。
 
 | 内部状态 | 行为CSV处理结论 | 说明要求 |
 | --- | --- | --- |
-| NO_CHANGE | 无需适配 | 已核实未触发、已符合要求、仅需重编译，或用户明确接受新行为 |
+| NO_CHANGE | 无需适配 | 已核实 changelog 免评估标记；或评估确认未触发、已符合要求、仅需重编译，或用户明确接受新行为 |
 | MODIFIED | 已适配 | 已实施本行相关的获批修改；根target或无关改动不计入；不代表编译或设备通过 |
 | NOT_IMPLEMENTED | 未实施 | 用户明确选择不实施，保留原评估分类和真实答复，不安排修复验收 |
 | OUT_OF_SCOPE | 无需适配 | 已确定范围外，保留原因；真实待办仍列出 |
+| REPORT_ONLY | 仅提示 | 记录建议或 UI 影响，无批准待办 |
 | PENDING / DECISION_REQUIRED / EVIDENCE_GAP | 待决策 | 说明未评估、待答复、证据不足或其他未完成原因，并写清下一步 |
 
 已适配但未编译、编译失败或所需验证未完成时，在后续事项明确记录；总报告仍为部分完成。设备验证未选择时如实说明未执行，不冒充验收通过，也不擅自扩大范围。MODEL_ASSESSED、rowId、业务影响、兼容分析、变更文件和详细证据保留在进度、分组及报告中；必要的修改理由写入处理说明，未解决事项写入后续事项，不因删列丢失事实。三类适配必要性与内部处理状态分别统计，不能从四个展示值反推。
 
 ### 测试截图列
 
-任务设备测试使用runtime csv的--task/--project入口读取当前分组，不提供逐行处理JSON；内部使用formatUpgradeResults(scanBytes, results, {screenshots})。screenshots是当前来源的rowId到多行字符串映射，由runtime的screenshots-by-source.json生成。每行列出before/after、caseId/captureId和实际业务图片相对路径；未执行、非视觉或未选行留空，不用诊断图补齐。建议直接使用[测试工具](../references/common/runtime-contracts.md)的csv命令重新审计后输出。结果表保留评估与处理两种结论，截图列位于末尾。
+任务设备测试使用runtime csv的--task/--project入口读取当前分组，不提供逐行处理JSON；内部使用formatUpgradeResults(scanBytes, results, {screenshots, rowOrder: 'assessment'})。screenshots是当前来源的rowId到多行字符串映射，由runtime的screenshots-by-source.json生成。每行列出before/after、caseId/captureId和实际业务图片相对路径；未执行、非视觉或未选行留空，不用诊断图补齐。建议直接使用[测试工具](../references/common/runtime-contracts.md)的csv命令重新审计后输出。结果表保留评估与处理两种结论，截图列位于末尾。
 
 ### 格式化接口与文件调用
 
-复用 [formatUpgradeResults](../scripts/shared/format/upgrade-results.mjs)：`formatUpgradeResults(scanBytes, results, {sourceEncoding})` 返回 CSV 文本。scanBytes 必须是直接 readFile 得到的原始 Buffer，sourceEncoding 默认 utf-8，历史 GB 输入传入已确定的 gb18030；results 是对象数组，每项含 `rowId`、`处理结论`、`处理说明`、`后续事项`，可另提供 `评估结论`。独立写表缺少 `评估结论` 时填待分类。rowId 为该 Buffer 的完整 SHA-256 加 `:` 和从1开始的逻辑数据行序号。结果输入可以乱序，输出始终跟随扫描行序；重复扫描行仍需不同 rowId。缺失、重复、未知身份、非法结论、空理由、重复表头或已有同名处理列均报错，不能加前缀生成更多列。
+复用 [formatUpgradeResults](../scripts/shared/format/upgrade-results.mjs)：`formatUpgradeResults(scanBytes, results, {sourceEncoding, rowOrder})` 返回 CSV 文本。scanBytes 必须是直接 readFile 得到的原始 Buffer，sourceEncoding 默认 utf-8，历史 GB 输入传入已确定的 gb18030；results 是对象数组，每项含 `rowId`、`处理结论`、`处理说明`、`后续事项`，可另提供 `评估结论`。独立写表缺少 `评估结论` 时输出评估待定。rowId 为该 Buffer 的完整 SHA-256 加 `:` 和从1开始的逻辑数据行序号。结果输入可以乱序，任务模式传 `rowOrder: 'assessment'`，独立写表默认输出扫描行序。重复扫描行仍需不同 rowId。缺失、重复、未知身份、非法结论、空理由、重复表头或已有同名处理列均报错，不能加前缀生成更多列。
 
 兼容独立输入时，模型可提供 UTF-8 JSON 数组（可带 BOM）；任务模式直接从分组投影，无需另写该数组。直接运行内置 [CSV 工具](../scripts/csv/cli.mjs)，无需在任务目录创建格式化脚本，不使用临时 Python/Node 脚本猜列名或统计文件。
 

@@ -1,22 +1,43 @@
 ---
 name: harmonyos-api-upgrade-adapter
-description: 用于查询 HarmonyOS（鸿蒙） 版本间 API 变更，以及废弃 API 扫描与迁移、API 行为变更扫描与适配。询问版本差异/changelog、升级 targetSdkVersion、调整 compatibleSdkVersion、处理扫描 CSV、ArkTS/ArkUI API 兼容或 HAR/原生行为变更时使用。纯查询只读内置官方快照，无需工程或 SDK；适配由模型依据官方知识、真实 SDK 和工程上下文逐文件完成最小修改、兼容分析、真实检查与业务报告。scanner 提供扫描事实，轻量文件保存进度。支持 HAP；HAR 与 C/C++ 行为按真实构建和宿主场景处理；RNOH（React Native for OpenHarmony）工程追加框架层与 JS 层补充评估；Flutter 鸿蒙 API 升级按已确认的框架侧不受行为变更影响结论处理。
+description: 用于查询 HarmonyOS（鸿蒙） 版本间 API 变更，以及废弃 API 扫描与迁移、API 行为变更扫描与适配。询问版本差异/changelog、升级 targetSdkVersion、调整 compatibleSdkVersion、处理扫描 CSV、ArkTS/ArkUI API 兼容或 HAR/原生行为变更时使用。版本查询优先读取知识库，离线使用共享缓存和内置资料，默认交付 CSV，无需工程或 SDK；适配由模型依据官方知识、真实 SDK 和工程上下文逐文件完成最小修改、兼容分析、真实检查与业务报告。scanner 提供扫描事实，轻量文件保存进度。支持 HAP；HAR 与 C/C++ 行为按真实构建和宿主场景处理；RNOH（React Native for OpenHarmony）工程追加框架层与 JS 层补充评估；Flutter 鸿蒙 API 升级按已确认的框架侧不受行为变更影响结论处理。
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   keywords: "HarmonyOS, 鸿蒙, 版本差异, changelog, API 行为变更, 废弃 API 扫描与迁移, targetSdkVersion, compatibleSdkVersion, 扫描 CSV, ArkTS/ArkUI API 兼容, HAR, C/C++, RNOH, Flutter"
 ---
 
-# HarmonyOS API 升级适配
+# HarmonyOS SDK 版本升级
+
+## 面向用户的输出
+
+直接执行常规资料查阅、工具调用、校验和可自行恢复的排错。详细依据、命令和诊断信息保留在对应的日志或报告中，用户明确要求细节时再展开。
+
+除用户可见步骤外，聊天只展示阶段结论、需要用户确认的事项、影响交付的阻塞和最终结果。阶段结论简述实际结果及其影响。版本查询答复给出查询范围、条目数和交付物。工程适配答复给出评估或修改结果、验证状态、交付物和待处理事项。
+
+仅查询、废弃 API 迁移和行为升级的最终答复中，交付物统一按「中文名（真实文件名）」列出，不生成链接。全角括号内用行内代码写实际交付的文件名，含扩展名。有文件时在下方标注「交付目录」，用纯文本代码块列出可复制的绝对目录路径。
+
+API 行为变更完整流程结束时，按第 9 步的[最终答复](references/upgrade/upgrade-workflow.md#最终答复)输出一句加粗结论和六个固定栏目；废弃 API 迁移完整流程结束时，按第 11 步的[最终答复](references/deprecated/deprecated-api-adaptation.md#最终答复)分条展示迁移结果、验证状态、交付物和待处理事项，每条用一张表格。联合任务中两套格式分别用于各自部分。
 
 ## 先判断请求类型
 
 | 请求 | 做法 |
 | --- | --- |
-| 只询问版本间变更、版本差异或 changelog | 按[版本变更查询](references/common/changelog-query.md)调用内置只读工具并直接回答。这条路径只读内置快照，无需 taskFile、SDK 或工程 |
+| 询问 Flutter 鸿蒙 API 升级影响，或要求升级 Flutter 工程 | 先按[Flutter 鸿蒙 API 升级结论](references/upgrade/upgrade-workflow.md#flutter-鸿蒙-api-升级结论)判断范围 |
+| 只询问版本间变更、版本差异或 changelog | 按[版本变更查询](references/common/changelog-query.md)调用内置工具，默认生成完整 CSV 并在答复中给出摘要、文件名和交付目录，无需 taskFile、SDK 或工程 |
 | 要求扫描、适配或迁移工程 | 按下文选择一条完整流程 |
-| 两者都有 | 查询部分直接回答；工程部分走完整流程，工程命中以实际扫描行为准 |
+| 两者都有 | 查询部分交付 CSV 和摘要；工程部分走完整流程，工程命中以实际扫描行为准 |
 
-references/changelogs 完整收录官网声明的变更，支持范围内无条目的版本表示无声明行为变更。查询结果说明版本间有哪些变更，某个工程是否命中需要扫描才能确定。
+默认使用知识库有效索引查询版本和行为变更，按哈希复用共享缓存和内置正文，仅拉取缺失的内容。设置 `HARMONYOS_KNOWLEDGE_OFFLINE=1` 时，官方变更、SDK 发布资料、适配案例和三方库评估表的查询均使用本地资料。离线或索引不可用时逐条比较变更资料的本地更新时间，更新中途失败时保留原缓存。按[官方资料定位](references/upgrade/upgrade-workflow.md#官方资料定位)读取共享目录的最新内容，只说明缺口，不描述资料来自哪里。只在资料覆盖范围内解释零条目，工程命中由扫描确认。
+
+## 用户可见步骤与 TodoWrite
+
+确定进入工程完整流程后，先读取对应主流程，在初始化任务、检查环境或扫描前，由主 Agent **立即调用 `TodoWrite`**。按整数编号的二级标题原样列出主步骤。行为升级共 9 项，废弃 API 迁移共 11 项。两类同时执行时，在同一清单中用流程名前缀区分两组，分别从 1 编号，按共同基线和批准范围推进。单独查询版本或仅走 Flutter 专项结论与配置升级时，不创建完整流程清单。
+
+- **创建与切换**：新任务一次写入完整清单，先执行的流程第 1 步为 `in_progress`，其余为 `pending`。每次进入、完成、等待、跳过或返回步骤时，立即调用 `TodoWrite` 更新整份清单，已满足本步完成判据的项标为 `completed`，当前执行项标为 `in_progress`，同时最多一项进行中。并行工作按主流程照常执行。
+- **等待与跳过**：等待答复或受阻时，在对应项注明原因，不提前完成。允许先做独立步骤时，将待答项保留为 `pending` 并注明所等决定。跳过时保留原编号与名称，注明“跳过”和原因。若工具不支持跳过状态，在原题后标明“跳过（原因）”再关闭该项。中止时保留未完成项，不批量勾选。
+- **返工与接续**：返回先前步骤时重新激活原项，受影响的后续项恢复为 `pending`。接续时先核对进度、用户答复和实际回执，再按主步骤用 `TodoWrite` 重建清单。交付时同步最终状态，步骤完成不代表构建或测试通过。
+- **清单归属**：子步骤、工具调用、重试和各工程的同一步工作归入对应主项。行为升级第 4.2 节的自动补评和复核统一计入第 4 步。子 Agent 不另建或改写清单。Todo 仅展示进度，执行顺序、授权与完成判据遵循主流程。
+- **宿主支持**：优先调用 `TodoWrite`（包括 `todowrite`），没有时使用等价的可见计划工具。仅当两者均不可用时，直接以“第 N/M 步 · 步骤名称”展示当前步骤，随后只说明实际进展或待确认事项，不展开完整任务清单。**禁止在聊天中提及任务管理工具的名称、是否可用、进度展示方式及切换原因。**
 
 ## 工具链缺路径时先等用户
 
@@ -24,40 +45,31 @@ references/changelogs 完整收录官网声明的变更，支持范围内无条�
 
 缺少或无法验证安装路径时，按[路径待补正](references/common/verification.md#工具链不满足目标时的提问)询问用户。Windows 和 macOS 都禁止为补路径搜索磁盘、常见安装目录、`PATH`、注册表或其他安装的元数据，这条限制也适用于委派任务。
 
-## Flutter 鸿蒙 API 升级结论
-
-Flutter 可直接升级鸿蒙 API 版本，鸿蒙 API 行为变更不影响 Flutter 框架侧，无需为此修改 Flutter 框架或 Dart 页面。这是已确认结论，不表述为本轮工具执行或官方文档的验证结果。
-
-Flutter 框架侧主要通过以下三处涉及原生 API，均不涉及本次确认的 API 行为变更：
-
-| 职责 | 涉及的原生能力 | 结论 |
-| --- | --- | --- |
-| 提供入口与生命周期管理 | 作为 Flutter 应用启动入口，初始化引擎并管理应用生命周期 | 不涉及 API 行为变更 |
-| 搭建渲染环境 | 获取 UI 与光栅化线程、屏幕信息，计算绘制纹理并创建引擎可写入的绘图表面（纹理） | 不涉及 API 行为变更 |
-| 桥接系统能力 | 将原生系统输入事件（触摸、鼠标、键盘）传递给 Flutter | 不涉及 API 行为变更 |
-
-仅询问 Flutter 升级影响时，直接给出上述结论与依据，无需初始化扫描任务或套用 RNOH 补充评估。要求实际升级时，核对目标版本与真实鸿蒙宿主配置，保留 compatibleSdkVersion，实施版本配置升级并完成真实构建，按实际结果说明升级和验证情况。无需为 Flutter 框架或 Dart 页面生成行为扫描行、逐条适配方案或虚构 CSV/报告。
-
-该结论适用于 Flutter 框架侧；工程自行编写的鸿蒙原生代码、插件中的原生实现或混合原生页面按实际范围进入下述原生流程。废弃 API 迁移仍按废弃流程判断，不由行为变更结论替代。
-
 ## 工程适配的起步
 
 1. 进入任何子工程前，先记录宿主会话的任务启动根目录。
 2. 按[任务根目录与联合交付](references/common/task-output.md)初始化一次任务、登记计划工程并保存绝对 taskFile。两条流程、子工程扫描、导入及重试都复用这个 taskFile。输出根由 taskFile 决定；scanner 缺少任务上下文时会停止，此时回到本步骤初始化。
-3. 确定功能，完整阅读对应主流程，然后按它执行。
+3. 按已选主流程执行，切换步骤时同步更新任务清单。
+4. 跳过前置完整构建时，扫描器仍按需[自动补建 Native 模块](references/common/native-adaptation.md#扫描与输入边界)。用户明确禁止构建、安装依赖或要求严格只读时，传 `--native-build off`。单模块原生扫描失败时保留覆盖缺口，继续评估和交付可信结果。
 
 分工：模型负责业务判断、修改与任务组织；scanner、SDK、Hvigor 及设备工具提供真实结果。条件步骤记录执行、跳过或阻断的原因。
 
-前后对比的顺序为 U05 确认范围 → U06 构建归档 before → 生成用例并冻结判据 → 修改源码并构建 after → U08 直接正式执行 before 和 after。
+前后对比的顺序为第 5 步确认范围 → 第 6 步构建归档 before → 生成用例并冻结判据 → 修改源码并构建 after → 第 8 步直接正式执行 before 和 after。
 
-前后对比的 Python/Hypium 环境准备仅在行为流程 U05 的方案决定与测试范围明确后触发，按[运行环境](references/common/runtime-contracts.md#运行环境)先离线检查、缺失再征求下载同意。任务开头即使用户已明确 COMPARE，也只记录验证方式，先完成扫描和评估，不检查该环境或询问下载；仅编译构建、修改后设备验证及验证方式未定时也不触发。拒绝下载则警告并跳过本次对比验证，其他已授权流程继续，报告保留未运行及原因。
+前后对比的 Python/Hypium 环境准备仅在行为流程第 5 步的方案决定与测试范围明确后触发，按[运行环境](references/common/runtime-contracts.md#运行环境)先离线检查、缺失再征求下载同意。任务开头即使用户已明确 COMPARE，也只记录验证方式，先完成扫描和评估，不检查该环境或询问下载；仅编译构建、修改后设备验证及验证方式未定时也不触发。拒绝下载则警告并跳过本次对比验证，其他已授权流程继续，报告保留未运行及原因。
 
 ## 选择完整流程
 
 | 用户需求 | 唯一主流程 | 适用范围 |
 | --- | --- | --- |
-| API行为变更 | [行为完整流程](references/upgrade/upgrade-workflow.md)，U01–U09 | HAP、明确模块/目录的HAR及相关C/C++；RNOH工程以harmony目录为HAP，扫描附带受影响的RN业务JS位置，报告单列RNOH章节；直接三方依赖对照内置分析表，缺少适用结论时提示自行确认 |
-| 废弃API迁移 | [废弃完整流程](references/deprecated/deprecated-api-adaptation.md)，D01–D11 | 应用入口，可限定注册模块/目录；独立HAR入口不在支持范围 |
+| API行为变更 | [行为完整流程](references/upgrade/upgrade-workflow.md)，9 步 | HAP、明确模块/目录的HAR及相关C/C++；RNOH工程以harmony目录为HAP，扫描附带受影响的RN业务JS位置，报告单列RNOH章节；直接及间接三方依赖优先查知识库评估表，取表失败时使用内置表，缺少适用结论时提示自行确认 |
+| 废弃API迁移 | [废弃完整流程](references/deprecated/deprecated-api-adaptation.md)，11 步 | 应用入口，可限定注册模块/目录；独立HAR入口不在支持范围 |
+
+行为升级第 4 步按[方案类别约束](agents/upgrade-assess-change.md#方案类别约束)逐行评估。第 5 步仅提交 CLEAR_FIX 和 PARTIAL_FIX 的拟修改行，GUIDANCE_ONLY 和 UI_IMPACT_ONLY 在报告展示。来源已核验且未免评估的 null 类别 只扫描和评估，提示可能影响，需开发者自行处理，不给建议或方案。设备测试只验证获批且实际修改的行，或跳过。选择验证后，预演、正式运行和复验均自动同意被测应用协议、按需登录并授予其请求的权限，不追加询问。明确限制优先。支付、清除数据仍须另行授权。中断后先核对回执，避免重复操作。仅通过 `node scripts/upgrade/diff.mjs profile --project <工程>` 查看产品和 SDK 配置。不得输出完整签名配置或未脱敏的工程差异。
+
+**宿主用量。** 初始化时按[报告契约](templates/html-reports.md#任务与测试统计)绑定可用统计源。未绑定且有 OpenCode 直接子任务回执时，主 agent 首次接收评估结果就给 `import-assessment` 追加 `--child-session-id <子会话ID>`，`render` 自动核验并采集。漏登记时给 `render` 补传该参数。交付前核对渲染和验证回执的 `usage`，有来源时补录并重新核验。工具将任务总量写入 `report-usage.json`，无需手工划分阶段。禁止猜测会话、搜索其他任务或用文件时间估算。
+
+行为升级涉及 CPF KMP/CMP 时，按[KMP 补扫](references/upgrade/kmp-scan.md)确认范围，按[Kotlin 适配与构建验收](references/upgrade/kmp-adaptation.md)执行第 4 至 7 步。CPF 2.2 从 API 17 起复核已有调用。
 
 只加载当前功能的主流程；公共资料在流程指定的节点按路径读取。每条流程自己完整定义范围与版本、扫描/导入、评估与批准、修改、验证、失败返回和交付。目标选择、方案批准与设备授权以该流程为准，已明确的选择直接沿用。
 
@@ -72,24 +84,28 @@ Flutter 框架侧主要通过以下三处涉及原生 API，均不涉及本次�
 | 设备验证 | 按用户选择：不运行、修改后验证、前后对比 | 仅在用户明确要求时做单次验证 |
 | 范围外 | 通用接口版本可用性匹配 | 修改前后对比 |
 
-**行为扫描范围与规则包覆盖。** 当前 DevEco 的规则清单含推荐或可选条目时，scanner 合并两组并应用工程适用性判断。官网条目与完整规则包及已确认身份的清单条目比对。主 CSV 只读评估后、展示方案与冻结测试前，由用户决定是否[补充评估](references/upgrade/rule-gap-review.md)。需修改的条目在 U05 一并展示并单独登记批准及设备范围。跳过时 HTML 记录数量和决定。
+**同一工程的写入顺序。** 主 Agent 等上一条写入命令完成并核对回执后再写入。包括版本登记、筛选、准备分组、接收草稿、补评、批准、验证和报告。独立只读工作可以并行。遇到写入锁先等待原操作结束并回读进度，只重试尚未完成的操作。
+
+**行为扫描范围与规则包覆盖。** 当前 DevEco 的规则清单含推荐或可选条目时，scanner 合并两组并应用工程适用性判断。官网条目与完整规则包及已确认身份的清单条目比对。最后一批主表及 RNOH 第二轮任务派发后，主 Agent 按[自动补评说明](references/upgrade/rule-gap-review.md)亲自核对升级区间 (from, to] 内确认未覆盖的 SD2025020721034、328、SD2026032368425。无待派任务时直接核对。优先接收结果与补派，同一工程串行写入。第 3 步不展开缺规则清单。第 4.2 节由工具筛选，主 Agent 静默核对。聊天进度和交付均不播报缺规则总数、补评数量、候选 ID 清单或内部调度。其他未覆盖条目仅保留在底层扫描数据中，全流程不处理、不提示、不列入交付。补评不询问、不批准、不改码，结论与依据在「变更扫描」对应条目中展示。
 
 ## 使用内置工具
 
-任务数据的读取、统计和写入统一经内置工具完成。这些工具同时校验原表哈希、行身份和批准范围，所以它们的结果能与交付件对账；需要某个统计或数据时，先在下表找对应入口。
+除流程明确交给模型编辑的字段和草稿外，任务数据的读取、统计和写入统一经内置工具完成。这些工具同时校验原表哈希、行身份和批准范围，所以它们的结果能与交付件对账；需要某个统计或数据时，先在下表找对应入口。
+
+主 agent 直接维护的进度字段按[直接编辑本进度](templates/progress.md#直接编辑本进度)执行，每次写入后立即回读、比对并校验。
 
 | 需要 | 使用 |
 | --- | --- |
-| 环境与 SDK 路径 | 工程目标已知时运行 inspect-environment --task --mode --project --to --output，登记真实工具链覆盖。行为任务预检通过后，如无明确构建决定，按 U02 单独调用宿主提问工具询问是否检查 DevEco Studio 升级后的原工程编译情况，仅扫描评估也询问。安装路径由内置环境检查解析。直接复用返回的 sdkRoot/sdkDefaultRoot/sdkPackagePath |
+| 环境与 SDK 路径 | 工程目标已知时运行 inspect-environment --task --mode --project --to --output，登记真实工具链覆盖。行为任务预检通过后，如无明确构建决定，按第 2 步单独调用宿主提问工具询问是否检查 DevEco Studio 升级后的原工程编译情况，仅扫描评估也询问。安装路径由内置环境检查解析。直接复用返回的 sdkRoot/sdkDefaultRoot/sdkPackagePath |
 | 原始 CSV 读取、统计、完整分组只读输入、结果写入 | [内置 CSV 工具](scripts/csv/cli.mjs) |
 | 行为评估 | 评估 agent 编辑固定工具生成的独立草稿，check-assessment 只读校验，错误退回原评估者修正；主 agent 按[评估接收契约](templates/assessment-results.md)接收明确 rowId 集合 |
-| 方案与批准 | prepare-spec 生成方案明细与同组互斥做法；主 agent 将用户明确选择的做法 ID 填入 approvedItemIds |
-| 操作回执 | 导入、批准、处理更新和交付核对使用 --receipt-output 保存 UTF-8 回执，再用文件读取工具打开。其他命令（如 record-verification）不接受这个参数，结果直接从标准输出读取 |
+| 方案与批准 | prepare-spec 生成带编号的五章候选规格。同一业务决定的不同写法用 implementations 列明范围，统一批准。登记后 spec 只展示生效内容。inspect --spec 回读补充确认摘要，--item 核对批准范围。报告复用规格中的测试建议 |
+| 操作回执 | 分组准备、案例查询、导入、批准、验证登记、处理更新和交付核对用 `--receipt-output` 保存 UTF-8 回执，不用 Shell 重定向。其余命令按帮助读取标准输出 |
 | 处理状态 | 批准后用 draft-resolution 生成处理草稿，填写实际差异及剩余 next，经固定入口更新；说明性待办用 reviewOnly 核实关闭 |
 | 待处理统计 | csv validate 的 pendingGroups；逐行定位用 --details --output 保存诊断 |
 | 报告 | [内置报告工具](scripts/report/cli.mjs)的 render（省略 --data），同一次读取共同生成 CSV 与 HTML。它是独立入口，不是 CSV 工具的子命令 |
 | 构建 | 内置构建取证入口：在对应工程根安装依赖，成功后启动 Hvigor，保存完整日志和真实退出码。构建失败时逐条登记报错的原因与解决方案，报告按位置列出 |
-| 三方库分析 | third-party-lookup 加 --record，按库名、安装版本和目标 SDK 登记表内结论，未命中时核对已安装库的 target API |
+| 三方库分析（仅行为升级） | 扫描区间确定后自动查表登记，生成报告前自动核验和补查。优先查知识库评估表，按库名、安装版本和 SDK 升级区间登记表内结论，首次扫描独立采集每个安装实例的 target API。身份冲突时禁用表内结论，已核实的安装声明达标则归入不受影响，否则需自行确认 |
 
 数据只存一处：变更级背景和方案保存在 group.changeSummary，逐行结论保存在 rowResults，progress 登记决定、配置事实和验证引用，三方库的分析结论保存在 progress.thirdPartyReview。报告和结果表都从这几处生成，因此没有单独的报告 JSON 或 runtime 逐行结果 JSON 需要维护。判断由做出评估的 agent 写入草稿，主 agent 原样接收。具体参数与例外边界见下列公共资料。
 
@@ -98,9 +114,9 @@ Flutter 框架侧主要通过以下三处涉及原生 API，均不涉及本次�
 公共资料只维护一份，提供知识和方法；步骤顺序由主流程编排。
 
 - [版本契约](references/common/sdk-versions.md)：统一配置/打包字段、设备API家族与扫描版本。
-- [API保护与告警](references/common/compatibility.md)服务废弃迁移；[target升级兼容](references/upgrade/upgrade-compatibility.md)服务行为流程，HAR追加[宿主专题](references/upgrade/har-upgrade.md)，RNOH工程追加[RNOH专题](references/upgrade/rnoh-upgrade.md)。行为评估先查[案例索引](references/upgrade/upgrade-examples.md#案例索引)，命中时在分类前沿链接读完该案例的独立正文并核对实际触发/排除条件；只需读命中的案例。
-- [三方库依赖](references/common/third-party-libs.md)说明直接依赖、内置分析表的适用条件、待确认项与报告契约。
-- [编码规范](references/common/arkts-coding-standards.md)、[原生知识](references/common/native-adaptation.md)：按实际修改场景读取。
+- [API保护与告警](references/common/compatibility.md)服务废弃迁移；[target升级兼容](references/upgrade/upgrade-compatibility.md)服务行为流程，HAR追加[宿主专题](references/upgrade/har-upgrade.md)，RNOH工程追加[RNOH专题](references/upgrade/rnoh-upgrade.md)。行为评估、适配和验证需要案例时，按[案例查询说明](references/upgrade/case-lookup.md)执行查询，依据已核验的正文和工程事实判断适用条件。
+- [三方库依赖](references/common/third-party-libs.md)仅用于行为升级，说明直接及间接依赖、知识库和内置评估表的适用条件、待确认项与报告契约。
+- [编码规范](references/common/arkts-coding-standards.md)、[原生知识](references/common/native-adaptation.md)按实际修改场景读取。行为评估涉及生命周期、异步回调或状态覆盖关系时，主 agent 读取[鸿蒙运行时事实](references/common/arkts-coding-standards.md#鸿蒙运行时事实)，分派时将适用的事实及其适用条件一并传给评估者。
 - [真实验证方法](references/common/verification.md)、[功能取证](references/common/runtime-functional-tests.md)、[排错与继续](references/common/troubleshooting.md)：主流程决定何时执行、如何批准及返回哪里。
 - [通用进度](templates/progress.md)、[逐行结果格式](templates/results.md)：共享文件布局和基础字段；功能记录及报告组织由当前主流程定义。
 
@@ -130,16 +146,16 @@ Flutter 框架侧主要通过以下三处涉及原生 API，均不涉及本次�
 
 **交付目录。**
 
-- 本任务只有一个时间戳。upgrade/ 或 deprecated/ 按真实工程分目录，保存原始扫描、adapted-results-<独立批次ID>.csv、三方库清单取得时的 third-party-results-<独立批次ID>.csv、轻量进度和实际证据。
+- 本任务只有一个时间戳。upgrade/ 或 deprecated/ 按真实工程分目录，保存原始扫描、adapted-results-<独立批次ID>.csv、轻量进度和实际证据。仅行为升级取得三方库清单时额外交付 third-party-results-<独立批次ID>.csv。
 - 各功能根部有且仅有一份 api-adapt-report.html，首页汇总全部参与工程，正文按工程展开。
 - 内部资料在任务 .internal 下按功能、工程和扫描尝试隔离。
-- 行为另交付 spec.md 和按需生成的 test-report.html。
+- 行为另在工程目录交付 spec.md，实施后按[差异交付](references/upgrade/upgrade-diff.md)提供本次 `.diff`。测试报告按需在 upgrade/ 根部生成，与 api-adapt-report.html 同目录。
 
 **报告与结果表。**
 
-- D11/U09 直接调用内置固定报告工具，从任务当前状态共同生成 CSV 和 HTML，保留模板完整样式并从 CSV 生成明细。U08 由 runtime 依据同一次审计直接生成 HTML。三类报告都以 HTML 交付，方法见[HTML 报告](templates/html-reports.md)。
+- 废弃迁移第 11 步和行为适配第 9 步直接调用内置固定报告工具，从任务当前状态共同生成 CSV 和 HTML，保留模板完整样式并从 CSV 生成明细。行为适配第 8 步由 runtime 依据同一次审计直接生成 HTML。三类报告都以 HTML 交付，方法见[HTML 报告](templates/html-reports.md)。
 - 新行为扫描及结果 CSV 去掉 Fixed。行为结果依次追加评估结论、处理结论、处理说明、后续事项，设备截图置于末尾。评估结论与报告同源，详细证据保留在进度、分组和报告。
 
 **工具链阻断时先等待用户。** 预检或扫描遇到路径问题、版本不明或覆盖不足时，按[工具链不满足目标的处理规则](references/common/verification.md#工具链不满足目标时的提问)索取路径或询问复检决定。当前工程的扫描、评估与交付在同目标检查通过后继续。用户另外明确请求的版本差异查询或既有 CSV 核对使用对应的只读入口。
 
-**其他结局正常交付。** 零行、全无需修改、待批准、部分完成和因其他原因停止，都完成本功能的覆盖核对与实际文件交付。用户只查看 spec 并选择不实施时：保留评估分类，处理结论为未实施，源码和配置保持原样，交付完整评估文件；此路径没有修复后构建和设备验收，适配前编译按 U02 的选择执行。已有 IDE 日志可用于诊断。明确要求编译或选择前后对比时构建原工程，缺少已要求的回执记为缺口。旧记录只读核对，结论在本轮重新取得。
+**其他结局正常交付。** 零行、全无需修改、待批准、部分完成和因其他原因停止，都完成本功能的覆盖核对与实际文件交付。用户只查看 spec 并选择不实施时：保留评估分类，处理结论为未实施，源码和配置保持原样，交付完整评估文件；此路径没有修复后构建和设备验收，适配前编译按第 2 步的选择执行。已有 IDE 日志可用于诊断。明确要求编译或选择前后对比时构建原工程，缺少已要求的回执记为缺口。旧记录只读核对，结论在本轮重新取得。

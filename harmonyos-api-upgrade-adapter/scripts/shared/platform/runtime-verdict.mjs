@@ -22,3 +22,14 @@ export function acceptanceCounts(statuses) {
   return { status: failed ? 'FAIL' : values.length && passed === values.length ? 'PASS' : 'UNVERIFIED',
     selected: values.length, passed, failed, unverified: values.length - passed - failed };
 }
+
+// A source can share CSV bytes with another source. Their row identities remain independent.
+export function runtimeScopeCounts(selections, rawIds, executed) {
+  const keys = field => new Set(selections.flatMap(s=>(s[field] ?? s.rowIds)
+    .filter(id=>rawIds.includes(id)).map(id=>JSON.stringify([s.sourceId,id]))));
+  const authorized=keys('authorizedRowIds');
+  const planned=keys('rowIds');
+  return {authorized:authorized.size,planned:planned.size,
+    executed:[...authorized].filter(key=>executed.has(key)).length,
+    outside:rawIds.length*new Set(selections.map(s=>s.sourceId)).size-authorized.size};
+}

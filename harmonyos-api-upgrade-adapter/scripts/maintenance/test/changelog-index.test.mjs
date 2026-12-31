@@ -1,43 +1,64 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import { loadChangelogIndex } from '../../shared/platform/changelog-index.mjs';
-import { referenceDigest } from '../references/references.mjs';
+import { verifyReviewDocuments } from '../../shared/platform/changelog-assessment.mjs';
+import { catalogFromIndex, loadQueryCatalog, queryChanges } from '../../shared/platform/changelog-catalog.mjs';
+import { readChangelogMetadata } from '../../shared/platform/changelog-metadata.mjs';
+import { listFiles, portableRelative, sha256 } from '../../shared/io/fs-utils.mjs';
+import { renderQueryCsv } from '../../changelog/csv.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const referenceRoot = path.join(skillRoot, 'references', 'changelogs');
 
-test('bundled corpus has 24 intact ASCII-named source documents under seven API13+ versions', async () => {
+test('bundled v2 corpus preserves all declared changes, version queries and CSV evidence', async () => {
   const index = await loadChangelogIndex(referenceRoot);
-  const versions = (await readdir(referenceRoot, { withFileTypes: true })).filter(entry => !['.DS_Store', 'changelogs-index.json'].includes(entry.name));
-  assert.equal(versions.length, 7);
-  assert.ok(!versions.some(entry => entry.name === '5.0.0(12)'));
-  assert.ok(versions.every(entry => entry.isDirectory()));
-  const actual = [];
-  for (const version of versions) {
-    const files = (await readdir(path.join(referenceRoot, version.name), { withFileTypes: true }))
-      .filter(entry => entry.name !== '.DS_Store');
-    assert.ok(files.length > 0);
-    assert.ok(files.every(entry => entry.isFile() && entry.name.endsWith('.md')));
-    actual.push(...files.map(entry => path.posix.join(version.name, entry.name)));
+  assert.equal(index.schemaVersion, 2);
+  assert.ok(index.documents.every(entry => Number.isFinite(Date.parse(entry.mdUpdatedAt))));
+  const files = await listFiles(referenceRoot, file => file.endsWith('.md'));
+  assert.equal(files.length, 195);
+  assert.deepEqual(files.map(file => portableRelative(referenceRoot, file)).sort(), index.documents.map(entry => entry.path).sort());
+  assert.equal(index.documents.filter(entry => entry.noAdaptationRequired === true).length, 9);
+  for (const doc of index.documents) {
+    const lines = (await readFile(path.join(referenceRoot, doc.path), 'utf8')).split(/\r?\n/);
+    assert.equal(readChangelogMetadata(lines)?.get('title'), doc.title, doc.path);
   }
-  assert.equal(index.documents.length, 24);
-  assert.deepEqual(actual.sort(), index.documents.map(entry => entry.path).sort());
-  assert.equal(new Set(actual.map(file => file.toLowerCase())).size, 24);
-  assert.ok(actual.every(file => /^[\x20-\x7e]+$/.test(file)));
-  assert.equal(index.overview.length, 195);
-  assert.ok(index.overview.every(entry => entry.version !== '5.0.0(12)'));
-  assert.ok(index.overview.every(entry => !Object.hasOwn(entry, 'originalSourceReference')));
-  for (const document of index.documents) {
-    assert.deepEqual(Object.keys(document).sort(), ['path', 'sha256']);
-    const file = path.join(referenceRoot, document.path);
-    assert.equal(await referenceDigest(file), document.sha256, document.path);
-    const text = await readFile(file, 'utf8');
-    for (const field of ['变更原因', '变更影响', '适配指导']) assert.ok(text.includes(`**${field}**`), document.path);
-  }
+  const current = await loadQueryCatalog(referenceRoot, index, { includeText: true });
+  const auxiliaryPicture = queryChanges(current, { version: '5.0.2(14) Beta1' }).entries.filter(entry => entry.changeId === '237');
+  assert.deepEqual(auxiliaryPicture.map(entry => entry.document), ['237.md']);
+  assert.deepEqual(auxiliaryPicture[0].changeIds, [
+    'imagecomponentoh_auxiliarypicturenative_setinfo接口行为变更',
+    'imagecomponentsetauxiliarypictureinfo接口行为变更',
+  ]);
+  assert.match(auxiliaryPicture[0].text, /### C 示例[\s\S]+OH_AuxiliaryPictureNative_SetInfo\(/);
+  assert.match(auxiliaryPicture[0].text, /### ArkTS 示例[\s\S]+auxiliaryPicture\?\.setAuxiliaryPictureInfo\(/);
+  for (const [query, count] of [
+    [{ from: 12, to: 26 }, 195],
+    [{ version: '6.1.0(23) Beta1' }, 7],
+    [{ version: '26.0.0 Beta2' }, 2],
+    [{ version: '26.0.0 Release' }, 7],
+    [{ version: 18, kit: 'UX 视觉/交互' }, 3],
+    [{ from: '5.0.1(13) Beta3', to: '5.1.0(18) Release' }, 95],
+  ]) assert.equal(queryChanges(current, query).total, count);
+  const csv = renderQueryCsv(queryChanges(current, { from: 12, to: 26 }).entries);
+  assert.equal(sha256(csv), '7a0a04aae0967deb61ddd61b1483cfa46b00485400c30c1a5a1e7fe4f291325d');
+  const compileCheck = queryChanges(current, { version: '6.1.0(23) Beta1' }).entries.find(entry => entry.changeId === 'SD1025661813478');
+  assert.equal(compileCheck.document, 'SD1025661813478.md');
+  assert.match(compileCheck.text, /cannot be applied to a Function-type variable/);
+});
+
+test('scan metadata matches the validated catalog and supplementary review checks only selected chapters', async () => {
+  const index = await loadChangelogIndex(referenceRoot);
+  const catalog = catalogFromIndex(index);
+  const full = await loadQueryCatalog(referenceRoot, index);
+  assert.deepEqual(catalog.entries, full.entries.map(({ endLine, ...entry }) => entry));
+  const entry = catalog.entries.find(item => item.changeId === 'SD1025661813478');
+  const snapshots = await verifyReviewDocuments(catalog, [entry, entry]);
+  assert.deepEqual(snapshots.map(item => path.basename(item.file)), ['changelogs-index.json', entry.document]);
+  await assert.rejects(verifyReviewDocuments(catalog, [{ ...entry, documentSha256: '0'.repeat(64) }]), /索引不一致/);
 });
 
 test('current document paths handle Windows separators and reject unsafe or duplicate identities', async t => {

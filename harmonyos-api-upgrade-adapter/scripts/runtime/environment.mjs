@@ -36,7 +36,7 @@ function requirements(bytes) {
 }
 
 // Default is read-only/offline. A missing environment requires separate download consent.
-export async function ensureEnvironment({ install = false, downloadConsent, python, uv } = {}, {
+export async function ensureEnvironment({ install = false, prerequisites = false, downloadConsent, python, uv } = {}, {
   home = os.homedir(), platform = process.platform, arch = process.arch, env = process.env,
   invoke = runProcess, requirementsFile, projectRoot = process.cwd(), onOutput = () => {},
 } = {}) {
@@ -53,9 +53,17 @@ export async function ensureEnvironment({ install = false, downloadConsent, pyth
   const baseEnv = { ...env, PIP_CACHE_DIR: path.join(paths.cache, 'pip'), UV_CACHE_DIR: path.join(paths.cache, 'uv'),
     UV_HTTP_TIMEOUT: '30', UV_HTTP_RETRIES: '1', PYTHONNOUSERSITE: '1' };
   for (const name of ['PIP_TARGET', 'PIP_PREFIX', 'PIP_USER', 'UV_PROJECT', 'UV_WORKING_DIR', 'VIRTUAL_ENV']) delete baseEnv[name];
-  const probe = async (executable, command, prefix = []) => {
-    const r = await invoke(executable, [...prefix, '-I', '-B', helper, command, ...(command === 'verify' ? [requirementsFile] : [])],
-      { cwd: path.dirname(helper), env: baseEnv, timeoutMs: 30_000 });
+  const probe = async (executable, command, fresh = false) => {
+    const timeoutMs = fresh ? 180_000 : 30_000;
+    const startedAt = new Date().toISOString();
+    const r = await invoke(executable, ['-I', '-B', helper, command, ...(command === 'verify' ? [requirementsFile] : [])],
+      { cwd: path.dirname(helper), env: baseEnv, timeoutMs, detached: fresh });
+    if (fresh) {
+      receipt.probes.push({ phase: command, timeoutMs, startedAt, finishedAt: new Date().toISOString(),
+        exitCode: r.exitCode, errorCode: r.errorCode, timedOut: !!r.timedOut });
+      if (r.errorCode === 'PROCESS_TIMEOUT' && r.events?.some(event => event.type === 'close') &&
+          !r.termination?.warning && !r.termination?.error) return null;
+    }
     requireCommandSuccess(r, executable);
     return JSON.parse(r.stdout);
   };
@@ -85,6 +93,44 @@ export async function ensureEnvironment({ install = false, downloadConsent, pyth
     if (!downloadConsent.approved) return { ...missing, status: 'SKIPPED', downloadConsent,
       warning: '本地 Python/Hypium 环境不可用，且用户未同意下载安装，无法进行前后对比验证。本次跳过设备验证流程，其他已授权流程继续。' };
   }
+  async function basePython(command, executable, prefix = []) {
+    try {
+      const r = await command(executable, [...prefix, '-I', '-B', helper, 'python']);
+      if (!success(r)) return;
+      const data = JSON.parse(r.stdout);
+      if (!compatible(data) || !path.isAbsolute(data.baseExecutable)) return;
+      const physical = await realpath(data.baseExecutable);
+      const project = await realpath(projectRoot);
+      if (!samePath(project, await realpath(home)) && relativePathInside(project, physical) !== null) return;
+      return physical;
+    } catch (error) { receipt?.commands.push({ executable, error: error.message }); }
+  }
+  async function findTools(command) {
+    const candidates = [...new Set([python, env.RUNTIME_PYTHON, ...(platform === 'win32' ? ['python', 'python3'] : ['python3.13', 'python3.12', 'python3'])].filter(Boolean))]
+      .map(executable => ({ executable, prefix: [] }));
+    if (platform === 'win32') candidates.push({ executable: 'py', prefix: ['-3.13'] }, { executable: 'py', prefix: ['-3.12'] });
+    let base;
+    for (const candidate of candidates) { base = await basePython(command, candidate.executable, candidate.prefix); if (base) break; }
+    let uvExecutable;
+    for (const candidate of [...new Set([uv, path.join(home, '.local', 'bin', platform === 'win32' ? 'uv.exe' : 'uv'), 'uv'].filter(Boolean))]) {
+      const r = await command(candidate, ['--version']);
+      if (success(r)) { uvExecutable = candidate; break; }
+    }
+    if (!base && uvExecutable) {
+      for (const version of ['3.13', '3.12']) {
+        const r = await command(uvExecutable, ['--no-config', 'python', 'find', '--no-project', '--no-python-downloads', version]);
+        if (success(r)) base = await basePython(command, r.stdout.trim());
+        if (base) break;
+      }
+    }
+    return { base, uvExecutable };
+  }
+  if (!install && prerequisites) {
+    const { base, uvExecutable } = await findTools((executable, args) =>
+      invoke(executable, args, { cwd: path.dirname(helper), env: { ...baseEnv, UV_OFFLINE: '1', UV_NO_CACHE: '1' }, timeoutMs: 10_000 }));
+    return { ...missing, status: 'MISSING', prerequisites: { python: base ?? null, uv: uvExecutable ?? null,
+      needsPythonDownload: !base, missingUvForDownload: !base && !uvExecutable } };
+  }
   if (!install) return { ...missing, status: 'MISSING' };
   if (downloadConsent?.approved !== true) return { ...missing, status: 'AWAITING_CONSENT',
     warning: '本地 Python/Hypium 环境不可用；须先取得用户对下载 Python（如需）、Hypium 及依赖并安装到用户目录的明确同意。尚未下载，不进入设备验证流程，其他已授权流程可继续。' };
@@ -101,7 +147,7 @@ export async function ensureEnvironment({ install = false, downloadConsent, pyth
     await mkdir(attempt, { recursive: true });
     await writeFile(path.join(attempt, 'requirements-lock.txt'), bytes, { flag: 'wx' });
     receipt = { schemaVersion: 1, startedAt: new Date().toISOString(), lockSha256: hash, profile: profile.id,
-      platform, arch, downloadConsent, sourceBuildAllowlist: ['xdevice'], status: 'INSTALLING', commands: [] };
+      platform, arch, downloadConsent, sourceBuildAllowlist: ['xdevice'], status: 'INSTALLING', commands: [], probes: [] };
     async function command(executable, args, { timeoutMs = 30_000, commandEnv = baseEnv } = {}) {
       const id = String(receipt.commands.length), out = path.join(attempt, id + '.stdout.log'), err = path.join(attempt, id + '.stderr.log');
       const stdout = openSync(out, 'wx'), stderr = openSync(err, 'wx');
@@ -116,42 +162,15 @@ export async function ensureEnvironment({ install = false, downloadConsent, pyth
       await atomicWrite(path.join(attempt, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
       return r;
     }
-    const candidates = [...new Set([python, env.RUNTIME_PYTHON, ...(platform === 'win32' ? ['python', 'python3'] : ['python3.13', 'python3.12', 'python3'])].filter(Boolean))]
-      .map(executable => ({ executable, prefix: [] }));
-    if (platform === 'win32') candidates.push({ executable: 'py', prefix: ['-3.13'] }, { executable: 'py', prefix: ['-3.12'] });
-    let base;
-    async function accept(executable, prefix = []) {
-      try {
-        const r = await command(executable, [...prefix, '-I', '-B', helper, 'python']);
-        if (!success(r)) return;
-        const data = JSON.parse(r.stdout);
-        if (!compatible(data) || !path.isAbsolute(data.baseExecutable)) return;
-        const physical = await realpath(data.baseExecutable);
-        const project = await realpath(projectRoot);
-        if (!samePath(project, await realpath(home)) && relativePathInside(project, physical) !== null) return;
-        base = physical;
-      } catch (error) { receipt.commands.push({ executable, error: error.message }); }
-    }
-    for (const candidate of candidates) { await accept(candidate.executable, candidate.prefix); if (base) break; }
-    let uvExecutable;
-    for (const candidate of [...new Set([uv, path.join(home, '.local', 'bin', platform === 'win32' ? 'uv.exe' : 'uv'), 'uv'].filter(Boolean))]) {
-      const r = await command(candidate, ['--version']);
-      if (success(r)) { uvExecutable = candidate; break; }
-    }
+    const { base: localBase, uvExecutable } = await findTools(command);
+    let base = localBase;
     if (!base && uvExecutable) {
-      for (const version of ['3.13', '3.12']) {
-        const r = await command(uvExecutable, ['--no-config', 'python', 'find', '--no-project', '--no-python-downloads', version]);
-        if (success(r)) await accept(r.stdout.trim());
-        if (base) break;
-      }
-      if (!base) {
-        const managedEnv = { ...baseEnv, UV_PYTHON_INSTALL_DIR: paths.pythonStore };
-        const r = await command(uvExecutable, ['--no-config', 'python', 'install', '3.13', '--no-bin', '--no-registry'],
-          { timeoutMs: 300_000, commandEnv: managedEnv });
-        requireCommandSuccess(r, '下载用户级 Python');
-        const located = await command(uvExecutable, ['--no-config', 'python', 'find', '--no-project', '--no-python-downloads', '3.13'], { commandEnv: managedEnv });
-        requireCommandSuccess(located, '查找用户级 Python'); await accept(located.stdout.trim());
-      }
+      const managedEnv = { ...baseEnv, UV_PYTHON_INSTALL_DIR: paths.pythonStore };
+      const r = await command(uvExecutable, ['--no-config', 'python', 'install', '3.13', '--no-bin', '--no-registry'],
+        { timeoutMs: 300_000, commandEnv: managedEnv });
+      requireCommandSuccess(r, '下载用户级 Python');
+      const located = await command(uvExecutable, ['--no-config', 'python', 'find', '--no-project', '--no-python-downloads', '3.13'], { commandEnv: managedEnv });
+      requireCommandSuccess(located, '查找用户级 Python'); base = await basePython(command, located.stdout.trim());
     }
     requireValue(base, '未找到独立于项目且平台/架构匹配的 Python 3.12/3.13；自动下载 Python 需要本机已有 uv，请先安装 uv 后重试');
     const venv = path.join(attempt, 'venv'), interpreter = path.join(venv, platform === 'win32' ? 'Scripts' : 'bin', platform === 'win32' ? 'python.exe' : 'python');
@@ -168,7 +187,16 @@ export async function ensureEnvironment({ install = false, downloadConsent, pyth
       ? ['--no-config', 'pip', 'check', '--python', interpreter]
       : ['-I', '-B', '-m', 'pip', 'check']), '检查完整依赖约束');
     // Publish only after an offline full-version/import check; never relocate a venv.
-    const health = await probe(interpreter, 'verify');
+    const physicalVenv = await realpath(venv);
+    const physicalInterpreter = await realpath(interpreter);
+    let health = await probe(interpreter, 'verify', true);
+    if (!health) {
+      requireValue(samePath(physicalVenv, await realpath(venv)) && samePath(physicalInterpreter, await realpath(interpreter))
+        && sha256(await readFile(lock)) === hash && sha256(await readFile(requirementsFile)) === hash,
+        '首次校验超时后环境或依赖锁已变化，停止复核');
+      health = await probe(interpreter, 'verify', true);
+      requireValue(health, 'PROCESS_TIMEOUT：同一环境两次校验超时，停止复核');
+    }
     const actual = new Map(Object.entries(health.packages ?? {}).map(([k, v]) => [normalize(k), v]));
     requireValue(compatible(health) && samePath(health.prefix, await realpath(venv)) && [...pins].every(([k, v]) => actual.get(k) === v), '安装后平台、架构或依赖校验失败');
     receipt.status = 'READY'; receipt.finishedAt = new Date().toISOString();

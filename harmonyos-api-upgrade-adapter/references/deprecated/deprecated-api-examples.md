@@ -1,6 +1,6 @@
 # 按Kit分类的废弃API迁移说明与样例
 
-由废弃流程D05/D07按准确命中接口读取。Context/UIContext的获取、注入、服务及全局UI接口替换集中于[Context迁移专题](context-migration.md)。
+由废弃流程第 5、7 步按准确命中接口读取。Context/UIContext的获取、注入、服务及全局UI接口替换集中于[Context迁移专题](context-migration.md)。
 
 以下代码分别展示迁移前后模块或函数，只表示已满足替代版本前提的接口变化；完整低版本处理引用[兼容指南](../common/compatibility.md#迁移调用的版本与回退)，异常/Promise/失败传播引用[编码规范](../common/arkts-coding-standards.md#异常异步与-api-迁移)。表中版本对应准确接口与重载，不能将废弃版本当作替代起点。片段不表示设备验证通过。
 

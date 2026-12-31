@@ -7,7 +7,7 @@ export const rnohConclusionLabels = Object.freeze({ NOT_AFFECTED: '不影响 RN 
   NEEDS_DEVICE_VERIFICATION: '需真机验证', EVIDENCE_GAP: '证据不足' });
 
 /**
- * U04a 的核对对象：框架整体影响规则和没有 RNOH 规则的官方条目。非 RNOH 工程或未完成 RNOH 检索时返回 null。
+ * 第 4.1 节的核对对象：框架整体影响规则和没有 RNOH 规则的官方条目。非 RNOH 工程或未完成 RNOH 检索时返回 null。
  * 三方 RN 鸿蒙库无法由扫描枚举，用 lib:<库名> 作为可选的附加条目登记。
  */
 export function rnohReviewTargets(scanMetadata) {
@@ -26,7 +26,7 @@ export function rnohReviewTargets(scanMetadata) {
 
 export const rnohReviewBasis = targets => sha256(JSON.stringify(targets.map(target => target.id)));
 
-/** 汇总 U04a 登记状态：每个条目要么在某个成组排除里，要么有一条独立结论，否则待核对。 */
+/** 汇总第 4.1 节登记状态：每个条目要么在某个成组排除里，要么有一条独立结论，否则待核对。 */
 export function readRnohReviews(scanMetadata, progress = {}) {
   const targets = rnohReviewTargets(scanMetadata);
   if (!targets) return null;
@@ -42,7 +42,7 @@ export function readRnohReviews(scanMetadata, progress = {}) {
   const libraries = reviews.filter(review => review.id.startsWith(RNOH_LIBRARY_PREFIX));
   const pending = entries.filter(entry => entry.pending).length, gaps = [];
   if (stale) gaps.push('RNOH 补充核对清单已变化，原登记结论不再沿用，需按当前扫描结果重新登记');
-  if (pending) gaps.push(`RNOH 无规则条目补充核对（U04a）尚有 ${pending} 项未登记结论`);
+  if (pending) gaps.push(`RNOH 无规则条目补充核对（第 4.1 节）尚有 ${pending} 项未登记结论`);
   for (const review of reviews) if (['NEEDS_DEVICE_VERIFICATION', 'EVIDENCE_GAP'].includes(review.conclusion)) {
     const title = entries.find(entry => entry.id === review.id)?.title ?? review.id;
     gaps.push(`RNOH 补充核对 · ${title}：${rnohConclusionLabels[review.conclusion]}`);

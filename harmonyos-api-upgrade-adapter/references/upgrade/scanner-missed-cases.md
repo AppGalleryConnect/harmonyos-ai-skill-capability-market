@@ -8,7 +8,6 @@
 | --- | --- | --- |
 | The V1 decorator … cannot be applied to a Function-type variable | [状态管理 V1 函数字段](#状态管理-v1-函数字段) | 必须确认诊断中的装饰器、字段及真实函数类型 |
 | The service widget file contains one or more references to HSPs | [卡片引用 HSP](#卡片引用-hsp) | 结合卡片入口和直接/传递依赖，普通应用使用 HSP 不等于该问题 |
-| Property 'getState' is missing … CustomDialogController | [控制器字面量初始化](#customdialogcontroller-字面量初始化) | 其他类型的同名缺失属性不能套用 |
 | 用户报告依赖混淆开关失效、升级后发布包混淆结果或运行行为变化 | [依赖混淆规则合并](#依赖混淆规则合并) | 无固定 build error；不能只因发布失败或包变大就认定 |
 
 ## 使用方法
@@ -21,7 +20,7 @@
 
 ## 状态管理 V1 函数字段
 
-**来源与条件**：[6.1.0(23) 官方完整章节](../changelogs/6.1.0(23)/changes-for-all-apps.md#新增状态管理v1校验报错)。该条增加编译校验：自定义组件 struct 中，状态管理 V1 装饰器不能装饰 Function/函数签名类型字段。按真实编译器诊断确认，不拿装饰器自身 since 或 target 隔离推定是否报错。
+**来源与条件**：[6.1.0(23) Beta1 官方完整章节](../changelogs/SD1025661813478.md)。该条增加编译校验：自定义组件 struct 中，状态管理 V1 装饰器不能装饰 Function/函数签名类型字段。按真实编译器诊断确认，不拿装饰器自身 since 或 target 隔离推定是否报错。
 
 **错误特征**：
 
@@ -90,57 +89,9 @@ The service widget file contains one or more references to HSPs.
 
 **验证**：真实完整构建，确认具体诊断消失及实际依赖/产物确已变化；按授权回归卡片渲染、刷新、点击跳转及依赖初始化，普通入口和原 HSP 也保留回归范围。只改 import 文本或改配置字段不能证明实际消费已切换。
 
-## CustomDialogController 字面量初始化
-
-**来源与条件**：[6.0.0(20) Beta1 官方完整章节](../changelogs/6.0.0(20)/beta1-os-api-behavior-changes.md#使用字面量初始化customdialogcontroller类实例导致的编译行为变更)。类新增成员后，原先 `{ open() {}, close() {} }` 形式不能满足真实类声明；根据当前 SDK 与诊断判断，不用运行时版本分支掩盖编译类型错误。
-
-**错误特征**：
-
-```text
-Property 'getState' is missing in type '{ open(): void; close(): void; }' but required in type 'CustomDialogController'.
-```
-
-核对接收者确为 SDK CustomDialogController。无关接口也缺 getState、普通业务对象或真实 SDK 与文档不一致时，不自动套用。
-
-**最小方案**：使用真实构造器并保留原 builder、取消回调和显示配置。下面是具有 builder 的最小示例，而不是无参 new 或补空 getState：
-
-```ts
-@CustomDialog
-struct ExampleDialog {
-  controller: CustomDialogController;
-
-  build() {
-    Column() {
-      Text('示例弹窗')
-      Button('关闭')
-        .onClick(() => {
-          this.controller.close();
-        })
-    }
-  }
-}
-
-@Entry
-@Component
-struct DialogExample {
-  private dialogController: CustomDialogController = new CustomDialogController({
-    builder: ExampleDialog()
-  });
-
-  build() {
-    Button('打开')
-      .onClick(() => {
-        this.dialogController.open();
-      })
-  }
-}
-```
-
-**误匹配与验证**：不要给对象补空 getState、伪造返回值或强转为类来消除报错；也不能将原本的测试替身/业务接口强行变成真实 UI 弹窗，应按该场景重设类型边界。构建后核对打开、关闭、取消、重复打开和原生命周期/资源清理，不因使用构造器而覆盖原弹窗配置。
-
 ## 依赖混淆规则合并
 
-**来源与条件**：[5.1.0(18) 官方完整章节](../changelogs/5.1.0(18)/os-api-behavior-changes.md#默认不合并依赖混淆规则变更说明)。以真实编译工具链规则为准，不能把章节中的接口起始 API10 当行为门槛，也不能仅凭 target 值判断混淆合并规则。
+**来源与条件**：[5.1.0(18) 官方完整章节](../changelogs/339.md)。以真实编译工具链规则为准，不能把章节中的接口起始 API10 当行为门槛，也不能仅凭 target 值判断混淆合并规则。
 
 **异常特征**：没有固定编译报错。这项变化可能在构建通过后改变发布产物的混淆效果；仅在用户明确报告相关异常时查阅，不因没有 error 就认定不受影响，也不为本例编造错误码。
 

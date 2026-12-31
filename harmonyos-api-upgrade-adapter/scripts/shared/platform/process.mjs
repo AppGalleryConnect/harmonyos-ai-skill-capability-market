@@ -96,7 +96,7 @@ export async function terminateProcessTree(child, {
 
 export function processDiagnostics(result) {
   return Object.fromEntries(['invocation', 'pid', 'detached', 'events', 'stdoutBytes', 'stderrBytes', 'lastOutputAt',
-    'durationMs', 'termination', 'errorCode'].map(key => [key, result[key] ?? null]));
+    'durationMs', 'startedAt', 'finishedAt', 'timeoutMs', 'budgetExceeded', 'termination', 'errorCode'].map(key => [key, result[key] ?? null]));
 }
 
 export function runProcess(command, args = [], options = {}) {
@@ -118,9 +118,12 @@ export function runProcess(command, args = [], options = {}) {
       settled = true;
       clearTimeout(timer); clearTimeout(idleTimer); clearTimeout(drainTimer); clearTimeout(cleanupTimer);
       if (forced) { child.stdout?.destroy(); child.stderr?.destroy(); child.unref(); }
-      resolve({ stdout, stderr, timedOut, exitCode: errorCode === 'SPAWN_FAILED' ? null : child.exitCode, signal: child.signalCode, error, errorCode,
+      const ended = Date.now(), timeoutMs = options.timeoutMs ?? null;
+      resolve({ startedAt: new Date(started).toISOString(), finishedAt: new Date(ended).toISOString(),
+        timeoutMs, budgetExceeded: timeoutMs > 0 && ended - started > timeoutMs,
+        stdout, stderr, timedOut, exitCode: errorCode === 'SPAWN_FAILED' ? null : child.exitCode, signal: child.signalCode, error, errorCode,
         invocation, pid: child.pid ?? null, detached, events: [...events], stdoutBytes, stderrBytes,
-        lastOutputAt, durationMs: Date.now() - started, termination });
+        lastOutputAt, durationMs: ended - started, termination });
     };
     const stop = async (code, message) => {
       if (settled || stopping) return;

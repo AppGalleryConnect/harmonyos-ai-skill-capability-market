@@ -1,25 +1,19 @@
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { collectGraph } from './dependency-graph.mjs';
 import { parseJson5 } from '../../shared/format/json5.mjs';
-import { listFiles, portableRelative, sha256 } from '../../shared/io/fs-utils.mjs';
-import { samePath } from '../../shared/platform/paths.mjs';
+import { portableRelative, sha256 } from '../../shared/io/fs-utils.mjs';
+import { portablePath, samePath } from '../../shared/platform/paths.mjs';
 import { isThirdPartyAnalysisVersion } from '../../shared/platform/third-party-analysis.mjs';
-import { THIRD_PARTY_DIRECT_SCOPE } from '../../shared/format/third-party-results.mjs';
+import { requireFullInventory, THIRD_PARTY_ALL_SCOPE, THIRD_PARTY_SCHEMA_VERSION } from '../../shared/format/third-party-results.mjs';
 import { apiLevelOf } from '../../shared/platform/version.mjs';
-import { SOURCE_EXCLUDED, inside, sourceDiscoveryRoots } from '../../shared/platform/source-scope.mjs';
-
-// Closed-source and prebuilt libraries cannot be source-scanned for behavior changes. This
-// inventory records facts only (names, versions, declared API coverage, which packages ship
-// implementation source); whether a source library uses the affected APIs is a separate pass.
-export const THIRD_PARTY_SCHEMA_VERSION = 3;
-export const THIRD_PARTY_FORM_LABELS = Object.freeze({ SOURCE: '源码', BINARY: '二进制', LOCAL_HAR: '本地 HAR', LOCAL_MODULE: '本地模块' });
-export const THIRD_PARTY_COVERAGE_LABELS = Object.freeze({ BELOW_TARGET: '低于目标', MEETS_TARGET: '达标', UNDECLARED: '未声明' });
-export const THIRD_PARTY_ANALYSIS_LABELS = Object.freeze({ LISTED_ONLY: '仅列举', ANALYSIS_ELIGIBLE: '源码可用·待分析', ANALYZED: '已分析' });
+import { SOURCE_EXCLUDED, inside, projectModules, sourceDiscoveryRoots } from '../../shared/platform/source-scope.mjs';
 
 const RNOH_PACKAGE_PREFIXES = ['@rnoh/', '@react-native-oh/'];
-// System libraries are guaranteed by the system side: they are neither listed nor analyzed.
-const SYSTEM_LIBRARIES = new Set(['@ohos/hypium']);
+// Only these testing packages are excluded by name.
+const SYSTEM_LIBRARIES = new Set(['@ohos/hypium', '@ohos/hamock']);
 const DEPENDENCY_SECTIONS = [['dependencies', 'Dependencies'], ['devDependencies', 'DevDependencies'], ['dynamicDependencies', 'DynamicDependencies']];
+const COMPOSE_BRIDGE_TYPES = ['libskikobridge', 'libcompose_arkui_utils'];
 
 export const isRnohPackage = name => RNOH_PACKAGE_PREFIXES.some(prefix => String(name ?? '').startsWith(prefix));
 export const isSystemLibrary = name => SYSTEM_LIBRARIES.has(String(name ?? '').trim());
@@ -36,20 +30,26 @@ async function isDirectory(file) {
   });
 }
 
-// A package carries source when it ships implementation files anywhere in its own tree: ArkTS/TS/JS
-// for script libraries (an npm package has no src/main/ets at all), C/C++ for native ones. A
-// bytecode HAR publishes only declarations next to its .abc, so declarations, build scripts and the
-// examples/tests directories of a package do not count.
-const IMPLEMENTATION_FILE = /\.(?:ets|ts|js|mjs|cjs|c|cc|cpp|cxx|h|hpp)$/i;
 const DECLARATION_FILE = /\.d\.(?:ts|ets)$/i;
-const BUILD_SCRIPT = new Set(['hvigorfile.ts', 'BuildProfile.ets']);
-const NON_SOURCE_DIRECTORIES = new Set([...SOURCE_EXCLUDED, 'tests', '__tests__', '__mocks__', '__snapshots__', '__fixtures__',
-  'example', 'examples', 'demo', 'demos', 'mock', 'mocks', 'stubs', 'docs']);
 
-const packageSources = packageRoot => listFiles(packageRoot,
-  file => IMPLEMENTATION_FILE.test(file) && !DECLARATION_FILE.test(file) && !BUILD_SCRIPT.has(path.basename(file)),
-  directory => !path.basename(directory).startsWith('.') && !NON_SOURCE_DIRECTORIES.has(path.basename(directory)),
-  { allowMissing: true });
+// A declaration next to runtime files is common in HARs. Only accept a complete
+// tree of declarations and inert package metadata. Never follow links.
+async function hasOnlyDeclarationFiles(root) {
+  const pending = [root];
+  let found = false;
+  while (pending.length) {
+    const directory = pending.pop();
+    const items = await readdir(directory, { withFileTypes: true }).catch(() => null);
+    if (!items) return false;
+    for (const item of items) {
+      if (item.isDirectory()) pending.push(path.join(directory, item.name));
+      else if (!item.isFile()) return false;
+      else if (DECLARATION_FILE.test(item.name)) found = true;
+      else if (!/^(?:oh-package\.json5|package\.json|(?:readme|licen[cs]e|notice|changelog)(?:\.txt|\.md)?|.+\.md)$/i.test(item.name)) return false;
+    }
+  }
+  return found;
+}
 
 const classifyDependency = (version) => !version.startsWith('file:') ? 'remote'
   : /\.(?:har|tgz)$/i.test(version) ? 'localHar' : 'localModule';
@@ -70,7 +70,8 @@ function moduleDependencies(manifest, lock) {
         if (typeof resolved.resolved === 'string' && resolved.resolved.startsWith('file:')) version = resolved.resolved;
         else if (!isFile && isThirdPartyAnalysisVersion(resolved.version)) version = resolved.version;
       }
-      return [name, { specifier, version }];
+      return [name, { specifier, version, fallback: resolved && (isFile || resolved.name === name) && typeof resolved.name === 'string'
+        ? { name: resolved.name, version: resolved.version, key } : undefined }];
     }))]));
 }
 
@@ -82,7 +83,7 @@ async function directDependenciesFromModules(project, root, sourceRoots, files, 
     const territory = physical && sourceRoots.find(directory => inside(directory, physical));
     if (!territory || path.relative(territory, physical).split(path.sep).some(part => SOURCE_EXCLUDED.has(part))) return null;
     const bytes = await readFile(physical).catch(error => {
-      if (['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code)) return null;
+      if (['ENOENT', 'ENOTDIR', 'EISDIR', 'EACCES', 'EPERM'].includes(error.code)) return null;
       throw error;
     });
     if (!bytes) return null;
@@ -97,10 +98,17 @@ async function directDependenciesFromModules(project, root, sourceRoots, files, 
       gaps.push(`${name === '.' ? '工程根目录' : name}的 oh-package.json5 缺失或不可读，无法确认直接依赖`);
       continue;
     }
-    if (!DEPENDENCY_SECTIONS.some(([section]) => Object.keys(manifest[section] ?? {}).length)) continue;
+    for (const [section] of DEPENDENCY_SECTIONS) if (manifest[section] != null && !isRecord(manifest[section])) {
+      gaps.push(`${name} 的 ${section} 声明无法解析`);
+      delete manifest[section];
+    }
+    if (!DEPENDENCY_SECTIONS.some(([section]) => Object.keys(manifest[section] ?? {}).length)) {
+      records[name] = { directory };
+      continue;
+    }
     const lock = await read(path.join(directory, 'oh-package-lock.json5'));
     const hasModuleLock = isRecord(lock?.specifiers) && isRecord(lock?.packages);
-    records[name] = { directory, hasModuleLock, ...moduleDependencies(manifest, hasModuleLock ? lock : null) };
+    records[name] = { directory, hasModuleLock, moduleLock: hasModuleLock ? lock : null, ...moduleDependencies(manifest, hasModuleLock ? lock : null) };
   }
   return records;
 }
@@ -115,13 +123,22 @@ const isProjectSourceDirectory = async (root, physicalRoot, sourceRoots, directo
   return !parts.some(part => SOURCE_EXCLUDED.has(part)) && sourceRoots.some(sourceRoot => inside(sourceRoot, absolute));
 };
 
-// ohpm extracts a file: HAR/TGZ into the project store and records the location in lock.packages;
-// only store paths inside the project are followed, anything else counts as not installed.
-const extractedStorePath = (root, packages, name, version) => {
-  const storePath = packages[`${name}@${version}`]?.storePath;
-  return typeof storePath === 'string' && inside(path.join(root, 'oh_modules'), path.resolve(root, storePath))
-    ? path.resolve(root, storePath) : null;
-};
+// Use only the already fingerprinted lock. Keep the package in the inventory even on a match.
+function composeBridgeEvidence(root, packages, { name, version, type }) {
+  if (type !== 'localHar' || !/\.har$/i.test(version)) return;
+  const key = `${name}@${version}`;
+  if (!Object.hasOwn(packages, key)) return name === '@cpf-kmp-cmp/compose' ? 'PACKAGE_NAME' : undefined;
+  const record = packages[key];
+  if (typeof record?.storePath !== 'string' || !isRecord(record.dependencies)) return;
+  const installation = path.resolve(root, portablePath(record.storePath));
+  if (!inside(path.join(root, 'oh_modules'), installation)) return;
+  const types = path.join(installation, 'oh_modules', ...name.split('/'), 'src', 'main', 'cpp', 'types');
+  const matches = COMPOSE_BRIDGE_TYPES.every(library => {
+    const declared = record.dependencies[`${library}.so`];
+    return typeof declared === 'string' && samePath(path.resolve(root, portablePath(declared)), path.join(types, library));
+  });
+  if (matches) return 'NATIVE_PATHS';
+}
 
 async function readInstalledManifest(store, physicalStore, installation, name) {
   const packageRoot = installation && path.join(installation, 'oh_modules', ...name.split('/'));
@@ -134,7 +151,12 @@ async function readInstalledManifest(store, physicalStore, installation, name) {
     return { packageRoot, readStatus: 'STORE_OUTSIDE_PROJECT' };
   if (!await isDirectory(physicalPackage)) return { packageRoot, readStatus: 'NOT_INSTALLED' };
   const file = path.join(packageRoot, 'src', 'main', 'module.json');
-  const physical = await existingPath(file);
+  let physical;
+  try { physical = await existingPath(file); }
+  catch (error) {
+    if (!['EACCES', 'EPERM', 'ELOOP'].includes(error.code)) throw error;
+    return { packageRoot, physicalPackage, readStatus: 'MODULE_JSON_UNREADABLE' };
+  }
   if (!physical) return { packageRoot, physicalPackage, readStatus: 'MODULE_JSON_MISSING' };
   if (!inside(physicalPackage, physical)) return { packageRoot, readStatus: 'STORE_OUTSIDE_PROJECT' };
   const bytes = await readFile(physical).catch(error => {
@@ -143,18 +165,23 @@ async function readInstalledManifest(store, physicalStore, installation, name) {
   });
   if (!bytes) return { packageRoot, physicalPackage, readStatus: 'MODULE_JSON_UNREADABLE' };
   const snapshot = { file, physical, hash: sha256(bytes) };
+  return { packageRoot, physicalPackage, snapshot, ...parseModuleDeclaration(bytes) };
+}
+
+function parseModuleDeclaration(bytes) {
   try {
     const app = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''))?.app ?? {};
     const apiVersions = { minAPIVersion: app.minAPIVersion ?? null, targetAPIVersion: app.targetAPIVersion ?? null,
       compileSdkVersion: app.compileSdkVersion ?? null, compileSdkType: app.compileSdkType ?? null };
-    return { packageRoot, physicalPackage, snapshot, apiVersions, targetApiLevel: apiLevelOf(apiVersions.targetAPIVersion), readStatus: 'OK' };
+    return { apiVersions, targetApiLevel: apiLevelOf(apiVersions.targetAPIVersion), readStatus: 'OK' };
   } catch {
-    return { packageRoot, physicalPackage, snapshot, readStatus: 'MODULE_JSON_UNPARSABLE' };
+    return { readStatus: 'MODULE_JSON_UNPARSABLE' };
   }
 }
 
 /** Read declarations only for the requested lock entries, bound to the scan's installed lock. */
 export async function readThirdPartyTargetDeclarations(projectRoot, inventory, libraries) {
+  requireFullInventory(inventory);
   const snapshots = [];
   const checks = new Map();
   if (!libraries.length) return { snapshots, checks };
@@ -166,24 +193,49 @@ export async function readThirdPartyTargetDeclarations(projectRoot, inventory, l
     || physicalLock && !inside(physicalStore, physicalLock))) {
     lockStatus = 'STORE_OUTSIDE_PROJECT';
   } else if (physicalLock) {
-    const bytes = await readFile(physicalLock);
-    const hash = sha256(bytes);
-    snapshots.push({ file: lockFile, physical: physicalLock, hash });
-    lockStatus = 'LOCK_CHANGED';
-    if (inventory.status === 'COMPLETE'
-      && inventory.fingerprint === sha256(JSON.stringify([[portableRelative(root, lockFile), hash]]))) {
-      packages = parseJson5(bytes.toString('utf8').replace(/^\uFEFF/, '')).packages ?? {};
+    const bytes = await readFile(physicalLock).catch(() => null);
+    if (bytes) {
+      const hash = sha256(bytes);
+      snapshots.push({ file: lockFile, physical: physicalLock, hash });
+      lockStatus = 'LOCK_CHANGED';
+      if (inventory.lockHash === hash) {
+        packages = parseJson5(bytes.toString('utf8').replace(/^\uFEFF/, '')).packages ?? {};
+      }
+    }
+  }
+  if (lockStatus === 'LOCK_CHANGED' && inventory.lockHash && inventory.graph) {
+    const refreshed = await refreshThirdPartyInventory(root, inventory);
+    if (refreshed.summary) {
+      snapshots.push(...refreshed.files);
+      const byId = new Map(refreshed.summary.libs.map(lib => [lib.id, lib]));
+      for (const lib of libraries) {
+        const next = byId.get(lib.id);
+        checks.set(lib.id, next ? scannedTarget(next) : { readStatus: 'LOCK_CHANGED', targetApiLevel: null });
+      }
+      return { snapshots, checks };
     }
   }
   for (const lib of libraries) {
     let result = { readStatus: lockStatus, targetApiLevel: null };
     if (lib.type === 'localModule') result.readStatus = 'SOURCE_OUTSIDE_PROJECT';
-    else if (lib.type !== 'localHar' && !lib.versionResolved) result.readStatus = 'VERSION_UNRESOLVED';
-    else if (packages) {
-      const recordedPath = packages[`${lib.name}@${lib.version}`]?.storePath;
-      const installation = typeof recordedPath === 'string' ? path.resolve(root, recordedPath)
-        : lib.type === 'localHar' ? null : path.join(store, '.ohpm', `${lib.name.replace(/\//g, '+')}@${lib.version}`);
-      const found = await readInstalledManifest(store, physicalStore, installation, lib.name);
+    else if (!lib.versionResolved && !lib.installation && !packages && lib.type !== 'localHar') result.readStatus = 'VERSION_UNRESOLVED';
+    else if (packages || (lib.installation && lib.manifestHash && lockStatus !== 'STORE_OUTSIDE_PROJECT')) {
+      const name = lib.installedName ?? lib.name;
+      const recordedPath = packages?.[`${name}@${lib.lockVersion ?? lib.version}`]?.storePath ?? lib.installation;
+      const installation = typeof recordedPath === 'string' ? path.resolve(root, portablePath(recordedPath))
+        : lib.type === 'localHar' || !lib.versionResolved ? null : path.join(store, '.ohpm', `${name.replace(/\//g, '+')}@${lib.version}`);
+      const found = await readInstalledManifest(store, physicalStore, installation, name);
+      if (lib.manifestHash && found.packageRoot) {
+        const file = path.join(found.packageRoot, 'oh-package.json5');
+        const physical = await existingPath(file);
+        const bytes = physical && found.physicalPackage && inside(found.physicalPackage, physical)
+          ? await readFile(physical).catch(() => null) : null;
+        if (!bytes || sha256(bytes) !== lib.manifestHash) {
+          checks.set(lib.id, { readStatus: 'LOCK_CHANGED', targetApiLevel: null });
+          continue;
+        }
+        snapshots.push({ file, physical, hash: lib.manifestHash });
+      }
       const raw = found.apiVersions?.targetAPIVersion;
       result = { readStatus: found.readStatus,
         targetAPIVersion: typeof raw === 'string' || typeof raw === 'number' ? raw : null,
@@ -193,7 +245,7 @@ export async function readThirdPartyTargetDeclarations(projectRoot, inventory, l
         result.evidence = { file: portableRelative(root, found.snapshot.file), sha256: found.snapshot.hash };
       }
     }
-    checks.set(`${lib.name}@${lib.version}`, result);
+    checks.set(lib.id ?? `${lib.name}@${lib.version}`, result);
   }
   return { snapshots, checks };
 }
@@ -205,7 +257,10 @@ export async function readThirdPartyTargetDeclarations(projectRoot, inventory, l
  * source directory inside the project's own source territory is project code, not a library:
  * it is counted in localModuleCount and never listed.
  */
-export async function detectThirdPartyLibs(project, { directOnly = false } = {}) {
+export async function detectThirdPartyLibs(project, {
+  mode = 'upgrade', ohpm, forceCheck = false,
+} = {}) {
+  if (mode !== 'upgrade') return null;
   const root = path.resolve(project.root);
   const physicalRoot = await realpath(root);
   const relative = file => path.relative(root, file).split(path.sep).join('/');
@@ -214,137 +269,142 @@ export async function detectThirdPartyLibs(project, { directOnly = false } = {})
   const physicalStore = await existingPath(store);
   const physicalLock = await existingPath(lockFile);
   const files = [];
-  const inventoryType = directOnly ? { schemaVersion: 4, scope: THIRD_PARTY_DIRECT_SCOPE } : { schemaVersion: THIRD_PARTY_SCHEMA_VERSION };
+  const inventoryType = { schemaVersion: THIRD_PARTY_SCHEMA_VERSION, scope: THIRD_PARTY_ALL_SCOPE };
   if (physicalStore && (!inside(physicalRoot, physicalStore) || samePath(physicalStore, physicalRoot)
     || physicalLock && !inside(physicalStore, physicalLock))) {
-    return { summary: { ...inventoryType, status: 'STORE_OUTSIDE_PROJECT', libCount: 0, libs: [],
+    return { summary: { ...inventoryType, status: 'UNAVAILABLE', libCount: 0, libs: [],
       gaps: ['ohpm store 或 lock 的物理路径越界，未读取三方库'], excludedCount: 0, localModuleCount: 0, fingerprint: null }, files };
   }
-  let lockBytes = null;
+  let lockBytes = null, lockError = null;
   try {
     lockBytes = await readFile(physicalLock ?? lockFile);
   } catch (error) {
-    if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
-    if (!directOnly)
-      return { summary: { ...inventoryType, status: 'NO_LOCK', libCount: 0, libs: [],
-        gaps: ['未找到 oh_modules/.ohpm/lock.json5，需先执行 ohpm install 后重新扫描'], excludedCount: 0, localModuleCount: 0,
-        fingerprint: null }, files: [] };
+    if (!['ENOENT', 'ENOTDIR'].includes(error.code)) {
+      lockError = '安装锁不可读';
+    }
   }
   let lock = {};
   if (lockBytes) {
     files.push({ file: lockFile, physical: physicalLock, hash: sha256(lockBytes) });
     try {
-      lock = parseJson5(lockBytes.toString('utf8').replace(/^﻿/, ''));
-      if (directOnly && !isRecord(lock?.modules)) throw new Error('缺少 modules 解析记录');
-    } catch (error) {
-      return { summary: { ...inventoryType, status: 'LOCK_UNPARSABLE', libCount: 0, libs: [],
-        gaps: [`无法解析 oh_modules/.ohpm/lock.json5：${error.message}`],
-        excludedCount: 0, localModuleCount: 0, fingerprint: sha256(JSON.stringify([[relative(lockFile), files[0].hash]])) }, files };
+      lock = parseJson5(lockBytes.toString('utf8').replace(/^\uFEFF/, ''));
+      if (!isRecord(lock?.modules)) throw new Error('缺少 modules 解析记录');
+    } catch {
+      lock = {};
+      lockError = '无法解析主锁，已降级读取模块声明';
     }
   }
   const sourceRoots = await Promise.all(sourceDiscoveryRoots(root, project.sourceScope ?? { modules: project.modules })
     .map(async directory => await existingPath(directory) ?? directory));
   const overrideCount = Object.keys(lock.overrides ?? {}).length + Object.keys(lock.overrideDependencyMap ?? {}).length;
-  const gaps = overrideCount
-    ? [`lock.json5 声明了 ${overrideCount} 条 overrides，清单版本可能与各模块原始声明不一致`] : [];
-  if (!lockBytes) {
-    gaps.push('未找到主工程的 ohpm lock。可在工程根目录执行 ohpm install 后重新扫描');
-    lock.modules = await directDependenciesFromModules(project, root, sourceRoots, files, gaps);
-  }
-  // Merge declarations from every module and dependency section, keeping each resolved version.
-  const declared = new Map(); // name -> Map(version -> entry)
-  let excludedCount = 0, systemLibraryCount = 0;
-  for (const [moduleName, moduleInfo] of Object.entries(lock.modules ?? {})) {
-    for (const [section, label] of DEPENDENCY_SECTIONS) {
-      for (const [name, info] of Object.entries(moduleInfo?.[section] ?? {})) {
-        if (isRnohPackage(name)) { excludedCount += 1; continue; }
-        if (isSystemLibrary(name)) { systemLibraryCount += 1; continue; }
-        const specifier = String(info?.specifier ?? '');
-        let version = String(info?.version ?? '');
-        const type = classifyDependency(version);
-        if (directOnly && !lockBytes && type !== 'remote')
-          version = `file:${relative(path.resolve(moduleInfo.directory, localPath(version)))}`;
-        let byVersion = declared.get(name);
-        if (!byVersion) declared.set(name, byVersion = new Map());
-        let entry = byVersion.get(version);
-        if (!entry) byVersion.set(version, entry = { name, version, specifier, type, depTypes: new Set(), modules: new Set() });
-        else if (type !== 'remote') entry.type = type;
-        if (!entry.specifier) entry.specifier = specifier;
-        entry.depTypes.add(label);
-        entry.modules.add(moduleName);
-      }
-    }
-  }
-  const packages = lock.packages ?? {};
-  let localModuleCount = 0;
-  const libs = [], sources = new Map(), missingModuleLocks = new Set();
-  for (const [name, byVersion] of [...declared].sort(([left], [right]) => left.localeCompare(right))) {
-    for (const entry of [...byVersion.values()].sort((left, right) => left.version.localeCompare(right.version))) {
-      if (entry.type === 'localModule' && (!directOnly || !inside(store, path.resolve(root, localPath(entry.version))))
-        && await isProjectSourceDirectory(root, physicalRoot, sourceRoots, localPath(entry.version))) {
-        localModuleCount += 1;
-        continue;
-      }
-      const lib = { name: entry.name, version: entry.version, specifier: entry.specifier, type: entry.type,
-        depTypes: [...entry.depTypes].sort(), modules: [...entry.modules].sort() };
-      if (directOnly) {
-        const versionResolved = entry.type === 'remote' && isThirdPartyAnalysisVersion(entry.version);
-        if (!lockBytes && !versionResolved && entry.type === 'remote') for (const name of lib.modules)
-          if (!lock.modules[name]?.hasModuleLock) missingModuleLocks.add(name);
-        libs.push({ ...lib, versionResolved });
-        continue;
-      }
-      if (entry.type === 'localModule') {
-        // A source directory outside the project's own source territory is a dependency this scan never
-        // sees; it carries no API declaration of its own, so it stays distinct from a readable manifest.
-        lib.form = 'LOCAL_MODULE';
-        lib.readStatus = 'SOURCE_OUTSIDE_PROJECT';
-        lib.directory = localPath(entry.version);
-      } else {
-        // Remote packages sit at the conventional store path; ohpm extracts file: HAR/TGZ packages under
-        // the storePath recorded in lock.packages. Both carry the same installed src/main/module.json.
-        const installation = entry.type === 'remote'
-          ? path.join(root, 'oh_modules', '.ohpm', `${name.replace(/\//g, '+')}@${entry.version}`)
-          : extractedStorePath(root, packages, name, entry.version);
-        const { packageRoot, physicalPackage, readStatus, apiVersions, targetApiLevel, snapshot } =
-          await readInstalledManifest(store, physicalStore, installation, name);
-        lib.directory = packageRoot ? relative(packageRoot) : localPath(entry.version);
-        lib.readStatus = readStatus;
-        if (apiVersions) Object.assign(lib, { apiVersions, targetApiLevel });
-        if (snapshot) files.push(snapshot);
-        if (readStatus === 'STORE_OUTSIDE_PROJECT') {
-          gaps.push(`${name}@${entry.version} 的物理路径越出 ohpm store 或所属包目录，未读取`);
-        } else if (readStatus === 'NOT_INSTALLED') {
-          gaps.push(`${name}@${entry.version} 未安装（ohpm store 无此条目），需先执行 ohpm install 后重新扫描`);
-        }
-        lib.form = entry.type === 'localHar' ? 'LOCAL_HAR' : 'BINARY';
-        if (entry.type === 'remote' && readStatus !== 'STORE_OUTSIDE_PROJECT') {
-          const sourceFiles = physicalPackage ? (await packageSources(physicalPackage))
-            .map(file => path.join(packageRoot, path.relative(physicalPackage, file))) : [];
-          sources.set(`${name}@${entry.version}`, sourceFiles);
-          lib.sourceFileCount = sourceFiles.length;
-          if (sourceFiles.length) lib.form = 'SOURCE';
-        }
-      }
-      lib.sourceAvailable = lib.form === 'SOURCE' || lib.form === 'LOCAL_MODULE';
-      lib.analysisState = lib.sourceAvailable ? 'ANALYSIS_ELIGIBLE' : 'LISTED_ONLY';
-      libs.push(lib);
-    }
-  }
-  for (const name of [...missingModuleLocks].sort())
-    gaps.push(`${name === '.' ? '工程根目录' : name}的 oh-package-lock.json5 缺失或未提供解析记录，三方库版本待确认`);
-  const fingerprint = sha256(JSON.stringify(files.map(({ file, hash }) => [relative(file), hash]).sort()));
-  const summary = { ...inventoryType, status: lockBytes ? 'COMPLETE' : 'MODULE_LOCK_FALLBACK', libCount: libs.length, libs, gaps,
-    excludedCount, systemLibraryCount, localModuleCount, ...(overrideCount ? { overrideCount } : {}), fingerprint };
-  // sources is not serialized: it hands each source library's implementation files to the usage pass.
-  return { summary, files, sources, physicalStore };
+  const gaps = lockError ? [lockError] : lockBytes ? [] : ['缺少主锁，按模块声明及模块锁降级扫描，可执行 ohpm install 后重扫'];
+  const declarations = await directDependenciesFromModules(project, root, sourceRoots, files, gaps);
+  const declarationRoots = new Set();
+  const result = await collectGraph({ root, project, declarations, sourceRoots, files, gaps, lock, physicalStore,
+    lockHash: lock.modules && lockBytes ? sha256(lockBytes) : null, overrideCount, ohpm, forceCheck,
+    classify: classifyDependency,
+    async declarationsOnly(directory, manifest) {
+      if (manifest.metadata?.byteCodeHar || manifest.artifactType === 'bytecode'
+        || (manifest.main && !DECLARATION_FILE.test(manifest.main))) return false;
+      if (!declarationRoots.has(directory) && !await hasOnlyDeclarationFiles(directory)) return false;
+      declarationRoots.add(directory);
+      return true;
+    },
+    exclude: name => isRnohPackage(name) ? 'framework' : isSystemLibrary(name) ? 'system' : null,
+    isInternal: directory => !inside(store, path.resolve(root, directory))
+      && isProjectSourceDirectory(root, physicalRoot, sourceRoots, directory),
+    bridge: lib => composeBridgeEvidence(root, lock.packages ?? {}, lib),
+    declaration: async node => {
+      if (node.type === 'localModule') return { readStatus: 'SOURCE_OUTSIDE_PROJECT', directory: localPath(node.version) };
+      const installed = node.installation ? path.resolve(root, node.installation)
+        : node.type === 'remote' && isThirdPartyAnalysisVersion(node.lockVersion)
+          ? path.join(store, '.ohpm', node.alias.replaceAll('/', '+') + '@' + node.lockVersion) : null;
+      const found = await readInstalledManifest(store, physicalStore, installed, node.alias);
+      if (found.snapshot) files.push(found.snapshot);
+      const { packageRoot } = found;
+      const fallback = node.archiveModule && ['MODULE_JSON_MISSING', 'NOT_INSTALLED'].includes(found.readStatus);
+      const { readStatus, apiVersions, targetApiLevel } = fallback ? parseModuleDeclaration(node.archiveModule) : found;
+      return { readStatus, apiVersions, targetApiLevel, archiveDeclaration: fallback ? true : undefined, moduleHash: fallback ? sha256(node.archiveModule) : found.snapshot?.hash,
+        directory: packageRoot ? relative(packageRoot) : undefined };
+    },
+  });
+  if (project.buildProfile) result.summary.registeredModulesOnly = true;
+  return { ...result, sources: new Map(), physicalStore, declarationRoots };
 }
 
 /** Recheck every file read to assemble the inventory before publication. */
 export async function verifyThirdPartyInputs(result) {
+  for (const directory of result?.declarationRoots ?? []) {
+    if (await existingPath(directory) !== directory || !await hasOnlyDeclarationFiles(directory))
+      throw Object.assign(new Error('纯声明包内容在扫描期间变化：' + directory), { code: 'SOURCE_CHANGED_DURING_SCAN' });
+  }
   for (const item of result?.files ?? []) {
     const current = await existingPath(item.file);
     if (!current || item.physical && !samePath(current, item.physical) || sha256(await readFile(current)) !== item.hash)
       throw Object.assign(new Error(`三方库输入在扫描期间变化：${item.file}`), { code: 'SOURCE_CHANGED_DURING_SCAN' });
   }
+}
+
+export function scannedTarget(lib) {
+  const raw = lib.apiVersions?.targetAPIVersion;
+  const result = { readStatus: lib.readStatus, targetApiLevel: lib.targetApiLevel ?? null,
+    targetAPIVersion: typeof raw === 'string' || typeof raw === 'number' ? raw : null };
+  if (!lib.archiveDeclaration && lib.moduleHash && lib.directory && lib.installationStatus === 'INSTALLED')
+    result.evidence = { file: portablePath(path.join(lib.directory, 'src', 'main', 'module.json')), sha256: lib.moduleHash };
+  return result;
+}
+
+// Keep the original scan immutable. Rebuild only the dependency graph and declaration evidence.
+export async function refreshThirdPartyInventory(projectRoot, baseline) {
+  const root = await realpath(projectRoot);
+  const project = { root };
+  if (baseline.registeredModulesOnly) {
+    const file = path.join(root, 'build-profile.json5');
+    const bytes = await readFile(file);
+    project.buildProfile = parseJson5(bytes.toString('utf8'));
+    project.modules = await projectModules(root, project.buildProfile);
+    project.profileSnapshot = { file, hash: sha256(bytes) };
+  }
+  const result = await detectThirdPartyLibs(project, { mode: 'upgrade' });
+  if (project.profileSnapshot) result.files.push(project.profileSnapshot);
+  const current = result.summary;
+  if (!current.lockHash) return { ...result, summary: null };
+  const previous = new Map(baseline.libs.map(lib => [lib.id, lib]));
+  const affected = new Set();
+  const lockChanged = current.lockHash !== baseline.lockHash;
+  for (const lib of current.libs) {
+    const old = previous.get(lib.id);
+    previous.delete(lib.id);
+    let reason;
+    if (!old) reason = '新增依赖或安装版本变化';
+    else {
+      const changed = ['archiveHash', 'integrity', 'manifestHash', 'moduleHash']
+        .some(key => old[key] != null && old[key] !== lib[key]);
+      const unverifiable = lockChanged && lib.type === 'localHar' && !lib.archiveHash && !lib.integrity;
+      if (changed || unverifiable || old.identityConflict !== lib.identityConflict) {
+        lib.identityConflict = true;
+        reason = '同版本安装内容变化或无法核实';
+      } else if (old.directory !== lib.directory || old.installation !== lib.installation || old.installationStatus !== lib.installationStatus
+        || old.readStatus !== lib.readStatus || old.targetApiLevel !== lib.targetApiLevel) reason = '安装位置或声明变化';
+      else if (['modules', 'parents', 'dependencyPaths', 'entryDependencies', 'dependencyType'].some(key =>
+        JSON.stringify(old[key]) !== JSON.stringify(lib[key]))) reason = '引入链路变化';
+    }
+    if (reason) {
+      affected.add(lib.id);
+      lib.gaps.push(reason + '，需重新核验相关扫描结果');
+    }
+  }
+  for (const id of previous.keys()) affected.add(id);
+  // Refresh reads the installation only. Keep the original OHPM evidence while
+  // both the scanned inputs and the resolved library identities still match.
+  if (!affected.size && current.fingerprint === baseline.fingerprint && baseline.crossCheckStatus) {
+    current.crossCheckStatus = baseline.crossCheckStatus;
+    current.gaps = [...new Set([...current.gaps, ...(baseline.gaps ?? [])])];
+    if (current.gaps.length) current.status = 'PARTIAL';
+  }
+  if (affected.size) {
+    current.recheck = { affected: [...affected], removed: [...previous.keys()] };
+    current.gaps.push('依赖发生变化，需重新核验相关扫描结果：' + [...affected].join('、'));
+  }
+  return result;
 }

@@ -4,7 +4,7 @@ import { classifyThirdPartyCoverage, formatThirdPartyResults, checkThirdPartyRes
   from '../format/third-party-results.mjs';
 
 const lib = overrides => ({ name: '@ohos/lottie', version: '2.0.0', specifier: '^2.0.0', form: 'SOURCE',
-  modules: ['entry'], readStatus: 'OK', targetApiLevel: 12, apiVersions: { minAPIVersion: 12, targetAPIVersion: 12 },
+  dependencyType: 'DIRECT', parents: [], declaredNames: ['@ohos/lottie'], gaps: [], depTypes: ['Dependencies'], modules: ['entry'], readStatus: 'OK', targetApiLevel: 12, apiVersions: { minAPIVersion: 12, targetAPIVersion: 12 },
   analysisState: 'ANALYSIS_ELIGIBLE', ...overrides });
 
 test('classifies coverage against the registered target with encoding normalization', () => {
@@ -33,7 +33,7 @@ test('advice stays a deterministic boundary statement without reserved-capabilit
   assert.match(thirdPartyAdvice(lib({ coverage: 'UNDECLARED', readStatus: 'SOURCE_OUTSIDE_PROJECT', form: 'LOCAL_MODULE' })), /不在工程源码范围内/);
 });
 
-test('renders the fixed ten-column CSV with BOM and CRLF and no analysis column', () => {
+test('renders the coverage and graph CSV with BOM and CRLF and no analysis column', () => {
   const { rows } = classifyThirdPartyCoverage([lib(),
     // A file: HAR whose extracted manifest was read is classified exactly like a remote package.
     lib({ name: '@ohos/flutter_ohos', version: 'file:oh_modules/.ohpm/portal@1.0.0/oh_modules/portal/har/flutter.har', form: 'LOCAL_HAR',
@@ -44,7 +44,8 @@ test('renders the fixed ten-column CSV with BOM and CRLF and no analysis column'
   assert.ok(bytes.startsWith('\ufeff'));
   assert.match(bytes, /\r\n$/);
   const csv = checkThirdPartyResultColumns(Buffer.from(bytes, 'utf8'), rows);
-  assert.deepEqual(csv.headers, THIRD_PARTY_HEADERS);
+  assert.deepEqual(csv.headers.slice(0, 10), THIRD_PARTY_HEADERS);
+  assert.equal(csv.rows[0]['依赖类型'], '直接');
   assert.equal(csv.rows.length, 3);
   assert.ok(!THIRD_PARTY_HEADERS.includes('分析状态'));
   assert.equal(csv.rows[0]['库名'], '@ohos/lottie');

@@ -4,6 +4,9 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, realpath, rename, symlink } fr
 import path from 'node:path';
 import os from 'node:os';
 import { inspectEnvironment } from '../core/environment.mjs';
+import { lookupSdkRelease } from '../../knowledge/sdk-release-source.mjs';
+import { publishedScanVersions } from '../../shared/platform/scan-versions.mjs';
+import { canonicalHarmonyVersion } from '../../shared/platform/version.mjs';
 import { resolveDevEcoHome } from '../../shared/platform/deveco-home.mjs';
 import { inspectTaskToolchain } from '../../shared/platform/task-context.mjs';
 import { execute } from '../core/cli.mjs';
@@ -140,6 +143,85 @@ test('environment inspection explains the IDE upgrade for API26 on an API24 inst
   }
 });
 
+test('environment precheck checks target publication before recommending a toolchain update', async t => {
+  const { home, sdk } = await fixture(t);
+  const prefix = 'alliance/document/cn/harmonyos-releases/';
+  const site = 'https://developer.huawei.com/consumer/cn/doc/harmonyos-releases/';
+  const titles = { list: '所有HarmonyOS开发套件版本', release: '版本概览' };
+  const versions = [...new Set(publishedScanVersions.map(version => canonicalHarmonyVersion(version, false)))];
+  const row = (version, stem = 'fixture') =>
+    `|[${version}](${site}${stem})|DevEco Studio ${version}|2026/11/30|按需使用|按需使用|`;
+  const paired = [
+    '### 27.0.0 Release开发者套件配套信息',
+    '|API版本|Release|27.0.0|2026/12/01|',
+    '|DevEco Studio（Windows/macOS版）|Release|DevEco Studio 27.0.0 Release (27.0.0.100)|2026/12/01|',
+    '|SDK|Release|HarmonyOS SDK 27.0.0 Release|2026/12/01|',
+  ].join('\n');
+  let scenario = 'unlisted';
+  let queries = 0;
+  const call = async (operation, [id]) => {
+    queries++;
+    if (scenario === 'unavailable') throw new Error('offline');
+    if (operation === 'search') return scenario === 'beta-only' ? [{ parent: prefix + 'overview-2700' }] : [];
+    const stem = id.slice(prefix.length);
+    if (stem === 'overview-2700')
+      return [{ name: id, uri: site + stem, title: titles.release,
+        content: scenario === 'beta-only' ? paired.replaceAll('Release', 'Beta1') : paired }];
+    assert.equal(stem, 'overview-allversion');
+    const content = (scenario === 'published' ? [row('27.0.0', 'overview-2700')] : [])
+      .concat(versions.filter(version => scenario !== 'stale' || version !== '26.0.1(26)').map(version => row(version)))
+      .join('\n');
+    return [{ name: id, uri: site + stem, title: titles.list, content }];
+  };
+  const dependencies = { platform: 'darwin', env: {},
+    probe: async () => ({ exitCode: 0, stdout: 'version' }),
+    lookupRelease: (request, options) => lookupSdkRelease(request, { ...options, call }),
+  };
+  const check = targetVersion => inspectEnvironment({ sdkPath: sdk, devecoHomePath: home, targetVersion }, dependencies);
+  const install = async (platformVersion, apiVersion) => {
+    await writeFile(path.join(home, 'Resources', 'product-info.json'), JSON.stringify({ version: platformVersion }));
+    await writeFile(path.join(sdk, 'default', 'sdk-pkg.json'), JSON.stringify({
+      data: { platformVersion, apiVersion, releaseType: 'Release' },
+    }));
+  };
+  for (const [ide, api, target, expected, required] of [
+    ['26.0.0', '26', '24', 'COMPLETE', '6.1.1'],
+    ['26.0.0', '26', '26.0.0', 'COMPLETE', '26.0.0'],
+    ['26.0.0', '26', '26.0.1', 'INCOMPLETE', '26.0.1'],
+    ['26.0.0', '26', '26', 'COMPLETE', '26.0.0'],
+    ['6.0.2', '22', '24', 'INCOMPLETE', '6.1.1'],
+  ]) {
+    await install(ide, api);
+    const result = await check(target);
+    assert.equal(result.status, expected, `${target} on ${ide}`);
+    assert.equal(result.devecoCompatibility.requiredVersion, required);
+    assert.equal(result.targetResolution.apiLevel, target === '24' ? 24 : 26);
+  }
+  assert.equal(queries, 0);
+  for (const [ide, api] of [['26.0.1', '26'], ['6.1.1', '24']]) {
+    await install(ide, api);
+    await assert.rejects(check('27.0.0'), { code: 'TARGET_VERSION_NOT_LISTED' });
+  }
+  for (const failure of ['unavailable', 'stale']) {
+    scenario = failure;
+    await assert.rejects(check('27.0.0'), { code: 'TARGET_RELEASE_UNVERIFIED' });
+  }
+
+  scenario = 'published';
+  const published = await check('27.0.0');
+  assert.equal(published.devecoCompatibility.requiredVersion, '27.0.0.100');
+  assert.equal(published.sdkCompatibility.status, 'TOO_OLD');
+  assert.equal(published.targetResolution.apiLevel, 27);
+  assert.equal(published.targetResolution.evidence.versionUrl, site + 'overview-2700');
+  scenario = 'beta-only';
+  assert.equal((await check('27.0.0')).targetResolution.sdkVersion, '27.0.0(27) Beta1');
+  const previousQueries = queries;
+  await install('27.0.0', '27');
+  assert.equal((await check('27')).status, 'COMPLETE');
+  assert.equal((await check('27.0.0')).status, 'COMPLETE');
+  assert.equal(queries, previousQueries);
+});
+
 test('environment output creates its parent and retains the existing JSON envelope; empty versions are null', async t => {
   const { home, sdk, dir } = await fixture(t);
   const outputPath = path.join(dir, 'new evidence', 'nested', 'environment.json');
@@ -166,6 +248,7 @@ test('only a ready upgrade task supplies the host question about the original bu
   assert.match(upgrade.baselineBuildPrompt.question, /DevEco Studio/);
   assert.match(upgrade.baselineBuildPrompt.question, /原 target/);
   assert.match(upgrade.baselineBuildPrompt.question, /API 升级影响另行扫描评估/);
+  assert.match(upgrade.baselineBuildPrompt.question, /按需补建 Native 模块/);
   assert.deepEqual(upgrade.baselineBuildPrompt.options, ['直接扫描并评估（默认）', '同时验证原工程能否编译']);
   assert.equal((await inspect('upgrade', 1)).baselineBuildPrompt, undefined);
   assert.equal((await inspect('deprecated', 0)).baselineBuildPrompt, undefined);

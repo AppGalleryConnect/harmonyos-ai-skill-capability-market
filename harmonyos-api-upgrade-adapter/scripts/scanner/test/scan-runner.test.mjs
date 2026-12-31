@@ -42,8 +42,10 @@ for (const source of ['SDK_STATE', 'BUILD_LOG']) test(`${source} deprecated CSV 
   }));
   const directory=path.join(root,'20261023123456');await mkdir(directory);
   const layout=await createScanBatch(root,directory,{mode:'deprecated'});
-  const options={project,toolchain:{},rules:[],range:{},outputDirectory:directory,
-    mode:'deprecated',batchId:layout.batchId,
+  // A legacy caller can still supply both flags. The deprecated scan must never invoke OHPM.
+  await writeFile(path.join(root, 'list'), "require('node:fs').writeFileSync('ohpm-ran', 'yes')");
+  const options={project,toolchain:{ohpm:process.execPath},rules:[],range:{},outputDirectory:directory,
+    mode:'deprecated',batchId:layout.batchId,collectThirdPartyLibs:true,checkThirdParty:true,
     ...(source === 'SDK_STATE' ? { deprecations:{findings,unresolved:[],coverage:{status:'COMPLETE'}} }
       : { buildLogImport:{findings,warnings:[],audit:{status:'VERIFIED_LOG'}} })};
   const deprecated=await runDevEcoScan(options);
@@ -52,6 +54,10 @@ for (const source of ['SDK_STATE', 'BUILD_LOG']) test(`${source} deprecated CSV 
   const scan=JSON.parse(await readFile(deprecated.scanJson,'utf8'));
   assert.equal(scan.schemaVersion,4);assert.deepEqual(scan.findings.map(item=>item.Column),[1,8]);
   assert.equal(scan.mode,'deprecated');
+  assert.equal(scan.thirdPartyLibs, undefined);
+  await assert.rejects(readFile(path.join(root, 'ohpm-ran')), { code: 'ENOENT' });
+  assert.equal(deprecated.diagnostics.thirdPartyLibs, undefined);
+  assert.equal(layout.thirdPartyCsv, null);
   assert.equal(deprecated.outputCsv,layout.rawCsv);assert.equal(deprecated.scanJson,layout.scanJson);
   assert.equal(deprecated.validationCsv,layout.validationCsv);
   const csv = parseCsv(await readFile(deprecated.outputCsv,'utf8'));
@@ -144,6 +150,71 @@ test('native deprecated hits enter the primary CSV across independent module pas
   const csv = parseCsv(await readFile(result.outputCsv, 'utf8'));
   assert.equal(csv.rows.length, 2);
   assert.ok(csv.rows.every(row => row.Title === '废弃原生接口' && row.Language === 'C'));
+});
+
+for (const mode of ['upgrade', 'deprecated']) test(`${mode} keeps ArkTS and sibling native results across build and scanner failures`, async t => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'cpp-preparation-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const modules = ['bridge', 'broken', 'empty', 'java', 'ok'].map(name => ({ name, root: path.join(root, name), relativeRoot: name }));
+  const sourceFiles = [path.join(modules[0].root, 'A.ets')];
+  for (const m of modules) {
+    await mkdir(m.root);
+    const file = path.join(m.root, 'main.cpp');
+    await writeFile(file, 'void run() {}');
+    sourceFiles.push(file);
+  }
+  await writeFile(sourceFiles[0], 'run()');
+  const fake = path.join(root, 'scanner.mjs'), calls = path.join(root, 'calls.jsonl');
+  await writeFile(fake, `
+    import { readFile, writeFile, appendFile } from 'node:fs/promises';
+    import path from 'node:path';
+    const arg = flag => process.argv[process.argv.indexOf(flag) + 1];
+    const [rule] = JSON.parse(await readFile(arg('--apiModifiedPath'), 'utf8'));
+    const modules = arg('--modulePaths').split(',').map(m => path.basename(m));
+    const cpp = rule.affectedApis[0].implementLanguage === 'c';
+    await appendFile(${JSON.stringify(calls)}, JSON.stringify({ cpp, modules }) + '\\n');
+    if (cpp && modules.includes('broken')) process.exit(7);
+    if (cpp && modules.includes('empty')) process.exit(0);
+    if (cpp && modules.includes('java')) {
+      console.error('Java process exited with code 1');
+      process.exit(0);
+    }
+    const row = [rule.affectedApis[0].methodDefinition, cpp ? 'C' : 'ArkTS', rule.interfaceChanges.id,
+      cpp ? 'ok/main.cpp:1' : 'bridge/A.ets:1'];
+    await writeFile(path.join(arg('--outputPath'), 'result.csv'), 'Api Definition,Language,ChangeId,Code Location\\n' + row.join(',') + '\\n');`);
+  const rules = ['c', 'typeScript'].map(language => ({ provider: 'DEVECO', ruleId: language, title: language,
+    changeType: mode === 'upgrade' ? 'API Behavior Change' : 'Deprecated API',
+    changeOperation: mode === 'upgrade' ? 'API_BEHAVIOR' : 'API_DEPRECATED',
+    sourceReference: path.join(root, language + '.json'),
+    rawEntry: { affectedApis: [{ implementLanguage: language, methodDefinition: language === 'c' ? 'void run()' : 'run(): void' }], interfaceChanges: {} } }));
+  const result = await runScanInBatch(mode, {
+    project: { root, modules, sourceFiles, scanDirs: [{ absolute: root }], sourceSnapshot: 'snapshot' },
+    nativeBuildFailures: [{ module: 'bridge', failureReason: 'NATIVE_BUILD_FAILED', contextReason: 'NINJA_NOT_FOUND', mode: 'auto' }],
+    toolchain: { apiChangeScan: fake, analyzerRoot: root, sdkRoot: root, cApiScanJar: fake, java: process.execPath },
+    rules, outputDirectory: root,
+    range: { start: { platformVersion: '6.0.0', apiLevel: 20, channel: 'release' }, end: { platformVersion: '26.0.0', apiLevel: 26, channel: 'release' } },
+  });
+  assert.deepEqual((await readFile(calls, 'utf8')).trim().split('\n').map(line => JSON.parse(line)), [
+    { cpp: false, modules: modules.map(m => m.name) }, { cpp: true, modules: ['broken'] },
+    { cpp: true, modules: ['empty'] }, { cpp: true, modules: ['java'] }, { cpp: true, modules: ['ok'] },
+  ]);
+  assert.deepEqual(result.findings.map(row => row['Code Location']).sort(), ['bridge/A.ets:1', 'ok/main.cpp:1']);
+  assert.equal(result.diagnostics.cppStatus, 'PARTIAL');
+  assert.deepEqual(result.diagnostics.scannedFiles, ['bridge/A.ets', 'ok/main.cpp']);
+  const passes = result.diagnostics.nativePasses;
+  assert.equal(passes.find(p => p.modules.includes('ok')).status, 'COMPLETE');
+  const broken = passes.find(p => p.modules.includes('broken'));
+  assert.equal(broken.status, 'FAILED');
+  assert.equal(broken.failureReason, 'NATIVE_SCAN_FAILED');
+  assert.equal(broken.exitCode, 7);
+  assert.equal(passes.find(p => p.modules.includes('empty')).failureReason, 'NATIVE_SCAN_NO_OUTPUT');
+  assert.equal(passes.find(p => p.modules.includes('java')).failureReason, 'JAR_EXECUTION_FAILED');
+  assert.equal(passes.find(p => p.modules.includes('bridge')).failureReason, 'NATIVE_BUILD_FAILED');
+});
+
+test('invalid skipped-file evidence is not treated as an isolated engine failure', () => {
+  const output = { code: 0, stdout: '', stderr: cppCompat.skippedPrefix + '[null]' };
+  assert.throws(() => interpretDevEcoOutput(output, { nativePass: true }), { code: 'DEVECO_SCAN_EVIDENCE_INVALID' });
 });
 
 test('an unverified DevEco build keeps ArkTS and sibling results when its native C++ scan falls back to grep', async t => {
@@ -535,16 +606,29 @@ test('groups duplicate affected APIs under one scan id and preserves all owning 
   assert.deepEqual(selected.scanRuleMap.get(scanId).rules.map((rule) => rule.ruleId), ['behavior', 'deprecated']);
 });
 
-for (const prefix of ['scanner-timeout-project-', "scanner-timeout-中文 空格'路径-"]) {
-test(`generates a report when the DevEco C++ backend times out${prefix.includes('中文') ? ' with a Chinese, spaced and quoted path' : ''}`, async (t) => {
+async function entryProject(t, prefix, files) {
   const root = await mkdtemp(path.join(os.tmpdir(), prefix));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const moduleRoot = path.join(root, 'entry');
+  const entry = { name: 'entry', root: path.join(root, 'entry'), relativeRoot: 'entry' };
+  await mkdir(entry.root);
+  const sourceFiles = [];
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.join(entry.root, name);
+    await writeFile(file, content);
+    sourceFiles.push(file);
+  }
+  return {
+    root, modules: [entry], selectedModules: [{ ...entry }],
+    scanDirs: [{ absolute: root, relative: '.' }], sourceFiles, sourceSnapshot: 'snapshot',
+  };
+}
+
+for (const prefix of ['scanner-timeout-project-', "scanner-timeout-中文 空格'路径-"]) {
+test(`generates a report when the DevEco C++ backend times out${prefix.includes('中文') ? ' with a Chinese, spaced and quoted path' : ''}`, async (t) => {
+  const project = await entryProject(t, prefix, { 'A.ets': 'run();\n', 'main.cpp': 'int main() { return 0; }\n' });
+  const { root } = project;
   const output = path.join(root, 'output');
-  await mkdir(moduleRoot, { recursive: true });
-  await mkdir(output, { recursive: true });
-  await writeFile(path.join(moduleRoot, 'A.ets'), 'run();\n');
-  await writeFile(path.join(moduleRoot, 'main.cpp'), 'int main() { return 0; }\n');
+  await mkdir(output);
   const fake = path.join(root, 'fake-scan.mjs');
   await writeFile(fake, `
     import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -556,7 +640,7 @@ test(`generates a report when the DevEco C++ backend times out${prefix.includes(
     const change = changes[0];
     const api = change.affectedApis[0];
     const language = api.implementLanguage === 'c' ? 'C' : 'ArkTS';
-    const location = language === 'C' ? ${JSON.stringify(`${path.join(moduleRoot, 'main.cpp')}:1`)} : 'entry/A.ets:1';
+    const location = language === 'C' ? ${JSON.stringify(`${path.join(project.modules[0].root, 'main.cpp')}:1`)} : 'entry/A.ets:1';
     await mkdir(out, { recursive: true });
     await writeFile(path.join(out, 'result.csv'), '\\ufeffApi Definition,Language,ChangeId,Changed in SDK,Affected Versions,Title,Code Location,Change Type\\r\\n' + api.methodDefinition + ',' + language + ',' + change.interfaceChanges.id + ',5.0.1(13) Release,ALL,title,' + location + ',接口行为变更\\r\\n');
     console.error('error[20004] C++ JAR scan timed out, marking as failed');
@@ -575,14 +659,7 @@ test(`generates a report when the DevEco C++ backend times out${prefix.includes(
       apiChangeScan: fake, analyzerRoot: root, cApiScanJar: path.join(root, 'fake', 'c.jar'), sdkRoot: path.join(root, 'fake', 'sdk'),
       contentsRoot: root, java: path.join(root, 'jbr', 'bin', 'java'),
     },
-    project: {
-      root,
-      modules: [{ name: 'entry', root: moduleRoot, relativeRoot: 'entry' }],
-      selectedModules: [{ name: 'entry', root: moduleRoot, relativeRoot: 'entry' }],
-      scanDirs: [{ absolute: root, relative: '.' }],
-      sourceFiles: [path.join(moduleRoot, 'A.ets'), path.join(moduleRoot, 'main.cpp')],
-      sourceSnapshot: 'snapshot',
-    },
+    project,
     range: {
       start: { platformVersion: '5.0.0', apiLevel: 12, channel: 'release', channelNumber: 0 },
       end: { platformVersion: '5.0.1', apiLevel: 13, channel: 'release', channelNumber: 0 },
@@ -606,13 +683,10 @@ test(`generates a report when the DevEco C++ backend times out${prefix.includes(
 }
 
 for (const mode of ['upgrade', 'deprecated']) test(`${mode} DevEco CSV projects titles without changing JSON evidence`, async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'scanner-filter-project-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const moduleRoot = path.join(root, 'entry');
+  const project = await entryProject(t, 'scanner-filter-project-', { 'A.ets': 'run();\n' });
+  const { root } = project;
   const output = path.join(root, 'output');
-  await mkdir(moduleRoot, { recursive: true });
-  await mkdir(output, { recursive: true });
-  await writeFile(path.join(moduleRoot, 'A.ets'), 'run();\n');
+  await mkdir(output);
   const fake = path.join(root, 'fake-scan.mjs');
   await writeFile(fake, `
     import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -643,14 +717,7 @@ for (const mode of ['upgrade', 'deprecated']) test(`${mode} DevEco CSV projects 
       apiChangeScan: fake, analyzerRoot: root, cApiScanJar: '/fake/c.jar', sdkRoot: '/fake/sdk',
       contentsRoot: root, java: path.join(root, 'jbr', 'bin', 'java'),
     },
-    project: {
-      root,
-      modules: [{ name: 'entry', root: moduleRoot, relativeRoot: 'entry' }],
-      selectedModules: [{ name: 'entry', root: moduleRoot, relativeRoot: 'entry' }],
-      scanDirs: [{ absolute: root, relative: '.' }],
-      sourceFiles: [path.join(moduleRoot, 'A.ets')],
-      sourceSnapshot: 'snapshot',
-    },
+    project,
     range: {
       start: { platformVersion: '5.0.0', apiLevel: 12, channel: 'release', channelNumber: 0 },
       end: { platformVersion: '6.0.0', apiLevel: 20, channel: 'beta', channelNumber: 1 },
@@ -676,16 +743,26 @@ for (const mode of ['upgrade', 'deprecated']) test(`${mode} DevEco CSV projects 
   assert.deepEqual(csv.rows.map(r => r.Title), projected.map(r => mode === 'upgrade' ? r.Title : titleText(r.Title)));
   assert.ok(scan.findings.every(finding => finding.Title.startsWith('=HYPERLINK(')));
   assert.equal(path.basename(path.dirname(result.scanJson)),'scanner');
+  assert.equal(scan.kmp, undefined);
+  if (mode === 'upgrade') {
+    // Optional KMP evidence can be unavailable without altering DevEco results.
+    const original = await readFile(result.outputCsv);
+    const retry = await runScanInBatch(mode, { ...options,
+      project: { ...options.project, kmpModel: path.join(root, 'unavailable.json') } });
+    assert.equal(retry.diagnostics.kmp.status, 'NOT_SCANNED');
+    assert.deepEqual(await readFile(retry.outputCsv), original);
+    assert.deepEqual(retry.findings, result.findings);
+  }
 });
 
-test('runs the index backend without placing the project file list on the command line', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'index-backend-project-'));
-  const moduleRoot = path.join(root, 'entry');
+test('runs the index backend without placing the project file list on the command line', async t => {
+  const project = await entryProject(t, 'index-backend-project-', { 'A.ets': 'run();\n' });
+  const { root } = project;
   const output = path.join(root, 'output');
-  const source = path.join(moduleRoot, 'A.ets');
-  await mkdir(moduleRoot, { recursive: true });
   await mkdir(output);
-  await writeFile(source, 'run();\n');
+  for (let index = 0; index < 10_000; index++) {
+    project.sourceFiles.push(path.join(project.modules[0].root, 'generated', 'long-source-directory', `File${index}.ets`));
+  }
   const fake = path.join(root, 'renamed-index.mjs');
   await writeFile(path.join(root, 'worker.js'), `
     const { parentPort } = require('node:worker_threads');
@@ -726,15 +803,7 @@ test('runs the index backend without placing the project file list on the comman
       apiChangeBackend: 'index', apiChangeScan: fake, analyzerRoot: root, sdkRoot: '/fake/sdk',
       sdkFamilies: { openharmony: '/fake/sdk/default/openharmony/ets', hms: '/fake/sdk/default/hms/ets' },
     },
-    project: {
-      root, modules: [{ name: 'entry', root: moduleRoot, relativeRoot: 'entry' }],
-      selectedModules: [{ name: 'entry', root: moduleRoot, relativeRoot: 'entry' }],
-      scanDirs: [{ absolute: root, relative: '.' }],
-      sourceFiles: [source, ...Array.from({ length: 10_000 }, (_, index) => path.join(
-        moduleRoot, 'generated', 'long-source-directory', `File${index}.ets`,
-      ))],
-      sourceSnapshot: 'snapshot',
-    },
+    project,
     range: {
       start: { platformVersion: '5.0.0', apiLevel: 12, channel: 'release', channelNumber: 0 },
       end: { platformVersion: '6.0.0', apiLevel: 20, channel: 'beta', channelNumber: 1 },
@@ -747,20 +816,11 @@ test('runs the index backend without placing the project file list on the comman
   assert.equal(result.diagnostics.backend, 'index');
 });
 
-test('reports an explicit capability error when the index backend is asked to scan C++', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'index-cpp-backend-'));
-  const moduleRoot = path.join(root, 'entry');
-  const source = path.join(moduleRoot, 'main.cpp');
-  await mkdir(moduleRoot);
-  await writeFile(source, 'int main() { return 0; }\n');
+test('reports an explicit capability error when the index backend is asked to scan C++', async t => {
+  const project = await entryProject(t, 'index-cpp-backend-', { 'main.cpp': 'int main() { return 0; }\n' });
   await assert.rejects(runScanInBatch('upgrade', {
     toolchain: { apiChangeBackend: 'index', apiChangeScan: '/fake/index.js', layoutDiagnostics: { scannerCandidates: [] } },
-    project: {
-      root, modules: [{ name: 'entry', root: moduleRoot, relativeRoot: 'entry' }],
-      selectedModules: [{ name: 'entry', root: moduleRoot, relativeRoot: 'entry' }],
-      scanDirs: [{ absolute: root, relative: '.' }], sourceFiles: [source], sourceSnapshot: 'snapshot',
-    },
-    range: {}, outputDirectory: root,
+    project, range: {}, outputDirectory: project.root,
     rules: [{ provider: 'DEVECO', ruleId: 'cpp', rawEntry: { affectedApis: [
       { implementLanguage: 'c', methodDefinition: 'int OH_Run(void)' },
     ], interfaceChanges: {} } }],

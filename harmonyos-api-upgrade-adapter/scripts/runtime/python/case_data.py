@@ -91,6 +91,8 @@ def parse_case(source, case, branch_program=False):
             if not isinstance(args, list) or not low <= len(args) <= high:
                 raise ValueError('操作参数数量错误: ' + op)
             validate_value(args, saved)
+            if op == 'observe' and len(args) > 1 and args[1] is not None and not isinstance(args[1], dict):
+                raise ValueError('observe 的第二个参数是定位范围；检查消失使用 [locator, null, timeout, false]')
             if op == 'require_text' and (stage != 'verify_target' or not isinstance(args[1], str)):
                 raise ValueError('require_text 在 verify_target 阶段核对冻结的初始文本')
             if op in ('check', 'capture'):
@@ -130,6 +132,32 @@ def contains_observation(value, observed):
             return value['$ref'][0] in observed
         return bool(value) and all(contains_observation(v, observed) for v in value.values())
     return isinstance(value, list) and bool(value) and all(contains_observation(v, observed) for v in value)
+
+
+def branch_trigger_size(case, declaration):
+    triggers = {'trigger': declaration.get('trigger')}
+    if declaration.get('phaseTrigger'):
+        name = declaration['phaseTrigger']
+        phase = case.get('phaseActions', {}).get(name, {})
+        triggers = {f'phaseActions.{name}.{stage}': phase.get(stage) for stage in ('before', 'after')}
+    where = f"{case['id']}/{declaration['id']}"
+    for field, trigger in triggers.items():
+        if not isinstance(trigger, list) or not trigger:
+            raise ValueError(f'{where}/{field} 缺少冻结分支触发动作')
+        for index, step in enumerate(trigger):
+            location = f'{where}/{field}[{index}]'
+            op = step.get('op') if isinstance(step, dict) else None
+            if op not in ('click', 'click_at', 'input', 'repeat_click', 'swipe', 'back', 'wait') or set(step) - {'op', 'args'}:
+                raise ValueError(f'{location} 分支触发动作无效: {op}')
+            low, high, _ = OPERATIONS[op]
+            args = step.get('args', [])
+            if not isinstance(args, list) or not low <= len(args) <= high:
+                raise ValueError(f'{location} 分支触发参数无效: {op}')
+            try:
+                validate_value(args, set())
+            except ValueError as error:
+                raise ValueError(f'{location} {error}') from error
+    return max(map(len, triggers.values()))
 
 
 def parse_branches(program, case):
@@ -197,23 +225,7 @@ def parse_branches(program, case):
                     observed.add(step['save'])
         if navigation != [s['id'] for s in declaration['navigation']] or not triggered:
             raise ValueError('分支遗漏导航步骤或触发动作')
-        triggers = [declaration.get('trigger')]
-        if declaration.get('phaseTrigger'):
-            phase = case.get('phaseActions', {}).get(declaration['phaseTrigger'], {})
-            triggers = [phase.get('before'), phase.get('after')]
-        for trigger in triggers:
-            if not isinstance(trigger, list) or not trigger:
-                raise ValueError('缺少冻结分支触发动作')
-            for step in trigger:
-                if (not isinstance(step, dict) or set(step) - {'op', 'args'} or step.get('op') not in
-                    ('click', 'click_at', 'input', 'repeat_click', 'swipe', 'back', 'wait')):
-                    raise ValueError('分支触发动作无效')
-                low, high, _ = OPERATIONS[step['op']]
-                args = step.get('args', [])
-                if not isinstance(args, list) or not low <= len(args) <= high:
-                    raise ValueError('分支触发参数无效')
-                validate_value(args, set())
-        total += max(map(len, triggers))
+        total += branch_trigger_size(case, declaration)
     if total > MAX_STEPS:
         raise ValueError('用例操作数量超限')
     return program

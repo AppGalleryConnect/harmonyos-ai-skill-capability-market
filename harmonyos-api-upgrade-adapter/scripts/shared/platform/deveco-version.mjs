@@ -14,7 +14,7 @@ function formatUnresolvedMessage(metadataPath) {
     + '请修复本地环境或通过 --deveco-home 指定具有有效 product-info.json 的 DevEco Studio 安装后重试。';
 }
 
-export function inspectDevEcoCompatibility(productInfo, targetVersion, contentsRoot = null) {
+export function inspectDevEcoCompatibility(productInfo, targetVersion, contentsRoot = null, requiredVersion) {
   const target = typeof targetVersion === 'object' ? targetVersion : parseHarmonyVersion(targetVersion);
   const installedVersion = typeof productInfo?.version === 'string' ? productInfo.version : null;
   const match = installedVersion?.trim().match(/^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$/);
@@ -22,7 +22,7 @@ export function inspectDevEcoCompatibility(productInfo, targetVersion, contentsR
   const result = {
     status: 'UNRESOLVED',
     installedVersion,
-    requiredVersion: target.platformVersion,
+    requiredVersion: requiredVersion ?? target.platformVersion,
     targetVersion: canonicalHarmonyVersion(target),
     contentsRoot,
     metadataPath: productInfo?.file ?? null,
@@ -31,23 +31,24 @@ export function inspectDevEcoCompatibility(productInfo, targetVersion, contentsR
     result.message = formatUnresolvedMessage(result.metadataPath);
     return result;
   }
-  const required = target.platformVersion.split('.').map(Number);
-  const different = required.findIndex((value, index) => numbers[index] !== value);
-  result.status = different !== -1 && numbers[different] < required[different] ? 'TOO_OLD' : 'COMPATIBLE';
+  const required = result.requiredVersion.split('.').map(Number);
+  const different = required.findIndex((value, index) => (numbers[index] ?? 0) !== value);
+  result.status = different !== -1 && (numbers[different] ?? 0) < required[different] ? 'TOO_OLD' : 'COMPATIBLE';
   if (result.status === 'TOO_OLD') result.message = formatUpgradeMessage(result);
   return result;
 }
 
-export function assertDevEcoCompatibility(compatibility) {
+export function assertDevEcoCompatibility(compatibility, targetResolution) {
   if (compatibility.status === 'COMPATIBLE') return;
+  const details = targetResolution ? { ...compatibility, targetResolution } : compatibility;
   const error = compatibility.status === 'TOO_OLD'
     ? errorWithCode(
       compatibility.message ?? formatUpgradeMessage(compatibility),
-      'DEVECO_TARGET_NOT_COVERED', compatibility,
+      'DEVECO_TARGET_NOT_COVERED', details,
     )
     : errorWithCode(
       compatibility.message ?? formatUnresolvedMessage(compatibility.metadataPath),
-      'DEVECO_VERSION_UNRESOLVED', compatibility,
+      'DEVECO_VERSION_UNRESOLVED', details,
     );
   error.stage = 'VALIDATE_DEVECO_VERSION';
   throw error;

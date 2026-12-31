@@ -2,14 +2,14 @@ import { readFile } from 'node:fs/promises';
 import { zipEntries } from '../../shared/format/zip.mjs';
 import { sha256, sha256File } from '../../shared/io/fs-utils.mjs';
 import { errorWithCode } from '../../shared/platform/errors.mjs';
-import { canonicalHarmonyVersion, compareHarmonyVersions, compareConfigurationVersions } from '../../shared/platform/version.mjs';
+import { canonicalHarmonyVersion, compareHarmonyVersions, compareConfigurationVersions, parseHarmonyVersion } from '../../shared/platform/version.mjs';
 
 const entryName = 'apiChangeRule/apiChangeRule.json';
 const groups = ['ruleRecommend', 'ruleOptional'];
 const normalizedId = id => String(id).trim().toLowerCase();
 const ruleKey = (id, version) => JSON.stringify([normalizedId(id), canonicalHarmonyVersion(version)]);
 
-export async function loadDevEcoRuleScope(file) {
+export async function loadDevEcoRuleScope(file, platformApis) {
   if (!file) return { audit: { mode: 'LEGACY', reason: 'NO_ASSISTANT_JAR' }, entries: [] };
   const source = { file, entry: entryName };
   try {
@@ -30,11 +30,12 @@ export async function loadDevEcoRuleScope(file) {
       if (matching.length !== 1 || !Array.isArray(matching[0].children))
         throw new Error(`扫描规则清单分组无效（${group}）`);
       return matching[0].children.map(node => {
-        if (!['string', 'number'].includes(typeof node?.id) || !normalizedId(node.id)
-          || typeof node.sdkVersion !== 'string')
-          throw new Error(`扫描规则清单条目缺少有效的 ID 或 SDK 版本（${group}）`);
-        return { group, ruleId: String(node.id).trim(), changedInSdk: canonicalHarmonyVersion(node.sdkVersion),
-          title: typeof node.title === 'string' ? node.title : '', url: typeof node.url === 'string' ? node.url : '' };
+        const ruleId = ['string', 'number'].includes(typeof node?.id) ? String(node.id).trim() : '';
+        const title = typeof node?.title === 'string' ? node.title : '';
+        if ((!ruleId && !title.trim()) || typeof node?.sdkVersion !== 'string')
+          throw new Error(`扫描规则清单条目缺少有效的 ID、标题或 SDK 版本（${group}）`);
+        return { group, ruleId: ruleId || null, changedInSdk: canonicalHarmonyVersion(parseHarmonyVersion(node.sdkVersion, platformApis)),
+          title, url: typeof node.url === 'string' ? node.url : '' };
       });
     });
     if (!entries.length)
@@ -57,12 +58,14 @@ export async function verifyDevEcoRuleScope(source) {
 export function applyDevEcoRuleScope(rules, scope, officialComparison) {
   if (scope.audit.mode === 'LEGACY') return { rules, excluded: [] };
 
-  const listed = new Set(scope.entries.map(entry => ruleKey(entry.ruleId, entry.changedInSdk)));
+  const listed = new Set(scope.entries.filter(entry => entry.ruleId).map(entry => ruleKey(entry.ruleId, entry.changedInSdk)));
+  const listedBySource = new Set(officialComparison.entries.filter(entry => entry.ruleListEvidence?.some(rule => !rule.ruleId))
+    .map(entry => ruleKey(entry.sourceReference, entry.changedInSdk)));
   const selected = [], excluded = [];
   for (const rule of rules) {
     const { ruleId, changedInSdk, title, sourceReference } = rule;
     const key = ruleKey(ruleId, changedInSdk);
-    if (listed.has(key)) selected.push(rule);
+    if (listed.has(key) || listedBySource.has(ruleKey(sourceReference, changedInSdk))) selected.push(rule);
     else excluded.push({ ruleId, changedInSdk, title, sourceReference, reason: 'NOT_LISTED' });
   }
   for (const entry of officialComparison.entries) {

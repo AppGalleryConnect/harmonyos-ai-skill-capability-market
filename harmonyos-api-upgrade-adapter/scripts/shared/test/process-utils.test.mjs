@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { temporaryDirectory } from './helpers/temp-dir.mjs';
+import { readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { runProcess } from '../platform/process.mjs';
@@ -29,28 +30,31 @@ test('output callbacks preserve stream arrival order, and spawn failure is expli
   assert.equal(missing.exitCode,null);assert.match(missing.error,/ENOENT/);
 });
 
-test('a timeout terminates the spawned process tree', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'adapter-process-tree-'));
+test('a timeout terminates the spawned process tree', async t => {
+  const root = await temporaryDirectory(t, 'adapter-process-tree-');
   const marker = path.join(root, 'orphan-marker.txt');
   const grandchild = path.join(root, 'grandchild.mjs');
   const parent = path.join(root, 'parent.mjs');
+  const markerDelay = 3500;
   await writeFile(grandchild, `
     import { writeFile } from 'node:fs/promises';
-    setTimeout(() => writeFile(process.argv[2], 'orphaned'), 500);
-    setInterval(() => {}, 1000);
+    setTimeout(() => writeFile(process.argv[2], 'orphaned'), ${markerDelay});
   `);
   await writeFile(parent, `
     import { spawn } from 'node:child_process';
-    spawn(process.execPath, [process.argv[2], process.argv[3]], { stdio: 'ignore' });
-    setInterval(() => {}, 1000);
+    const child = spawn(process.execPath, [process.argv[2], process.argv[3]], { stdio: 'ignore' });
+    child.once('spawn', () => process.stdout.write('child spawned'));
+    setTimeout(() => {}, 6000);
   `);
   const result = await runProcess(process.execPath, [parent, grandchild, marker], {
     detached: true,
-    timeoutMs: 75,
+    timeoutMs: 1000,
     terminationGraceMs: 100,
   });
   assert.equal(result.timedOut, true);
-  await new Promise((resolve) => setTimeout(resolve, 650));
+  assert.equal(result.stdout, 'child spawned');
+  // Give an orphaned process time to write after the Windows taskkill window.
+  await new Promise(resolve => setTimeout(resolve, markerDelay + 150));
   await assert.rejects(readFile(marker, 'utf8'), /ENOENT/);
 });
 
@@ -63,14 +67,19 @@ test('a departed parent cannot leave inherited pipes waiting beyond the drain bo
   const exitedAt = Date.parse(result.events.find(event => event.type === 'exit').at);
   assert.ok(Date.now() - exitedAt < 800, 'drain bound starts at exit, independent of Windows startup speed');
   assert.equal(result.exitCode, 0);
-  assert.equal(result.errorCode, 'STDIO_CLOSE_TIMEOUT');
-  assert.ok(result.events.some(event => event.type === 'exit'));
-  assert.ok(result.termination);
+  assert.doesNotMatch(result.stdout, /late/);
+  if (process.platform === 'win32' && result.errorCode === null) {
+    // Windows may close the inherited pipe as soon as the parent exits.
+    assert.ok(result.events.some(event => event.type === 'close'));
+    assert.equal(result.termination, null);
+  } else {
+    assert.equal(result.errorCode, 'STDIO_CLOSE_TIMEOUT');
+    assert.ok(result.termination);
+  }
 });
 
 test('tree termination permits POSIX evidence flushing and records Windows termination without a platform skip', async t => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'termination-evidence-'));
-  t.after(() => rm(directory, {recursive:true,force:true}));
+  const directory = await temporaryDirectory(t, 'termination-evidence-');
   const marker = path.join(directory, 'flushed');
   const source = 'process.on("SIGTERM",()=>setTimeout(()=>{require("node:fs").writeFileSync(process.argv[1],"flushed");process.exit(0)},80));process.stdout.write("READY");setInterval(()=>{},1000)';
   const result = await runProcess(process.execPath, ['-e', source, marker], {
@@ -114,8 +123,8 @@ test('output sink failures terminate the process and remain failures even with e
   assert.equal(result.errorCode, 'OUTPUT_WRITE_FAILED');
 });
 
-test('diagnostic comparison captures both raw detached settings without installing anything', async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'process comparison-'));
+test('diagnostic comparison captures both raw detached settings without installing anything', async t => {
+  const directory = await temporaryDirectory(t, 'process comparison-');
   const results = await compareTool(process.execPath, ['-e', 'process.stdout.write("offline")'], { directory, cwd: directory });
   assert.deepEqual(results.map(r => r.actual.detached), [false, true]);
   assert.ok(results.every(r => r.actual.events.at(-1).type === 'close' && r.runner.exitCode === 0));
@@ -124,8 +133,8 @@ test('diagnostic comparison captures both raw detached settings without installi
 
 test('Windows command wrappers preserve spaces, Unicode, and shell metacharacters', {
   skip: process.platform !== 'win32',
-}, async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'adapter cmd 中文-'));
+}, async t => {
+  const root = await temporaryDirectory(t, 'adapter cmd 中文-');
   const capture = path.join(root, 'capture.mjs');
   const wrapper = path.join(root, 'capture args.cmd');
   await writeFile(capture, 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n');

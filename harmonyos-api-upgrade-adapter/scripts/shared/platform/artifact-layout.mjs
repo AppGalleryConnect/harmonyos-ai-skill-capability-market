@@ -6,6 +6,12 @@ import { relativePathInside } from './paths.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
+export function taskTestReportPath(layout, task) {
+  const primary = task.participants.find(item => item.mode === layout.mode);
+  const name = primary?.projectKey === layout.projectKey ? 'test-report.html' : `test-report-${layout.projectKey}.html`;
+  return path.join(path.dirname(layout.taskReportPath), name);
+}
+
 export function batchArtifactPaths(directory, batchId, mode = 'upgrade', {projectKey='project',scanPurpose='initial',taskFile=null,projectRoot=null} = {}) {
   if (!/^[a-f0-9]{12}$/.test(batchId)) throw errorWithCode('扫描批次 ID 必须为 12 位小写十六进制', 'SCAN_BATCH_INVALID');
   if (!['upgrade', 'deprecated'].includes(mode)) throw errorWithCode('扫描批次模式无效', 'SCAN_BATCH_INVALID');
@@ -35,7 +41,7 @@ export function batchArtifactPaths(directory, batchId, mode = 'upgrade', {projec
     batchMetadataPath: api.join(batchDirectory, 'scan-batch.json'),
     rawCsv: scanPurpose==='initial'?api.join(deliveryDirectory, `${stem}.csv`):workRawCsv,
     adaptedCsv: scanPurpose==='initial'?api.join(deliveryDirectory, `adapted-results-${batchId}.csv`):null,
-    thirdPartyCsv: scanPurpose==='initial'?api.join(deliveryDirectory, `third-party-results-${batchId}.csv`):null,
+    thirdPartyCsv: mode==='upgrade'?api.join(deliveryDirectory, `third-party-results-${batchId}.csv`):null,
     scanJson: api.join(scannerDirectory, `${stem}.scan.json`),
     validationCsv: mode === 'deprecated' ? api.join(scannerDirectory, `${stem}.validation.csv`) : null,
     coverageJson: api.join(scannerDirectory, 'coverage.json'),

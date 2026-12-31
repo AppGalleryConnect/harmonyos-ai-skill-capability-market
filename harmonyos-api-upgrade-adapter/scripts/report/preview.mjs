@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { relativePathInside } from '../shared/platform/paths.mjs';
+import { scanScriptHash } from './scan-controls.mjs';
 import { readTask } from '../shared/platform/task-context.mjs';
 
 const host = '127.0.0.1';
@@ -16,7 +17,7 @@ const types = new Map([
   ['.gif', 'image/gif'], ['.svg', 'image/svg+xml'], ['.pdf', 'application/pdf'],
 ]);
 
-async function respond(request, response, root, address) {
+async function respond(request, response, root, address, report) {
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Referrer-Policy', 'no-referrer');
@@ -42,6 +43,10 @@ async function respond(request, response, root, address) {
   try {
     const file = await realpath(target);
     if (relativePathInside(root, file) === null) { response.writeHead(403).end(); return; }
+    if (file === report) {
+      const policy = response.getHeader('Content-Security-Policy');
+      response.setHeader('Content-Security-Policy', policy + "; script-src 'sha256-" + scanScriptHash + "'");
+    }
     const info = await stat(file);
     if (!info.isFile()) { response.writeHead(404).end(); return; }
     response.writeHead(200, { 'Content-Type': types.get(path.extname(file).toLowerCase()) ?? 'application/octet-stream',
@@ -62,7 +67,7 @@ export async function startReportPreview({ taskFile, html }) {
     throw new Error('预览需要任务目录内的实际 HTML 文件');
 
   const server = createServer((request, response) => {
-    void respond(request, response, root, `${host}:${server.address()?.port}`).catch(() => response.destroy());
+    void respond(request, response, root, `${host}:${server.address()?.port}`, file).catch(() => response.destroy());
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);

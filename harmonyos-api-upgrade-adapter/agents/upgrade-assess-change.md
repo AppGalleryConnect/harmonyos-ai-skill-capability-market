@@ -1,6 +1,6 @@
 # 单个行为变更的只读评估
 
-由[行为主流程 U04](../references/upgrade/upgrade-workflow.md#u04-按变更条目评估)调用。
+由[行为主流程第 4 步](../references/upgrade/upgrade-workflow.md#4-按变更条目评估)调用。作为子 Agent 时，仅返回本次工作结果，不调用 TodoWrite 或改写主任务清单。
 
 **本说明自足。** 评估所需的规则已全部写在这里，按本说明即可完成评估，无需再打开主流程、兼容专题、草稿格式或编码规范。只有下文明确写出“读取”的文件才需要读：主 agent 给出的官方章节、命中的案例正文、分组输入和草稿、工程源码与 SDK 声明，以及适用时的 HAR／原生／RNOH 专题。
 
@@ -31,34 +31,68 @@
 ## 输入
 
 - 变更名称、规则身份、准确来源和保留 Beta/Release 的精确版本。
-- 本地官方章节路径及起始位置；必要时提供扫描 JSON 和原始行以核对身份。
-- 案例命中情况：命中时给出案例正文路径，未命中时注明。主 agent 未说明时，自行查[案例索引](../references/upgrade/upgrade-examples.md#案例索引)。
+- 本地官方正文路径及范围。需要按标题定位时，按[官方资料定位](../references/upgrade/upgrade-workflow.md#官方资料定位)查询索引。本地正文的阅读视图由只读输入的 `result.officialView` 给出；它剥去图片、链接 URL、裸 URL 行和 HTML 注释，保留链接文字与代码块，行号与 `references/changelogs/` 原文完全一致。
+- 案例查询结果。命中时接收正文和查询证据，失败或未命中时接收对应状态。主 agent 尚未查询时，按[案例查询说明](../references/upgrade/case-lookup.md)执行查询。
 - 由 draft-assessment 生成的独立评估草稿绝对路径，完整保留工具给出的分组/原表哈希。
-- 当前分组只读输入 JSON 的绝对路径（由 csv inspect --task --group --output 生成）。从它的 result.rows 直接读取完整 rowId、物理文件、调用位置和 API 定义。版本与来源写在 result.group 上，行里只在与本组不同时才出现 version、sourceReference；行里出现 gaps 表示这一行有待核对的缺口，没有这个字段就是没有。输入应包含全部关联物理文件、调用位置和范围外说明。
+- 当前分组只读输入 JSON 的绝对路径（由 csv inspect --task --group --output 生成）。从它的 result.rows 直接读取完整 rowId、调用位置，API 定义由行内 `api` 索引指向 `result.apiDefs[api]`（整组去重后的文本数组），物理文件路径由行内 `fileIndex` 指向 `result.group.files[fileIndex].path`。版本与来源写在 result.group 上，行里只在与本组不同时才出现 version、sourceReference；行里出现 gaps 表示这一行有待核对的缺口，没有这个字段就是没有。`result.officialView` 存在时是官方正文阅读视图（`path`、`startLine`、`endLine`、`documentSha256`、`text` 和移除统计），可直接通读，行号与原文一致；缺失表示原文不存在、哈希与索引不一致或条目无法定位，此时按原文读取。输入应包含全部关联物理文件、调用位置和范围外说明。
 - 工程/product/模块范围、真实 SDK 路径、已取得的环境 JSON 绝对路径与返回的 SDK 根/default/元数据路径、原/目标 target、原 compatible；HAR 另有宿主和历史基线信息。SDK 路径和环境信息直接复用这份环境 JSON。
 - 业务目标及已知约束；默认尽量保持升级前的功能、视觉和交互体验。
 
 使用输入时：
 
-- rowId 与文件、调用的对应关系以 result.rows 为准。
-- 已核实的共同配置/模型证据可以关联多行，返回时仍列出全部原始行的归属。尚未阅读的行保持 PENDING。
-- 输入有缺失时先指出具体缺口。证据充分的独立文件照常评估；未知取值记为缺口。
+- rowId 与文件、调用的对应关系以 result.rows 为准；每行给出完整 rowId 与调用位置。API 定义取 result.apiDefs[row.api]；物理文件路径取 result.group.files[row.fileIndex].path，同一文件的多个调用共用同一个 fileIndex。
+- 按只读输入中的物理文件归集调用点。同一源码位置重复命中时合读上下文，保留关联的全部原始 rowId。尚未阅读的行保持 PENDING。
+- 输入不预检索跨组调用方坐标。需要用调用方定位时，由本 agent 自行在本组源码和调用链中检索；检索一律使用 grep 或 glob（宿主提供的 grep/glob 工具或系统自带 grep），不使用 PowerShell 递归扫描（Get-ChildItem -Recurse、Select-String 等）。检索到调用方坐标（文件、行号、该行文本）后必须缓存，后续查同一符号或同一文件先读缓存，不要重复全工程检索。缓存放在系统临时目录或本会话可写位置（不写工程源码、配置、分组、spec、进度和草稿），按符号或文件聚合，只在本任务内复用。检索结果只用于定位，不是“存在调用”或“无需适配”的证据：同名符号可能误报，判无需适配或范围外前，对可能影响结论的跨文件调用逐个实读上下文，核对实参、接收者以及是否真的走到同一分支；同名封装按定义签名排除。缓存未命中时再检索。
+- 调用参数或业务用途不明时，先从工程配置、源码调用链和 SDK 声明补查。若能证明所有可能取值都不影响判断，写明依据即可。仍缺少决定结论的事实时，只对受影响的调用记录具体缺口。证据充分的独立文件照常评估。
+
+## 方案类别约束
+
+按只读输入 `result.group.solutionSource` 核对变更 ID、版本、原文位置和 `adaptationSolutionCategory`。草稿顶层同名对象原样保留。案例基本信息或「方案类别」与原文冲突时，以 changelog 为准，在 evidence 写明两处来源和差异。合并任务逐组处理。
+
+先排除范围外、未触发和已适配的行，说明源码依据。已核验来源的显式 null 类别按下表仅提示影响。solutionSource 本身为空或无法确认条目身份时，记录 `待分类 / EVIDENCE_GAP` 和补证动作，不推定修改权限。RNOH 专项沿用其框架评估规则。以下约束优先于通用的保留旧体验建议。
+
+**按实际调用独立判断。** 案例库提供典型用法和分析思路，场景决策表不穷举业务场景。案例中的误判提醒、修改边界和补证步骤只在相应前提成立时适用。查询未命中、正文未覆盖当前用法或只有部分条件相似时，仍要依据官方变更、SDK 声明和工程事实推导影响，并在方案类别允许的范围内提出适合当前调用的方案。不能仅因没有对应案例就判为无需适配、范围外、证据不足或无明确方案。
+
+**先判断影响，再应用方案类别。** 默认以升级前的实际行为为基线。依据官方变更说明、SDK 声明和工程调用链，比较相同输入和使用条件下升级前后的业务结果。不能仅凭 API 规则变化认定业务受影响，也不能仅凭功能仍可使用认定行为未变。
+
+- 业务结果不变时，记录 `无需适配 / NO_CHANGE` 和判断依据。若案例要求提示特定使用条件下的影响，写入 `reason` 和 `reportSummary`，不提交修改方案。
+- 缺少判断触发条件、旧行为或实际影响的关键事实时，保留 `待分类 / EVIDENCE_GAP`。在 `reason` 中说明缺什么、如何影响结论，在 `next` 中写明补证方法和判断标准，不提交修改方案。
+- 证据足以判断实际影响时，直接分类。
+
+| 方案类别 | 受影响行的处理 | 草稿 items 中的 solution |
+| --- | --- | --- |
+| CLEAR_FIX | 需修改才能保持旧行为时，判为必须适配。仅当业务明确允许新旧两种行为，或恢复旧行为与其他要求冲突、需权衡是否恢复时，判为可选适配（`DECISION_REQUIRED`）。两者均交第 5 步 | proposal 写具体改法、位置和验证方法。可选行写明取舍依据、两种选择的影响和成本 |
+| PARTIAL_FIX | 结合当前调用判断能否恢复所需结果。有明确方案时为必须适配，交第 5 步。当前场景无明确方案时为可选适配（`REPORT_ONLY`），说明影响并交由开发者评估，不提交批准 | scenario 写工程中的实际用法。有方案填 proposal，无方案填 advice，说明需要开发者判断的问题 |
+| GUIDANCE_ONLY | 只在最终报告中给出业务影响、建议做法和适用边界，由开发者自行决定 | advice 写建议修改方案，scenario 可写适用条件 |
+| null（未免评估） | 只提示可能的影响，需开发者自行处理。不提供建议、方案、替代做法或测试建议，不进入批准或修改。此限制也适用于摘要、证据和交付说明 | solution 仅填 scenario 描述触发场景，reason 写可能的影响，changeSummary 不填 proposal |
+| UI_IMPACT_ONLY | 只报告 UI 变化，不提出恢复旧布局的补丁，不在第 5 步要求确认 | component 写页面或组件，scenario 写操作，before 和 after 写新旧效果 |
+
+区分场景本身没有明确方案与证据不足。尚未查明调用条件或业务事实时保留证据缺口。不能因修改成本高就改为仅提示，也不能把开发者尚未作出的选择当作接受新行为。
+
+仅提示或建议的行填写 `category: "可选适配"`、`outcome: "REPORT_ONLY"`、`next: ""`，不生成批准项。reason 写实际影响，evidence 写场景和调用证据。solution 仅填对应字段，值为非空字符串。未触发、范围外或待分类时不填方案。
+
+例如变更 172 的案例列举了头像和归档。若工程向消息附件的 BLOB 列写入空数组，沿同一条消息检查 `getValue()` 从返回 `null` 变为返回空数组后，下载按钮是否仍按预期显示。若两者均表示无附件，而旧代码只在读到 `null` 时隐藏按钮，提交修改该判断的方案。若展示逻辑已兼容两者，记录无需适配。若查完写入逻辑和数据约定仍无法区分无附件与合法空文件，记录这个具体缺口。
 
 ## 评估步骤
 
-1. **读取完整官方章节。** 核对本条的标题、来源和保留 Beta/Release 的精确版本（Beta1、Beta2、Release 是三个不同版本）。从起始行读到代码围栏外下一个同级或更高级标题，读完原因、影响、生效条件、接口清单、指导和代码示例，记录工具实际读取的范围。本 agent 需要自己读原文；同一任务内已读过的原文可以复用，主 agent 的摘要和链接用于定位。仅在本地缺失、歧义或与真实 SDK 冲突时补充官方网页，并记录原因、准确 URL、实际阅读范围、补充内容及差异。无法唯一确认章节或身份冲突时，保留原行并记录 EVIDENCE_GAP。
+组内含 Kotlin 时，先读 [KMP 适配专题](../references/upgrade/kmp-adaptation.md)。结合只读输入中的 `kmp` 和各行 `kotlinBinding` 核实当前 CPF 绑定与 ABI，同组宿主及桥接调用一起评估。API 17 起核对兼容路径，未来绑定变化和 API 26 新能力单列范围外。
+
+1. **读取完整官方正文。** 核对本条的标题、来源和保留 Beta/Release 的精确版本。优先读只读输入的 `result.officialView.text`（剥去图片、链接 URL、裸 URL 行和 HTML 注释的阅读视图，保留链接文字与代码块，行号与 `references/changelogs/` 原文完全一致），按条目正文读整篇；输入没有 `officialView` 字段时按条目正文读整篇。读完原因、影响、生效条件、接口清单、指导和代码示例，记录实际读取范围（读视图时用 `startLine`/`endLine` 或同一位置，行号与原文一致）。需要核对被剥离的图片、外链或与原文逐字比对时，按 `references/changelogs/<path>` 打开原文。本 agent 需要自己读原文，可以复用同一任务内自己已读过的正文。仅在本地缺失、歧义或与真实 SDK 冲突时补充官方网页，并记录原因、准确 URL、实际阅读范围、补充内容及差异。无法唯一确认章节或身份冲突时，保留原行并记录 EVIDENCE_GAP。
 
 2. **逐文件核对全部调用点。** 阅读相关文件的完整上下文及必要调用链，核对实际组件/接收者、重载、实参、默认值、生命周期和业务用途；必要时读准确 SDK 声明，位置见下文[SDK 声明的位置与检索](#sdk-声明的位置与检索)。
+   - 合并同一文件内相邻或重叠的读取范围。在本组内引用已读的官方条款、应用配置、SDK 声明或共享封装。复用封装结论前，核对当前调用是否实际走到相同分支、使用相同参数及默认值。
    - 先确认接收者确实是 SDK 对象。业务代码里可能有同名封装。
    - 属性未显式书写时，查明它的默认值再判断是否触发。
    - 调用行号可能过期，以真实代码为准；无法唯一定位时保留缺口。
 
 3. **判断影响并提出方案。**
-   - 命中案例时，在分类前读完该案例正文，并核对它的实际触发/排除条件；只读命中的案例。单列的漏扫排错入口由真实错误/异常触发，正常扫描命中时不读。
-   - 结合完整官方章节、实际配置和源码落实触发/排除条件。先核对应用级前提，再核对调用级差异。
-   - 按下文[分类依据](#分类依据)逐调用分类，在 reason/evidence 写清条件成立、不成立或具体缺口及证据。判断某项配置为关闭时需要配置或默认值的正面证据；搜索无结果时记为缺口。
+   - 结合完整官方章节、实际配置和源码，先核对应用级前提，再核对每个调用点的触发条件和结果用途。
+   - 仅返回值或回调参数发生变化时，逐调用点追踪该值的来源、传递路径和业务结果。只触发后续操作、未使用变化值的调用无需适配。共享调用链或修改位置不能作为合并评估结论的依据。各调用点均有受影响证据时，可以共用一处修改。
+   - 命中案例时，在分类前读完正文，按[案例查询说明](../references/upgrade/case-lookup.md)在 evidence 记录案例和证据，不描述案例来自哪里。对照决策表时，核实哪些条件和处理方法可以复用。用法有差异时，按当前调用重新推导差异部分。单列的漏扫排错入口由真实错误/异常触发。
+   - 按下文[分类依据](#分类依据)逐调用分类，在 reason/evidence 写清条件成立、不成立或具体缺口及证据。判断某项配置为关闭时需要配置或默认值的正面证据。仅凭搜索无结果无法确认时，继续核对生效配置及默认值。
+   - 已核实适用条件、结论和依据完全相同的行，可以在一个 `items` 项中列出各自的完整 `rowId`。实参、配置覆盖、业务状态或证据有差异时，分别记录；共同的官方依据放在 `knowledge.sources`，行级依据写明为什么适用于该组行。
    - 按下文[行为版本与 target 隔离](#行为版本与-target-隔离)区分设备行为边界、target 隔离和接口起始版本。原显式参数已足够时沿用原写法。
-   - 默认提出保持旧体验的最小方案。只有该调用的实际效果会变化时才提出修改；默认值变化但本调用不受影响的，分类为无需适配。
+   - 仅对允许修改且需要修改的调用提出保持旧体验的最小方案。只有该调用的实际效果会变化时才提出修改；默认值变化但本调用不受影响的，分类为无需适配。
 
 4. **识别依赖和验证要求。** 列出共享配置/helper、跨文件影响、方案取舍、预期业务行为和需要的用例。
    - 候选方案新增或替换 SDK 调用时，按下文[方案中的新增调用](#方案中的新增调用)核对。
@@ -82,6 +116,7 @@
 | HarmonyOS 专有接口 | `<sdkDefaultRoot>/hms/ets/api/` |
 | C/C++ 头文件 | `<sdkDefaultRoot>/openharmony/native/sysroot/usr/include/`、`<sdkDefaultRoot>/hms/native/sysroot/usr/include/` |
 
+- 检索一律使用 grep 或 glob（宿主提供的 grep/glob 工具或系统自带 grep），不使用 PowerShell 递归扫描（Get-ChildItem -Recurse、Select-String 等）。
 - 不确定声明在哪个文件时，用系统自带的 grep 在上表的某一个目录内检索，例如 `grep -rn "ButtonOptions" "<sdkDefaultRoot>/openharmony/ets/component"`。
 - `openharmony/ets/build-tools/` 下是编译工具使用的声明副本，评估以上表目录中的声明为准。
 - ripgrep（rg）等第三方命令不一定已安装。检索命令保留错误输出，这样能区分“命令不存在”和“没有匹配”；输出为空时先确认命令本身可用，再记为未找到。
@@ -92,16 +127,18 @@
 | 分类 | 依据 | 评估阶段的 outcome |
 | --- | --- | --- |
 | 无需适配 | 未触发、已符合指导、原调用满足要求或仅需重编译，有具体源码和官方依据 | NO_CHANGE |
-| 可选适配 | 接受新行为或保留旧体验均符合已知业务要求；默认提出保留旧体验的方案并说明成本，交由 spec 确认 | DECISION_REQUIRED |
-| 必须适配 | 已有证据表明会破坏所需业务、契约或编译正确性，需要具体修复；分类之后仍需用户批准才实施 | PENDING；方案需业务取舍时 DECISION_REQUIRED |
+| 可选适配 | 按方案类别仅提示，或有明确依据需在保留旧行为与接受新行为之间取舍 | DECISION_REQUIRED 或 REPORT_ONLY |
+| 必须适配 | 方案类别允许修改，有明确方案且需修改才能保持旧行为、满足契约或保证编译正确。批准后才实施 | PENDING；修复方式需取舍时 DECISION_REQUIRED |
 | 范围外 | 该行不属于本条变更或本次工程范围，写明依据 | OUT_OF_SCOPE 或 NO_CHANGE |
-| 待分类 | 尚未阅读，或证据、决定不足 | PENDING、EVIDENCE_GAP 或 DECISION_REQUIRED |
+| 评估待定（内部枚举 `待分类`） | 尚未阅读，或证据、决定不足 | PENDING、EVIDENCE_GAP 或 DECISION_REQUIRED |
 
 - 分类以调用为单位：同一变更的不同文件、同一文件的不同调用可以分类不同。
-- 条件未触发时分类为无需适配并写明依据。“接受新行为”只用于条件已触发且由用户选择接受的情况，这个决定由用户在 spec 上做出，评估阶段把这类行列为可选适配。
+- 后续用户选择单独记录，不改写评估结果。
 - 证据或决定不足时使用缺口状态，前三类只用于依据充分的行。
 
 ## 行为版本与 target 隔离
+
+单列原配置和原包实测值，未显式配置时记明。扫描起点取 compatible 只限定扫描范围，编译 SDK 也不能代替原包实测。原包未知时可判断目标是否满足门槛，不能断言本次首次跨越门槛。记录依赖原版本的判断及行号，便于拿到包后复核。
 
 分别记录以下事实，它们各有用途：
 
@@ -136,7 +173,9 @@
 
 ## 草稿格式
 
-草稿是直接的 JSON 对象。schemaVersion、groupId、sourceSha256、groupSha256 由工具提供，保持原值。items 初始已列出该组全部完整 rowId，状态为待分类/PENDING。读完全部调用后，可以把评估相同的行合并为一项或拆分，每个 rowId 恰好出现一次。
+草稿是直接的 JSON 对象。schemaVersion、groupId、sourceSha256、groupSha256 由工具提供，保持原值。items 初始已按机械键（API 定义 `apiDefinition`，无 API 时按 `fileIndex`）预生成簇骨架：每项列出该簇全部行的完整 `rowIds`、定位键 `apiDefinition`、单文件时的 `fileIndex`，以及评估待定默认值（`category: "待分类"`、`outcome: "PENDING"`）；不预填任何分类或处理结论。读完全部调用后，可以按实际结论拆分、合并或改写 `rowIds`（必须使用完整 rowId），每个原始行恰好出现一次；工具接收时按完整 rowId 装配为逐行记录。
+
+**写入方式。** 草稿与只读输入都是带缩进的多行 JSON，由原生文件编辑工具操作。单次写入体积控制在约 12–16KB（约一屏半），大组先写骨架，再逐批用编辑工具补齐字段，避免一次生成长 JSON 的超时与截断。`apiDefinition`、`fileIndex` 只是簇定位键，不属于逐行结论；拆分或合并后可保留或删除。
 
 ```json
 {
@@ -144,23 +183,27 @@
   "groupId": "<工具提供>",
   "sourceSha256": "<原始CSV哈希>",
   "groupSha256": "<当前分组哈希>",
+  "solutionSource": {"changeId":"172","adaptationSolutionCategory":"PARTIAL_FIX","title":"<原值>","version":"<原值>","localReference":"<原值>","documentSha256":"<原值>"},
   "knowledge": {"sources": [{"originalReference": "<原始来源>", "localReference": "<核实路径>", "readRanges": ["<实际阅读范围>"]}]},
   "changeSummary": {"before": "", "after": "", "targetIsolation": "", "proposal": ""},
   "items": [{
     "rowIds": ["<完整原始rowId>"],
-    "category": "可选适配",
-    "outcome": "DECISION_REQUIRED",
+    "category": "必须适配",
+    "outcome": "PENDING",
+    "solution": {"scenario":"附件列表需兼容历史空值展示","proposal":"在附件展示分支同时检查 NULL 和零长度 BLOB"},
     "reason": "本调用已核实的触发条件、具体影响和拟议方案",
     "compatibility": "实际跨系统分析或具体缺口",
     "evidence": ["真实源码、SDK、官方章节及阅读范围"],
     "changes": [],
-    "next": "等待用户决定是否保留旧体验"
+    "next": "等待批准附件展示分支的兼容修改"
   }]
 }
 ```
 
 | 字段 | 填写规则 |
 | --- | --- |
+| rowIds | 本项覆盖的原始行，填写完整 rowId；每个原始行恰好出现一次 |
+| apiDefinition、fileIndex | 簇骨架的机械定位键（API 定义、单一物理文件索引），不属于逐行结论，工具装配时不会写入逐行结果；可按需保留、修改或删除 |
 | category | 必须适配、可选适配、无需适配、待分类、范围外 |
 | outcome | 按[分类依据](#分类依据)的对应列填写。MODIFIED、NOT_IMPLEMENTED 属于后续阶段，由主 agent 写入 |
 | reason、compatibility、next | 字符串。reason/evidence 保存实际实参/默认值、触发判断、SDK 和源码位置，只写与本条相关的内容 |
@@ -168,7 +211,7 @@
 | next | 只写本任务实际剩余的动作，没有时填空字符串。未选择的设备验证、可选的后续建议写入 evidence |
 | reportSummary（逐行可选） | 一两句概括本行核心理由 |
 | changeSummary（顶层） | before/after/targetIsolation/proposal 各为字符串，供评估与方案使用；可选 business 用一至三句概括本变更在当前业务中的触发条件与影响。DevEco 报告摘要由工具引用官方原文，关键决策读取方案和实际答复 |
-| knowledge（顶层） | 多个来源完整放入 knowledge.sources。originalReference 保留扫描 JSON 或历史 CSV 的 Source Reference 原值，缺失时留空；localReference 为核实后的当前章节路径及行号；rawVersion/version 为原始/规范化精确版本；readRanges 只登记真实读取的范围；补充官方网页时在 supplements 记录 reason/url/readRange/content/difference。knowledge 只放在顶层 |
+| knowledge（顶层） | 多个来源完整放入 knowledge.sources。originalReference 保留扫描 JSON 或历史 CSV 的 Source Reference 原值，缺失时留空；localReference 为核实后的当前章节路径及行号；rawVersion/version 为原始/规范化精确版本；readRanges 只登记真实读取的范围（读 `result.officialView` 时按原文路径与视图的 startLine/endLine 登记，行号与原文一致）；补充官方网页时在 supplements 记录 reason/url/readRange/content/difference。knowledge 只放在顶层 |
 
 **校验与提交。** 提交前运行（参数由主 agent 提供）：
 
@@ -176,11 +219,11 @@
 node "<skill-root>/scripts/csv/cli.mjs" check-assessment --task "<taskFile>" --project "<工程>" --mode upgrade --group "<实际ID>" --input "<评估JSON>"
 ```
 
-check-assessment 只读校验身份、字段与覆盖，通过不代表业务语义正确。报错时依据 details.jsonPath 用原生文件编辑修正，再次校验。import-assessment 由主 agent 运行，分类和理由以本草稿为准。
+check-assessment 只读校验身份、字段与覆盖。字段报错时依据 details.jsonPath 用原生文件编辑修正；details.field 指明出错字段，details.expected / details.actual 给出期望值与草稿实际值，身份、哈希和 solutionSource 直接对齐 expected，不要重新手抄或自行计算。校验一次收集全部结构错误：details.errors 是逐处错误数组（每项含 file/rowId/field/jsonPath/message），details 本身保留第一处的原字段，message 在多处错误时追加“另有 N 处错误，全部见 details.errors”。按 details.errors 逐项修正后重查，不要修一处跑一次。若来源变化的报错路径指向主 agent 正在接收的其他分组，等接收结束后用同一草稿重查。当前分组或扫描来源变化时先让主 agent 核对。import-assessment 由主 agent 运行，分类和理由以本草稿为准。
 
 ## 返回内容
 
-评估给出分类和方案。接受新行为、实施修复或不实施由用户在 spec 上决定。
+仅提示行无需决定。拟修改行的接受新行为、实施修复或不实施由用户在 spec 上决定。
 
 以下内容保留在草稿的 reason/evidence/knowledge 或返回说明中：
 

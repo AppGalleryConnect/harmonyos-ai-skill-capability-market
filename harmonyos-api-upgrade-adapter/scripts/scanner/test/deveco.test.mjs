@@ -6,10 +6,11 @@ import path from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { discoverDevEco, validateTargetCoverage } from '../core/deveco.mjs';
-import { execute } from '../core/cli.mjs';
+import { execute, resolveScanTargetVersion } from '../core/cli.mjs';
 import { buildSdkCatalog } from '../core/sdk-deprecations.mjs';
 import { compileRules, loadDevEcoRules } from '../core/rules.mjs';
 import { assertUpgradeRange, parseVersion } from '../../shared/platform/version.mjs';
+import { discoverScanVersions } from '../../shared/platform/scan-versions.mjs';
 import { DEPRECATED_HEADERS, parseCsv, UPGRADE_HEADERS } from '../../shared/format/csv.mjs';
 import { readTask } from '../../shared/platform/task-context.mjs';
 import { main as report } from '../../report/cli.mjs';
@@ -43,9 +44,10 @@ function zip(entries) {
   return Buffer.concat([...locals, centralDirectory, end]);
 }
 
-async function fixture({ scannerName = 'api-change-scan.js', scannerSource = '--startVersion --endVersion --modulePaths --sdkPath --apiModifiedPath --outputPath', resourceMode = 'directory', ideVersion = '26.0.0.821',
+async function fixture(t, { scannerName = 'api-change-scan.js', scannerSource = '--startVersion --endVersion --modulePaths --sdkPath --apiModifiedPath --outputPath', resourceMode = 'directory', ideVersion = '26.0.0.821',
   sdkData = { platformVersion: '26.0.0', apiVersion: '26', releaseType: 'Release' }, archiveRules = [] } = {}) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'scanner-windows-home-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
   const home = path.join(root, 'DevEco Studio');
   const sdk = path.join(root, 'Harmony SDK');
   const files = [
@@ -82,12 +84,11 @@ async function fixture({ scannerName = 'api-change-scan.js', scannerSource = '--
 }
 
 test('upgrade excludes only the proven Stage entry before invoking DevEco', async t => {
-  const { root, home, sdk } = await fixture({
+  const { root, home, sdk } = await fixture(t, {
     resourceMode: 'modern-directory',
     ideVersion: '26.0.1.411',
     sdkData: { platformVersion: '26.0.1', apiVersion: '26', releaseType: 'Release' },
   });
-  t.after(() => rm(root, { recursive: true, force: true }));
   const rnRoot = path.join(root, 'rn');
   const project = path.join(rnRoot, 'harmony');
   const alias = path.join(root, 'project-alias');
@@ -158,9 +159,9 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
   }
   await symlink(project, alias, 'junction');
 
-  async function scan(task, args = [], from = '5.1.1(19) Release', mode = 'upgrade') {
+  async function scan(task, args = [], from = '5.1.1(19) Release', mode = 'upgrade', to = release) {
     return execute(['scan', '--task', task.taskFile, '--project', alias, '--sdk', sdk, '--deveco-home', home,
-      '--from', from, '--to', release, '--mode', mode, ...args]);
+      '--from', from, '--to', to, '--mode', mode, ...args]);
   }
   const newTask = () => execute(['init-task', '--task-root', root, '--output-dir', path.join(root, 'output')]);
   const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
@@ -168,16 +169,22 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
   const ruleInspection = await execute(['inspect-rules', '--sdk', sdk, '--deveco-home', home,
     '--from', '5.1.1(19) Release', '--to', '26', '--mode', 'upgrade']);
   assert.equal(ruleInspection.coverage.status, 'COMPLETE');
+  assert.equal(ruleInspection.coverage.devecoRuleScope.mode, 'LEGACY');
+  assert.equal(ruleInspection.coverage.devecoRuleScope.selectedRuleCount, 3);
   assert.equal(ruleInspection.coverage.includedRuleCount, 3);
-  assert.equal(ruleInspection.coverage.devecoVersionNames[release], 'HarmonyOS_26.0.0_Release');
+  assert.equal(ruleInspection.coverage.devecoVersionNames['26.0.1(26) Release'], 'HarmonyOS_26.0.1_Release');
 
-  const stageScan = await scan(await newTask());
+  const stageScan = await scan(await newTask(), [], '5.1.1(19) Release', 'upgrade', '26');
   assert.deepEqual(await readInputNames(), ['other', 'shared']);
   const csv = parseCsv(await readFile(stageScan.outputCsv, 'utf8'));
   assert.deepEqual(csv.headers, UPGRADE_HEADERS);
   assert.deepEqual(csv.rows.map(row => row['Rule ID']).sort(), ['383', other.interfaceChanges.id]);
   const scanJson = await readJson(stageScan.scanJson);
   const coverage = await readJson(stageScan.coverageJson);
+  assert.equal(scanJson.versionResolution.scanToSdkVersion, '26.0.1(26) Release');
+  assert.deepEqual(coverage.emptyRuleStages.filter(stage => stage.startsWith('26.0.1')),
+    ['26.0.1(26) Beta1', '26.0.1(26) Release']);
+  assert.equal(scanJson.officialComparison.missingOfficialStages, undefined);
   const indexSource = coverage.upgrade.sources.find(source => path.basename(source.file) === 'changelogs-index.json');
   assert.equal(path.basename(path.dirname(indexSource.file)), 'changelogs');
   assert.deepEqual(scanJson.codeSize.total, { physicalLines: 2, codeLines: 2 });
@@ -195,6 +202,67 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
   assert.equal(excluded.reason, 'STAGE_MODEL_CONFIRMED');
   assert.deepEqual(excluded.applicabilityProof.modules, ['entry', 'library']);
   assert.ok(excluded.applicabilityProof.configurations.some(input => input.file === appConfig));
+
+  // Node 24.0.0 returns undefined from t.test(). Finish the missing-Ninja scans
+  // and restore their shared rule pack before the FA and report cases run.
+  async function checkMissingNinja() {
+    const restoreTools = [];
+    const task = await newTask();
+    const profile = path.join(project, 'entry', 'build-profile.json5');
+    const cpp = path.join(project, 'entry', 'bridge.cpp');
+    const rulesFile = path.join(pack, 'HarmonyOS_26.0.0(26)_Beta1.json');
+    const original = await readFile(rulesFile);
+    await writeFile(profile, '{buildOption:{externalNativeOptions:{path:"CMakeLists.txt"}}}');
+    await writeFile(cpp, 'void run() {}');
+    const cApi = { ...api('run'), implementLanguage: 'c', methodDefinition: 'void run()' };
+    await writeFile(rulesFile, JSON.stringify([stage, { ...other, affectedApis: [cApi] }]));
+    const result = await scan(task, ['--native-build', 'off', '--summary']);
+    assert.equal('missingRuleCount' in result, false);
+    assert.equal('officialCoverageStatus' in result, false);
+    const saved = await readJson(result.scanJson);
+    const diagnostics = await readJson(result.diagnosticsJson);
+    assert.equal(result.projectKey, path.basename(alias));
+    assert.equal(diagnostics.status, 'COMPLETE_WITH_WARNINGS');
+    assert.equal(diagnostics.nativeBuildFailures[0].contextReason, 'NINJA_NOT_FOUND');
+    assert.deepEqual(saved.scanCoverage.nativePasses, diagnostics.nativePasses);
+    assert.deepEqual((await readJson(result.coverageJson)).scanCoverage.nativePasses, diagnostics.nativePasses);
+    assert.equal(saved.scanCoverage.cpp, 'FAILED');
+    assert.deepEqual(saved.scanCoverage.nativePasses[0].skippedFiles, [cpp]);
+    assert.ok(!saved.scannedFiles.includes('entry/bridge.cpp'));
+    assert.ok(saved.scannedFiles.includes('entry/src/main/ets/A.ets'));
+    assert.equal(saved.findings.length, 1);
+    assert.equal(saved.findings[0].Language, 'ArkTS');
+    const args = ['--task', task.taskFile, '--mode', 'upgrade'];
+    const prepared = await csvTool(['prepare', ...args, '--project', project, '--project-key', result.projectKey]);
+    assert.equal(prepared.rowCount, 1);
+    const rendered = await report(['render', ...args]);
+    assert.match(await readFile(rendered.output, 'utf8'), /entry 的 C\/C\+\+ 语义扫描未完成，跳过 1 个文件，未找到 build.ninja，已禁用自动补建，覆盖不完整/);
+
+    // Exercise the default CLI with fixture tools. A failed compileNative must not prevent publication.
+    const windows = process.platform === 'win32';
+    for (const [directory, command, code] of [['ohpm', 'ohpm', 0], ['hvigor', 'hvigorw', 7]]) {
+      const file = path.join(home, 'tools', directory, 'bin', windows ? command + '.cmd' : command);
+      const prior = await readFile(file).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+      restoreTools.push(() => prior ? writeFile(file, prior) : rm(file, { force: true }));
+      await writeFile(file, windows ? `@exit /b ${code}\r\n` : `#!/bin/sh\nexit ${code}\n`, { mode: 0o755 });
+    }
+    const auto = await scan(await newTask());
+    const [failure] = (await readJson(auto.diagnosticsJson)).nativeBuildFailures;
+    assert.equal(failure.mode, 'auto');
+    assert.equal(failure.failureReason, 'NATIVE_BUILD_FAILED');
+    assert.equal(failure.details.dependencyInstall.code, 0);
+    assert.deepEqual(failure.details.dependencyInstall.args, ['install']);
+    assert.equal(failure.details.code, 7);
+    assert.ok(failure.details.args.includes('compileNative'));
+    assert.ok(failure.details.args.includes('module=entry@default'));
+    assert.equal((await readJson(auto.scanJson)).scanCoverage.nativePasses[0].failureReason, 'NATIVE_BUILD_FAILED');
+    assert.deepEqual(await readFile(auto.outputCsv), await readFile(result.outputCsv));
+    for (const restore of restoreTools) await restore();
+    await writeFile(rulesFile, original);
+    await rm(profile);
+    await rm(cpp);
+  }
+  await checkMissingNinja();
 
   for (const [file, content] of [
     [faConfig, '{}'],
@@ -283,15 +351,14 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
   await assert.rejects(readFile(received), { code: 'ENOENT' });
 
   const customReferences = path.join(root, 'custom-changelogs');
-  await cp(path.dirname(indexSource.file), customReferences, { recursive: true });
-  const customIndex = await readJson(path.join(customReferences, 'changelogs-index.json'));
-  const unrelatedDoc = customIndex.documents.find(document => document.path.startsWith('5.0.1(13)/'));
-  const documentFile = path.join(customReferences, unrelatedDoc.path);
-  await writeFile(documentFile, (await readFile(documentFile, 'utf8')) + '\n正文被修改。\n');
-  const customArgs = ['--references', customReferences];
-  await assert.rejects(scan(await newTask(), customArgs), /官方正文哈希不一致/);
-  await rm(documentFile);
-  await assert.rejects(scan(await newTask(), customArgs), { code: 'ENOENT', stage: 'COMPARE_OFFICIAL_CHANGELOG' });
+  // A v2 index alone is sufficient for step 3, including entries inside the selected interval.
+  await mkdir(customReferences);
+  await cp(indexSource.file, path.join(customReferences, 'changelogs-index.json'));
+  const indexed = await scan(await newTask(), ['--references', customReferences]);
+  const indexedComparison = (await readJson(indexed.scanJson)).officialComparison;
+  assert.ok(!indexedComparison.sources.some(source => source.file.endsWith('.md')));
+  assert.deepEqual(indexedComparison.entries, scanJson.officialComparison.entries);
+  assert.deepEqual(parseCsv(await readFile(indexed.outputCsv, 'utf8')).rows, csv.rows);
 
   const missingReferences = ['--references', path.join(root, 'missing-changelogs')];
   const inspection = await execute(['inspect-rules', '--sdk', sdk, '--deveco-home', home,
@@ -327,6 +394,17 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
   assert.deepEqual((await readJson(initial.scanJson)).codeSize, initialJson.codeSize);
   await writeFile(editedSource, 'api();');
 
+  await writeFile(mutate, '');
+  const mutationTask = await newTask();
+  await assert.rejects(scan(mutationTask), { code: 'SOURCE_CHANGED_DURING_SCAN', stage: 'VERIFY_PROJECT_RULE_APPLICABILITY', details: [faConfig] });
+  const mutationState = await readTask(mutationTask.taskFile);
+  const [attempt] = mutationState.participants[0].attempts;
+  assert.equal(attempt.status, 'FAILED');
+  assert.equal((await readJson(attempt.diagnosticsPath)).status, 'FAILED');
+  assert.equal(mutationState.participants[0].initialBatchId, null);
+  await rm(mutate);
+  await rm(faConfig);
+
   await t.test('scans recommended and optional rules from the installed list with full coverage in delivery', async t => {
     const archive = path.join(home, 'plugins', 'harmony', 'lib', 'project-api-change-assistant-26.1.0.223.jar');
     const listPath = 'apiChangeRule/apiChangeRule.json';
@@ -355,8 +433,17 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
     await mkdir(path.dirname(archive), { recursive: true });
     await writeFile(betaResource, JSON.stringify([stage, other, unlisted]));
     const baseline = await scan(await newTask(), [], from);
+    assert.equal('officialCoverage' in baseline, false);
+    assert.equal('officialCoverageStatus' in baseline, false);
+    const missingCount = async result => (await readJson(result.scanJson)).officialComparison.missingRuleCount;
+    const baselineCount = await missingCount(baseline);
     assert.deepEqual(await csvIds(baseline), ['383', unlistedId, other.interfaceChanges.id]);
     await writeList(JSON.stringify([recommended, optional]));
+    const inspected = await execute(['inspect-rules', '--sdk', sdk, '--deveco-home', home,
+      '--mode', 'upgrade', '--from', from, '--to', release]);
+    assert.equal('upgrade' in inspected.coverage, false);
+    assert.equal(inspected.coverage.includedRuleCount, 3);
+    assert.equal(inspected.coverage.devecoRuleScope.candidateRuleCount, 4);
     const listedTask = await newTask();
     const taskArgs = ['--task', listedTask.taskFile, '--mode', 'upgrade'];
     const scoped = await scan(listedTask, [], from);
@@ -367,6 +454,10 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
     assert.equal(scope.mode, 'LISTED');
     assert.deepEqual(scope.includedGroups, ['ruleRecommend', 'ruleOptional']);
     assert.equal(scope.selectedRuleCount, 3);
+    assert.equal(scope.selectedRuleCount, inspected.coverage.devecoRuleScope.selectedRuleCount);
+    assert.deepEqual(scope.excluded, inspected.coverage.devecoRuleScope.excluded);
+    assert.deepEqual(scoped.scanStatistics.deveco, { candidateRuleCount: 4, selectedRuleCount: 3,
+      submittedRuleCount: 2, hitRuleCount: 2, hitRowCount: 2 });
     assert.equal(scope.submittedRuleCount, 2);
     assert.equal(scope.source.entry, listPath);
     assert.match(scope.source.sha256, /^[a-f0-9]{64}$/);
@@ -384,19 +475,30 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
       assert.equal(listed.ruleListEvidence[0].group, 'ruleOptional');
       assert.ok(!officialComparison.missing.some(item => item.id === listed.id));
     }
-    const { ruleGapCount } = await csvTool(['inspect', ...taskArgs, '--project', alias]);
-    assert.equal(ruleGapCount, baseline.officialCoverage.missingRuleCount - 2);
+    const groups = await csvTool(['inspect', ...taskArgs, '--project', alias]);
+    assert.equal('ruleGapCount' in groups, false);
+    assert.equal('ruleGapReviews' in groups, false);
+    const { ruleGapCandidateCount } = await csvTool(['inspect', '--rule-gaps', ...taskArgs, '--project', alias]);
+    assert.equal(officialComparison.missing.length, baselineCount - 2);
     await csvTool(['prepare', ...taskArgs, '--project', alias]);
     const rendered = await report(['render', ...taskArgs]);
     assert.equal(rendered.rowCount, 2);
     const html = await readFile(rendered.output, 'utf8');
-    assert.match(html, /DevEco 推荐规则和可选规则 · 适用性过滤后保留 2 条。未列入清单 1 条、工程适用性排除 1 条/);
+    assert.doesNotMatch(html, /DevEco 推荐规则和可选规则|DevEco 候选规则|适用性过滤后保留/);
+    assert.match(html, /工程排除/);
+    assert.doesNotMatch(html, /<details class="detail-fold"><summary>[^<]* · [0-9]+ 项变更/);
     assert.doesNotMatch(html, /可选组未执行/);
-    assert.match(html, /DevEco 已列出但未匹配到可执行规则 2 条/);
-    assert.match(html, new RegExp(`DevEco 规则包未覆盖条目补充处理[\\s\\S]{0,110}${ruleGapCount} 项`));
+    assert.doesNotMatch(html, /DevEco 已列出但未匹配到可执行规则|扫描命中的变更/);
+    assert.equal((html.match(/class="scan-table"/g) ?? []).length, 1);
+    assert.doesNotMatch(html, /DevEco 规则包未覆盖条目补充处理|待用户决定/);
+    assert.equal(ruleGapCandidateCount, officialComparison.missing.filter(item => item.changeId === '328').length);
+    assert.equal((html.match(/class="result scan-entry"/g) ?? []).length, 2 + ruleGapCandidateCount + 1);
 
     await writeFile(faConfig, '{}');
-    assert.deepEqual(await csvIds(await scan(await newTask(), [], from)), ['383', stageId, stageId, other.interfaceChanges.id]);
+    const mixed = await scan(await newTask(), [], from);
+    assert.deepEqual(await csvIds(mixed), ['383', stageId, stageId, other.interfaceChanges.id]);
+    assert.equal(mixed.scanStatistics.deveco.hitRuleCount, 3);
+    assert.equal(mixed.scanStatistics.deveco.hitRowCount, 4);
     assert.deepEqual(await readInputNames(), ['other', 'shared', 'stageOnly']);
     await rm(faConfig);
     await rm(received);
@@ -414,7 +516,7 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
     assert.equal((await readTask(changedTask.taskFile)).participants[0].initialBatchId, null);
     await rm(mutateRules);
 
-    for (const [group, label, id, listedOnlyCount] of [
+    for (const [group, , id, listedOnlyCount] of [
       [recommended, '推荐规则', '383', 0],
       [optional, '可选规则', other.interfaceChanges.id, 2],
     ]) {
@@ -427,10 +529,12 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
       assert.equal(singleScope.mode, 'LISTED');
       assert.deepEqual(singleScope.includedGroups, [group.id]);
       assert.equal(singleScope.listedOnlyCount, listedOnlyCount);
-      assert.equal(singleGroup.officialCoverage.missingRuleCount, baseline.officialCoverage.missingRuleCount - listedOnlyCount);
+      assert.equal(await missingCount(singleGroup), baselineCount - listedOnlyCount);
       await csvTool(['prepare', ...args, '--project', alias]);
       const singleReport = await report(['render', ...args]);
-      assert.match(await readFile(singleReport.output, 'utf8'), new RegExp(`DevEco ${label} · 适用性过滤后保留 1 条`));
+      const reportHtml = await readFile(singleReport.output, 'utf8');
+      assert.doesNotMatch(reportHtml, /适用性过滤后保留/);
+      assert.ok(reportHtml.includes('编号 ' + id));
     }
 
     for (const [bytes, reason] of [
@@ -446,23 +550,14 @@ test('upgrade excludes only the proven Stage entry before invoking DevEco', asyn
       const fallbackScope = (await readJson(fallback.scanJson)).devecoRuleScope;
       assert.equal(fallbackScope.mode, 'LEGACY');
       assert.equal(fallbackScope.reason, reason);
-      assert.equal(fallback.officialCoverage.missingRuleCount, baseline.officialCoverage.missingRuleCount);
+      assert.equal(await missingCount(fallback), baselineCount);
       if (reason === 'INVALID_RULE_LIST') assert.ok(fallback.warnings.some(warning => warning.includes(listPath)));
     }
   });
-
-  await writeFile(mutate, '');
-  const task = await newTask();
-  await assert.rejects(scan(task), { code: 'SOURCE_CHANGED_DURING_SCAN', stage: 'VERIFY_PROJECT_RULE_APPLICABILITY', details: [faConfig] });
-  const state = await readTask(task.taskFile);
-  const [attempt] = state.participants[0].attempts;
-  assert.equal(attempt.status, 'FAILED');
-  assert.equal((await readJson(attempt.diagnosticsPath)).status, 'FAILED');
-  assert.equal(state.participants[0].initialBatchId, null);
 });
 
-test('discovers the Windows analyzer when the SDK and DevEco home are separate', async () => {
-  const { home, sdk } = await fixture();
+test('discovers the Windows analyzer when the SDK and DevEco home are separate', async t => {
+  const { home, sdk } = await fixture(t);
   const result = await discoverDevEco(sdk, home, { platform: 'win32', env: {} });
   assert.equal(result.contentsRoot, path.resolve(home));
   assert.equal(result.ohpm,path.join(home,'tools/ohpm/bin/ohpm.cmd'));
@@ -473,15 +568,15 @@ test('discovers the Windows analyzer when the SDK and DevEco home are separate',
   assert.equal(result.projectApiChangeJar, null);
 });
 
-test('detects a renamed integrated scanner by its CLI contract', async () => {
-  const { home, sdk } = await fixture({ scannerName: 'windows-api-compatibility.js' });
+test('detects a renamed integrated scanner by its CLI contract', async t => {
+  const { home, sdk } = await fixture(t, { scannerName: 'windows-api-compatibility.js' });
   const result = await discoverDevEco(sdk, home, { platform: 'win32', env: {} });
   assert.equal(result.apiChangeBackend, 'integrated');
   assert.equal(result.apiChangeScan, path.join(home, 'plugins/harmony/arkanalyzer-apiscan/windows-api-compatibility.js'));
 });
 
-test('detects the index backend without treating it as the integrated CLI', async () => {
-  const { home, sdk } = await fixture({
+test('detects the index backend without treating it as the integrated CLI', async t => {
+  const { home, sdk } = await fixture(t, {
     scannerName: 'index.js',
     scannerSource: '--startVersion --endVersion --modulePaths --sdkPath --outputPath '
       + '--configPath --scanFilePaths --apiModifiedPath --outPath --tmpPath '
@@ -493,18 +588,18 @@ test('detects the index backend without treating it as the integrated CLI', asyn
   assert.equal(result.cApiScanJar, null);
 });
 
-test('index family markers do not imply scanFilePaths support; help overrides incidental source strings',async()=>{
+test('index family markers do not imply scanFilePaths support; help overrides incidental source strings',async t => {
   const scannerSource=`// __webpack_require__.s = "./src/collector/api/MainSrc.ts"
 if(process.argv.includes('--help'))console.log('Usage: index --configPath --apiModifiedPath --outPath --tmpPath');
 else if(process.argv.includes('--scanFilePaths'))throw new Error('unknown option');`;
-  const {sdk,home}=await fixture({scannerSource});
+  const {sdk,home}=await fixture(t, {scannerSource});
   const result=await discoverDevEco(sdk,home,{platform:'win32',env:{}});
   assert.equal(result.apiChangeBackend,'index');assert.equal(result.fileScanSupported,false);
   assert.equal(result.moduleScanSupported,true);
 });
 
-test('reports unsupported layouts with inspected scanner candidates', async () => {
-  const { home, sdk } = await fixture({ scannerName: 'windows-scan.js', scannerSource: '--unknown-option' });
+test('reports unsupported layouts with inspected scanner candidates', async t => {
+  const { home, sdk } = await fixture(t, { scannerName: 'windows-scan.js', scannerSource: '--unknown-option' });
   await assert.rejects(discoverDevEco(sdk, home, { platform: 'win32', env: {} }), error => {
     assert.equal(error.code, 'UNSUPPORTED_DEVECO_SCANNER_LAYOUT');
     assert.ok(error.details.scannerCandidates.some(candidate => candidate.file.endsWith('windows-scan.js')));
@@ -513,12 +608,12 @@ test('reports unsupported layouts with inspected scanner candidates', async () =
   });
 });
 
-test('probes help output when a bundle contains both CLI marker sets', async () => {
+test('probes help output when a bundle contains both CLI marker sets', async t => {
   const markers = [
     '--startVersion', '--endVersion', '--modulePaths', '--sdkPath', '--apiModifiedPath', '--outputPath',
     '--configPath', '--scanFilePaths', '--outPath', '--tmpPath',
   ].join(' ');
-  const { home, sdk } = await fixture({
+  const { home, sdk } = await fixture(t, {
     scannerName: 'windows-bundle.js',
     scannerSource: `// ${markers}\nif (process.argv.includes('--help')) console.log('--configPath --scanFilePaths --apiModifiedPath --outPath --tmpPath');\n`,
   });
@@ -526,46 +621,40 @@ test('probes help output when a bundle contains both CLI marker sets', async () 
   assert.equal(result.apiChangeBackend, 'index');
 });
 
-test('uses API change rules packaged only inside the project assistant JAR', async () => {
-  const { root, home, sdk } = await fixture({
+async function loadRuleFixture(t, options, target = '26.0.0(26) Release') {
+  const { root, home, sdk } = await fixture(t, options);
+  const toolchain = await discoverDevEco(sdk, home, { platform: 'win32', env: {} });
+  const referenceRoot = path.join(root, 'references');
+  await mkdir(referenceRoot);
+  const rules = await loadDevEcoRules(toolchain, referenceRoot, assertUpgradeRange('5.0.0(12)', target), 'upgrade');
+  return { toolchain, rules };
+}
+
+test('uses API change rules packaged only inside the project assistant JAR', async t => {
+  const { toolchain, rules } = await loadRuleFixture(t, {
     scannerName: 'index.js',
     scannerSource: '__webpack_require__.s = "./src/collector/api/MainSrc.ts"',
     resourceMode: 'jar',
-  });
-  const result = await discoverDevEco(sdk, home, { platform: 'win32', env: {} });
-  assert.equal(result.apiChangeResourceRoot, null);
-  assert.match(result.apiChangeResourceArchive, /project-api-change-assistant-26\.0\.0\.361\.jar$/);
-  const referenceRoot = path.join(root, 'references');
-  await mkdir(referenceRoot);
-  const rules = await loadDevEcoRules(result, referenceRoot,
-    assertUpgradeRange('5.0.0(12)', '26.0.0(26) Beta1'), 'upgrade');
+  }, '26.0.0(26) Beta1');
+  assert.equal(toolchain.apiChangeResourceRoot, null);
+  assert.match(toolchain.apiChangeResourceArchive, /project-api-change-assistant-26\.0\.0\.361\.jar$/);
   assert.deepEqual(rules.errors, []);
 });
 
-test('fills missing directory rule versions from the project assistant JAR', async () => {
-  const { root, home, sdk } = await fixture({ resourceMode: 'mixed' });
-  const result = await discoverDevEco(sdk, home, { platform: 'win32', env: {} });
-  assert.match(result.apiChangeResourceRoot, /resources[/\\]apiChange$/);
-  assert.match(result.apiChangeResourceArchive, /project-api-change-assistant-26\.0\.0\.361\.jar$/);
-  const referenceRoot = path.join(root, 'references');
-  await mkdir(referenceRoot);
-  const rules = await loadDevEcoRules(result, referenceRoot,
-    assertUpgradeRange('5.0.0(12)', '26.0.0(26) Release'), 'upgrade');
+test('fills missing directory rule versions from the project assistant JAR', async t => {
+  const { toolchain, rules } = await loadRuleFixture(t, { resourceMode: 'mixed' });
+  assert.match(toolchain.apiChangeResourceRoot, /resources[/\\]apiChange$/);
+  assert.match(toolchain.apiChangeResourceArchive, /project-api-change-assistant-26\.0\.0\.361\.jar$/);
   assert.deepEqual(rules.errors, []);
   assert.equal(rules.versionNames['26.0.0(26) Release'], 'HarmonyOS_26.0.0_Release');
 });
 
-test('accepts API 26 rule names without a repeated API level', async () => {
-  const { root, home, sdk } = await fixture({ resourceMode: 'modern-directory' });
-  const result = await discoverDevEco(sdk, home, { platform: 'win32', env: {} });
-  const referenceRoot = path.join(root, 'references');
-  await mkdir(referenceRoot);
-  const rules = await loadDevEcoRules(result, referenceRoot,
-    assertUpgradeRange('5.0.0(12)', '26.0.0(26) Release'), 'upgrade');
+test('accepts API 26 rule names without a repeated API level', async t => {
+  const { rules } = await loadRuleFixture(t, { resourceMode: 'modern-directory' });
   assert.deepEqual(rules.errors, []);
 });
 
-test('newer DevEco archives retain API 26 coverage with nonempty future rules', async t => {
+test('newer DevEco archives resolve their installed SDK and retain earlier targets', async t => {
   const futureRule = JSON.stringify([{
     interfaceChanges: { id: 'future', changeType: '接口废弃变更', apiEffectiveVersion: 'NOT_ISOLATED' },
     affectedApis: [{ implementLanguage: 'c', interfaceName: 'futureApi' }],
@@ -576,15 +665,16 @@ test('newer DevEco archives retain API 26 coverage with nonempty future rules', 
     ['27.0.0', '27.0.0', '27', 'mixed'],
     ['28.10.0.200', '28.10.0', '28', 'jar'],
   ]) {
-    const { root, home, sdk } = await fixture({
+    const { home, sdk } = await fixture(t, {
       ideVersion, resourceMode,
       sdkData: { platformVersion, apiVersion, releaseType: 'Release' },
       archiveRules: [
+        ['apiChange/HarmonyOS_26.0.1_Release.json', '[]'],
+        ['apiChange/HarmonyOS_26.0.2_Release.json', '[]'],
         [path.posix.join('apiChange', `HarmonyOS_${platformVersion}_Beta1.json`), futureRule],
         [path.posix.join('apiChange', `HarmonyOS_${platformVersion}_Release.json`), '[]'],
       ],
     });
-    t.after(() => rm(root, { recursive: true, force: true }));
     const toolchain = await discoverDevEco(sdk, home, { targetVersion: '26' });
     validateTargetCoverage(toolchain, range.end);
     const { rules, coverage, ruleInventory } = await compileRules({ toolchain, range, mode: 'deprecated' });
@@ -593,6 +683,18 @@ test('newer DevEco archives retain API 26 coverage with nonempty future rules', 
     assert.deepEqual(ruleInventory, []);
     assert.equal(coverage.devecoVersionNames['26.0.0(26) Release'],
       resourceMode === 'mixed' ? 'HarmonyOS_26.0.0_Release' : 'HarmonyOS_26.0.0(26)_Release');
+    const current = await discoverDevEco(sdk, home, { targetVersion: apiVersion });
+    const to = resolveScanTargetVersion(apiVersion, current, await discoverScanVersions(current)).version;
+    assert.equal(to, `${platformVersion}(${apiVersion}) Release`);
+    const patch = await discoverDevEco(sdk, home, { targetVersion: '26.0.1' });
+    assert.equal(resolveScanTargetVersion('26.0.1', patch, await discoverScanVersions(patch)).version, '26.0.1(26) Release');
+    const result = await compileRules({ toolchain: current, range: assertUpgradeRange(range.end.raw, to), mode: 'deprecated' });
+    assert.equal(result.coverage.status, 'COMPLETE');
+    assert.equal(result.coverage.includedRuleCount, 1);
+    assert.deepEqual(result.coverage.emptyRuleStages, ['26.0.1(26) Release', to]);
+    assert.deepEqual(result.coverage.unresolvedEmptyStages, ['26.0.2 Release']);
+    assert.equal(result.coverage.devecoVersionNames[to],
+      `HarmonyOS_${platformVersion}_Release`);
   }
 });
 
@@ -626,54 +728,52 @@ test('later rule resources do not hide a missing target or malformed in-range ru
 
   const nextTarget = path.join(root, 'HarmonyOS_26.0.1(26)_Release.json');
   await writeFile(nextTarget, '[]');
-  await assert.rejects(() => check('26.0.1(26) Release'), { code: 'INCOMPLETE_RULE_COVERAGE',
-    details: [{ sourceReference: unknownLevel,
-      message: 'SDK API level is required for unknown version: HarmonyOS_26.0.1_Beta1' }] });
+  const current = await check('26.0.1(26) Release');
+  assert.equal(current.coverage.devecoVersionNames['26.0.1(26) Beta1'], 'HarmonyOS_26.0.1_Beta1');
 });
 
 test('a recognized newer target loads its rules while comparing later platforms numerically', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'scanner-rule-next-target-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  await writeFile(path.join(root, 'HarmonyOS_26.2.0(26)_Release.json'), JSON.stringify([{
+  await writeFile(path.join(root, 'HarmonyOS_26.2.0_Release.json'), JSON.stringify([{
     interfaceChanges: { id: 'new-target', changeType: '接口废弃变更', apiEffectiveVersion: 'NOT_ISOLATED' },
     affectedApis: [{ implementLanguage: 'c', interfaceName: 'newTargetApi' }],
   }]));
   await writeFile(path.join(root, 'HarmonyOS_26.10.0_Beta1.json'), '[]');
+  const target = '26.2.0(26) Release';
+  const toolchain = { apiChangeResourceRoot: root, targetResolution: { sdkVersion: target } };
+  assert.ok((await discoverScanVersions(toolchain)).includes(target));
   const { rules, coverage } = await compileRules({
-    toolchain: { apiChangeResourceRoot: root },
-    range: assertUpgradeRange('26.0.0(26) Release', '26.2.0(26) Release'),
+    toolchain,
+    range: assertUpgradeRange('26.0.0(26) Release', target),
     mode: 'deprecated',
   });
   assert.equal(coverage.status, 'COMPLETE');
-  assert.deepEqual(rules.map(rule => [rule.ruleId, rule.changedInSdk]), [['new-target', '26.2.0(26) Release']]);
+  assert.deepEqual(rules.map(rule => [rule.ruleId, rule.changedInSdk]), [['new-target', target]]);
 });
 
 test('newer SDK covers an older target while a real parser remains required', async t => {
-  const historical = await fixture({ sdkData: { platformVersion: '6.1.1', apiVersion: '24', releaseType: 'Release' } });
-  t.after(() => rm(historical.root, { recursive: true, force: true }));
+  const historical = await fixture(t, { sdkData: { platformVersion: '6.1.1', apiVersion: '24', releaseType: 'Release' } });
   const toolchain = await discoverDevEco(historical.sdk, historical.home, { targetVersion: '24' });
   assert.equal(toolchain.devecoCompatibility.status, 'COMPATIBLE');
   assert.equal(toolchain.devecoCompatibility.requiredVersion, '6.1.1');
   assert.doesNotThrow(() => validateTargetCoverage(toolchain, parseVersion('24')));
-  const newer = await fixture();
-  t.after(() => rm(newer.root, { recursive: true, force: true }));
+  const newer = await fixture(t);
   const substituted = await discoverDevEco(newer.sdk, newer.home, { targetVersion: '24' });
   assert.doesNotThrow(()=>validateTargetCoverage(substituted,parseVersion('24')));
   await assert.rejects(buildSdkCatalog(substituted, parseVersion('24')), { code: 'ARKTS_PARSER_UNAVAILABLE' });
 });
 
 test('a historical IDE is accepted for its matching target instead of requiring IDE 26', async t => {
-  const { root, home, sdk } = await fixture({ ideVersion: '6.1.1.280',
+  const { home, sdk } = await fixture(t, { ideVersion: '6.1.1.280',
     sdkData: { platformVersion: '6.1.1', apiVersion: '24', releaseType: 'Release' } });
-  t.after(() => rm(root, { recursive: true, force: true }));
   const toolchain = await discoverDevEco(sdk, home, { targetVersion: '6.1.1(24)' });
   assert.equal(toolchain.devecoCompatibility.status, 'COMPATIBLE');
   validateTargetCoverage(toolchain, parseVersion('24'));
 });
 
 test('missing and damaged product metadata block discovery with environment repair guidance', async t => {
-  const { root, home, sdk } = await fixture();
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const { home, sdk } = await fixture(t);
   const metadata = path.join(home, 'product-info.json');
   await rm(metadata);
   await assert.rejects(discoverDevEco(sdk, home), { code: 'DEVECO_VERSION_UNRESOLVED' });
@@ -687,11 +787,10 @@ test('missing and damaged product metadata block discovery with environment repa
 
 test('both scan modes and rule inspection reject old or unknown IDEs before probing the backend', async t => {
   for (const [ideVersion, code] of [['6.1.1.280', 'DEVECO_TARGET_NOT_COVERED'], ['invalid', 'DEVECO_VERSION_UNRESOLVED']]) {
-    const { root, home, sdk } = await fixture({ ideVersion,
+    const { root, home, sdk } = await fixture(t, { ideVersion,
       sdkData: { platformVersion: '6.1.1', apiVersion: '24', releaseType: 'Release' }, scannerSource:
       '// --startVersion --endVersion --modulePaths --sdkPath --apiModifiedPath --outputPath --configPath --scanFilePaths --outPath --tmpPath\n'
       + 'require("node:fs").writeFileSync(require("node:path").join(__dirname, "backend-started"), "started");\n' });
-    t.after(() => rm(root, { recursive: true, force: true }));
     const output = path.join(root, 'output');
     const task=await execute(['init-task','--task-root',root,'--output-dir',output]);
     for (const mode of ['upgrade', 'deprecated']) {
@@ -726,10 +825,15 @@ test('both scan modes and rule inspection reject old or unknown IDEs before prob
 });
 
 test('a task precheck blocks delivery until the same project and target pass with both tools', async t => {
-  const { root, sdk, home } = await fixture({
+  const previousOffline = process.env.HARMONYOS_KNOWLEDGE_OFFLINE;
+  process.env.HARMONYOS_KNOWLEDGE_OFFLINE = '1';
+  t.after(() => {
+    if (previousOffline === undefined) delete process.env.HARMONYOS_KNOWLEDGE_OFFLINE;
+    else process.env.HARMONYOS_KNOWLEDGE_OFFLINE = previousOffline;
+  });
+  const { root, sdk, home } = await fixture(t, {
     ideVersion: '6.0.2.640', sdkData: { platformVersion: '6.0.2', apiVersion: '22', releaseType: 'Release' },
   });
-  t.after(() => rm(root, { recursive: true, force: true }));
   const project = path.join(root, 'app'), other = path.join(root, 'other');
   for (const directory of [project, other]) await mkdir(directory);
   const task = await execute(['init-task', '--task-root', root, '--project', project, '--project', other]);
@@ -739,6 +843,11 @@ test('a task precheck blocks delivery until the same project and target pass wit
     '--project', directory, '--to', target]);
   const scan = () => execute(['scan', ...taskArgs, ...toolArgs, '--project', project, '--from', '19', '--to', '26']);
   const blocked = { code: 'TASK_TOOLCHAIN_BLOCKED' };
+
+  await assert.rejects(inspect(project, '27.0.0'), { code: 'TARGET_RELEASE_UNVERIFIED' });
+  await assert.rejects(execute(['inspect-rules', '--mode', 'upgrade', ...toolArgs, '--from', '19', '--to', '27.0.0']),
+    { code: 'TARGET_RELEASE_UNVERIFIED' });
+  assert.deepEqual((await readTask(task.taskFile)).toolchainBlocks ?? [], []);
 
   const environment = await inspect(project, '26');
   assert.equal(environment.devecoCompatibility.status, 'TOO_OLD');
@@ -764,14 +873,16 @@ test('a task precheck blocks delivery until the same project and target pass wit
   await assert.rejects(report(['render', ...taskArgs]), blocked);
   await inspect(project, '26.0.0(26) Release');
   assert.deepEqual((await readTask(task.taskFile)).toolchainBlocks, []);
+  await assert.rejects(execute(['scan', ...taskArgs, ...toolArgs, '--project', project, '--from', '19', '--to', '27.0.0']),
+    { code: 'TARGET_RELEASE_UNVERIFIED' });
+  assert.deepEqual((await readTask(task.taskFile)).toolchainBlocks, []);
   await assert.rejects(scan(), /HarmonyOS build profile not found/);
   const result = await report(['render', ...taskArgs]);
   assert.match(await readFile(result.output, 'utf8'), /原始扫描未取得：SCAN_FAILED/);
 });
 
 test('scanner canonicalizes default and probes an ambiguous backend only once', async t => {
-  const { root, sdk, home } = await fixture();
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const { root, sdk, home } = await fixture(t);
   const count = path.join(root, 'help-calls.txt');
   const source = '// --startVersion --endVersion --modulePaths --sdkPath --outputPath --configPath --apiModifiedPath --outPath --tmpPath\n'
     + `require('node:fs').appendFileSync(${JSON.stringify(count)},'help\\n');\n`

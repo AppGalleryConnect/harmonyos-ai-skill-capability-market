@@ -1,88 +1,153 @@
 import { readFile } from 'node:fs/promises';
+import { gapScopeInputs, matchesPlannedProfile } from './rule-gap-inputs.mjs';
 import { sha256 } from '../io/fs-utils.mjs';
-import { assessmentCategories } from './assessment-source.mjs';
+import { checkReportSolution, strings } from './assessment-source.mjs';
+import { compareHarmonyVersions } from './version.mjs';
 
-export const ruleGapBasis = comparison => sha256(JSON.stringify(comparison));
-export const emptyRuleGapReview = id => ({id,category:'待分类',outcome:'PENDING',reason:'',evidence:[],locations:[],proposal:'',changes:[],next:''});
-export const ruleGapProposal = review => sha256(JSON.stringify([review.category,review.proposal,review.locations]));
+const categories = new Map([
+  ['SD2025020721034', 'UI_IMPACT_ONLY'],
+  ['328', 'GUIDANCE_ONLY'],
+  ['SD2026032368425', null],
+]);
 
-export function ruleGapDecisionFor(progress, basis) {
-  const decision = progress.decisions?.ruleGapReview;
-  if (decision == null) return null;
-  if (!['REVIEW', 'SKIP'].includes(decision.action)
-    || typeof decision.basis !== 'string' || !/^[a-f0-9]{64}$/.test(decision.basis)
-    || ['answer', 'source'].some(field => typeof decision[field] !== 'string' || !decision[field].trim()))
-    throw new Error('补充评估决定需要有效动作、比对摘要、实际答复和来源：action 取 SKIP（用户答「否」）或 REVIEW（答「是」），basis 填 csv inspect 返回的 ruleGapBasis（64 位十六进制），answer 与 source 为非空字符串');
-  return decision.basis === basis ? decision : null;
+export const emptyRuleGapReview = id => ({
+  id, category: '待分类', outcome: 'PENDING', reason: '', evidence: [], locations: [], next: '',
+});
+
+// The scanner keeps all coverage facts. Only these independent reviews can create work.
+function selectCandidates(comparison, gaps) {
+  const { entries, missing, from, to } = comparison;
+  if (!Array.isArray(entries) || !Array.isArray(missing)) throw new Error('官方条目比对清单格式无效');
+  const full = entries.filter(entry => entry.status === 'MISSING_RULE');
+  if (full.length !== missing.length || full.some((entry,i) => entry.id !== missing[i].id)
+    || new Set(full.map(entry => entry.id)).size !== full.length)
+    throw new Error('未覆盖条目清单身份不一致');
+  const candidates = [];
+  for (const [changeId, category] of categories) {
+    const matches = full.filter(entry => entry.changeId === changeId);
+    if (!matches.length) continue;
+    const [entry] = matches;
+    if (entry.projectStatus === 'EXCLUDED_BY_PROJECT_APPLICABILITY') continue;
+    if (comparison.interval !== '(from,to]' || !from || !to || !entry.channel || !entry.version) {
+      gaps.push(`${entry.title}：无法确认升级区间或变更阶段`);
+      continue;
+    }
+    if (compareHarmonyVersions(entry.version, from) <= 0 || compareHarmonyVersions(entry.version, to) > 0) continue;
+    // Indexed queries omit null categories. Verify the explicit null against the index before writing.
+    if (matches.length !== 1 || !entry.entryKey || !comparison.indexSource || entry.noAdaptationRequired
+      || (entry.adaptationSolutionCategory ?? null) !== category) {
+      gaps.push(`${entry.title}：需重新核对变更身份、索引及方案类别`);
+      continue;
+    }
+    candidates.push(entry);
+  }
+  return candidates;
 }
 
-export function hasRecordedRuleGapReviews(reviews = []) {
-  return reviews.some(review => review.category !== '待分类' || review.outcome !== 'PENDING'
-    || review.inputs?.length || review.reason || review.evidence?.length || review.locations?.length
-    || review.proposal || review.decision || review.changes?.length || review.next);
+export function validateGapReview(fact, review) {
+  const { id, category, reason, next, outcome, solution } = review;
+  strings(review.evidence, id, 'evidence');
+  strings(review.locations, id, 'locations');
+  if (typeof reason !== 'string' || typeof next !== 'string' || review.proposal || review.decision || review.changes?.length)
+    throw new Error(`自动补评不能提交方案、批准或修改：${id}`);
+  if (category === '待分类' && outcome === 'PENDING' && solution === undefined) return;
+  if (!reason.trim() || !review.evidence.some(value => value.trim()) || next)
+    throw new Error(`已评条目需要独立依据和证据，next 应为空：${id}`);
+  if (category === '无需适配' && outcome === 'NO_CHANGE' && solution === undefined) return;
+  if (category !== '可选适配' || outcome !== 'REPORT_ONLY')
+    throw new Error(`自动补评只支持无需适配、可选适配（仅报告）或待分类：${id}`);
+  checkReportSolution(solution, categories.get(fact.changeId), id, null);
 }
 
-export async function readRuleGapReviews(scanMetadata, progress = {}) {
+export async function readRuleGapReviews(scanMetadata, progress = {}, participant, captureScope = false) {
   const comparison = scanMetadata?.officialComparison;
-  if (!comparison) return {known:false,entries:[],counts:{},snapshots:[],
-    gaps:progress.decisions?.ruleGapReview ? ['缺少同批次规则包比对来源，无法沿用补充评估决定'] : []};
-  if (!Array.isArray(comparison.entries) || !Array.isArray(comparison.missing)) throw new Error('官方条目比对清单格式无效');
-  const expected = comparison.entries.filter(entry=>entry.status==='MISSING_RULE');
-  if (JSON.stringify(expected.map(entry=>entry.id))!==JSON.stringify(comparison.missing.map(entry=>entry.id))
-    || new Set(expected.map(entry=>entry.id)).size!==expected.length) throw new Error('未覆盖条目清单身份不一致');
-  const reviews = progress.ruleGapReviews ?? [], ids = new Set(expected.map(entry=>entry.id));
-  if (!Array.isArray(reviews) || new Set(reviews.map(review=>review.id)).size!==reviews.length
-    || reviews.some(review=>!ids.has(review.id))) throw new Error('补充评估包含未知或重复条目');
   const gaps = [], snapshots = [];
-  const snapshot = async file => {
-    let hash = null;
-    try { hash=sha256(await readFile(file)); } catch(error) { if(error.code!=='ENOENT') throw error; }
-    snapshots.push({file,hash}); return hash;
-  };
-  const basis = ruleGapBasis(comparison);
-  let stale = reviews.length>0 && progress.ruleGapBasis!==basis, changedSources = 0;
-  for (const source of comparison.sources ?? []) if (await snapshot(source.file)!==source.hash) {
-    stale=true; changedSources++; gaps.push(`官网声明或规则包来源已变化：${source.file}`);
+  if (!comparison) return {known:false, entries:[], counts:{}, snapshots, gaps};
+  const candidates = selectCandidates(comparison, gaps);
+  const basis = sha256(JSON.stringify(comparison));
+  const reviews = progress.ruleGapReviews ?? [];
+  const same = progress.ruleGapBasis === basis;
+  const currentFormat = progress.ruleGapReviewVersion === 2;
+  if (!Array.isArray(reviews) || new Set(reviews.map(item => item.id)).size !== reviews.length
+    || (same && currentFormat && reviews.some(item => !candidates.some(fact => fact.id === item.id))))
+    throw new Error('补充评估包含未知或重复条目');
+
+  async function changed({file, hash}, expectedProfile) {
+    let bytes;
+    try { bytes = await readFile(file); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const actual = bytes ? sha256(bytes) : null;
+    snapshots.push({file, hash:actual});
+    return actual !== hash && !matchesPlannedProfile(bytes, expectedProfile);
+  }
+  let comparisonCurrent = true;
+  for (const source of comparison.sources ?? []) if (await changed(source)) {
+    comparisonCurrent = false;
+    gaps.push(`官网声明或规则包来源已变化：${source.file}`);
   }
   if (comparison.unresolvedCount) gaps.push(`官网条目与规则包仍有 ${comparison.unresolvedCount} 项映射或阶段待核对`);
-  const comparisonCurrent = changedSources === 0;
-  const decision = comparisonCurrent ? ruleGapDecisionFor(progress, basis) : null;
-  const hasRecordedReviews = hasRecordedRuleGapReviews(reviews);
-  const skipped = decision?.action === 'SKIP';
-  if (skipped && hasRecordedReviews) throw new Error('已有补充评估或修复记录，无法登记整批跳过');
-  const decisionRequired = comparisonCurrent && expected.length > 0 && !decision
-    && !(progress.ruleGapBasis === basis && hasRecordedReviews);
-  if (decisionRequired) gaps.push('DevEco 规则包未覆盖条目的补充评估待用户决定');
+  if (comparison.missingOfficialStages?.length)
+    gaps.push(`官方变更资料未覆盖：${comparison.missingOfficialStages.join('、')}`);
   const entries = [];
-  for (const fact of expected) {
-    const review = reviews.find(item=>item.id===fact.id) ?? emptyRuleGapReview(fact.id);
-    if (!assessmentCategories.includes(review.category) || !Array.isArray(review.evidence) || !Array.isArray(review.changes)
-      || !Array.isArray(review.locations) || ['reason','next','proposal'].some(key=>typeof review[key]!=='string'))
-      throw new Error(`补充评估格式无效：${fact.id}`);
-    if (review.outcome==='MODIFIED' && (review.decision?.action!=='APPLY_APPROVED_CHANGE' || !review.changes.length)
-      || review.outcome==='NOT_IMPLEMENTED' && review.decision?.action!=='NOT_IMPLEMENTED'
-      || review.outcome==='NO_CHANGE' && review.category!=='无需适配' && (review.category!=='可选适配' || review.decision?.action!=='ACCEPT_NEW_BEHAVIOR'))
-      throw new Error(`补充处理缺少适用的明确决定或实际差异：${fact.id}`);
-    if (review.decision && (!['APPLY_APPROVED_CHANGE','ACCEPT_NEW_BEHAVIOR','NOT_IMPLEMENTED'].includes(review.decision.action)
-      || typeof review.decision.answer!=='string' || !review.decision.answer.trim()
-      || typeof review.decision.source!=='string' || !review.decision.source.trim()
-      || !review.decision.plan || !review.decision.archive || !review.proposal.trim()))
-      throw new Error(`补充批准缺少实际答复、来源或方案：${fact.id}`);
-    let outdated = stale;
-    for (const input of review.inputs ?? []) if (await snapshot(input.file)!==input.hash) outdated=true;
-    if (review.decision && review.decision.proposalSha256!==ruleGapProposal(review)) outdated=true;
-    if (review.decision?.plan) {
-      if (await snapshot(review.decision.plan)!==review.decision.planSha256) outdated=true;
-      if (review.decision.archive && await snapshot(review.decision.archive)!==review.decision.planSha256) outdated=true;
+  const watched = candidates.filter(fact => captureScope || reviews.some(item => item.id === fact.id && item.scopeInputs));
+  const scope = participant && watched.length
+    ? await gapScopeInputs(participant, scanMetadata.sourceScope, watched) : new Map();
+  for (const fact of candidates) {
+    const changedFiles = new Set();
+    const prior = reviews.find(item => item.id === fact.id);
+    let review = emptyRuleGapReview(fact.id);
+    let outdated = !comparisonCurrent || Boolean(prior && !same);
+    // Old approvals and unstructured notices are audit evidence only.
+    if (prior && same) {
+      if (!currentFormat && (prior.decision || prior.proposal || prior.changes?.length
+        || !['PENDING','NO_CHANGE','REPORT_ONLY'].includes(prior.outcome)
+        || (prior.outcome !== 'PENDING' && !prior.inputs?.length)
+        || (prior.outcome === 'REPORT_ONLY' && !prior.solution))) outdated = true;
+      else {
+        validateGapReview(fact, prior);
+        review = prior;
+        for (const input of prior.inputs ?? []) {
+          if (await changed(input, input.plannedProfileHash)) changedFiles.add(input.file);
+        }
+        if (prior.scopeInputs) {
+          const current = scope.get(fact.changeId);
+          if (!current) throw new Error('自动补评缺少工程检索范围');
+          const before = new Map(prior.scopeInputs.map(x => [x.file, x.hash]));
+          snapshots.push(...current);
+          for (const {file,hash} of current) {
+            if (before.get(file) !== hash) changedFiles.add(file);
+            before.delete(file);
+          }
+          for (const file of before.keys()) changedFiles.add(file);
+        }
+        if (changedFiles.size) outdated = true;
+      }
     }
-    const assessed = !outdated && review.category!=='待分类' && review.reason.trim() && review.evidence.length>0;
-    const pending = !skipped && (!assessed || !['NO_CHANGE','MODIFIED','NOT_IMPLEMENTED'].includes(review.outcome) || Boolean(review.next.trim()));
-    if (pending && (hasRecordedReviews || (comparisonCurrent && !decisionRequired)))
-      gaps.push(`${fact.title}：${outdated?'补充评估证据已变化，需复核':review.next || '补充分析、决定或修复尚未完成'}`);
-    entries.push({fact,review,outdated,assessed:Boolean(assessed),pending});
+    const assessed = !outdated && review.outcome !== 'PENDING';
+    const files = [...new Set([...(review.recheck?.changedFiles ?? []), ...changedFiles])].sort();
+    if (!assessed) gaps.push(`${fact.title}：${outdated || review.recheck ? '补评依据已变化，需复核' : review.next || '待自动补评'}`);
+    entries.push({fact, review, outdated, assessed, pending:!assessed, changedFiles:files});
   }
-  return {known:true,basis,comparison,comparisonCurrent,decision,decisionRequired,hasRecordedReviews,entries,gaps,snapshots,counts:{ruleGapCount:entries.length,
-    ruleGapAssessedCount:entries.filter(entry=>entry.assessed).length,ruleGapPendingCount:entries.filter(entry=>entry.pending).length,
-    ruleGapSkippedCount:skipped ? entries.length : 0,
-    ruleComparisonPendingCount:comparison.unresolvedCount ?? 0,ruleComparisonSourceStale:!comparisonCurrent}};
+  const assessed = entries.filter(item => item.assessed).length;
+  // A recorded evidence gap remains pending, but does not require repeating the same review.
+  const actionCount = entries.filter(({pending, outdated, review}) => pending &&
+    (outdated || review.recheck || !review.inputs?.length || !review.next.trim())).length;
+  const rechecks = entries.filter(x => x.changedFiles.length).map(({fact, changedFiles}) =>
+    ({id:fact.id, changeId:fact.changeId, changedFiles}));
+  // Ordinary receipts expose only scheduling signals. Full coverage stays in scan evidence.
+  const status = { ruleGapActionRequired:actionCount > 0, ruleComparisonSourceStale:!comparisonCurrent };
+  const reviewCounts = { ...status, ruleGapActionCount:actionCount, ruleGapCandidateCount:entries.length,
+    ...(rechecks.length ? { ruleGapRechecks:rechecks } : {}),
+    ruleGapAssessedCount:assessed, ruleGapPendingCount:entries.length-assessed,
+    ruleGapDecisionRequired:false, ruleGapSkippedCount:0, ruleComparisonPendingCount:comparison.unresolvedCount ?? 0 };
+  return {known:true, basis, comparisonCurrent, entries, gaps, snapshots, scope, status, reviewCounts,
+    counts:{ ...reviewCounts, ruleGapCount:comparison.missing.length }};
+}
+
+export async function requireRuleGapReviews(state) {
+  if (state.mode !== 'upgrade') return;
+  const view = state.ruleGaps ?? await readRuleGapReviews(state.scanMetadata, state.progress.value, state.participant);
+  if (!state.ruleGaps) state.snapshots.push(...view.snapshots);
+  if (!view.counts.ruleGapActionCount) return;
+  if (!view.comparisonCurrent) throw new Error('补评来源已变化，请重新取得同区间比对');
+  throw new Error(`仍有待补评或依据已变化的条目，请主 Agent 执行 prepare-rule-gaps 并逐项登记`);
 }

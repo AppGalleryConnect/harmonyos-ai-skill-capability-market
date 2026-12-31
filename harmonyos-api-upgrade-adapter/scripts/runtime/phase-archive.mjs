@@ -24,12 +24,41 @@ export function validatePhaseArchive(config) {
   }
 }
 
+// DevEco 26.0.1 stores new schemes separately. Never copy signing material into receipts.
+async function readLocalSigning(project) {
+  for (const name of ['sign-config.json5', 'sign-config.json']) {
+    let source;
+    try {
+      source = await readFile(path.join(project, '.sign', name), 'utf8');
+    } catch (error) {
+      if (error.code === 'ENOENT') continue;
+      throw new Error(`无法读取 .sign/${name}，请检查签名配置文件权限`);
+    }
+    try {
+      const parsed = parseJson5(source);
+      const local = parsed.app ?? parsed;
+      if (typeof local === 'object' && !Array.isArray(local) &&
+          (local.products === undefined || Array.isArray(local.products)) &&
+          (local.signingConfigs === undefined || Array.isArray(local.signingConfigs))) return local;
+    } catch {
+      // Parser errors may contain sensitive values.
+    }
+    throw new Error(`.sign/${name} 签名配置格式无效`);
+  }
+  return {};
+}
+
 export async function checkPhaseSigning(project, config) {
   if (config.deviceKind !== 'physical') return;
   const { app } = parseJson5(await readFile(path.join(project, 'build-profile.json5'), 'utf8'));
-  const signing = app?.products?.find(item => item.name === config.product)?.signingConfig;
-  requireValue(textValue(signing) && app?.signingConfigs?.some(item => item.name === signing),
-    `${config.phase}: product ${config.product} 缺少已有签名配置，请先在 DevEco 配置真机签名`);
+  const product = app?.products?.find(item => item.name === config.product);
+  const local = await readLocalSigning(project);
+  const override = local.products?.find(item => item?.name === config.product);
+  const signing = override?.signingConfig ?? product?.signingConfig;
+  const scheme = local.signingConfigs?.find(item => item?.name === signing) ??
+    app?.signingConfigs?.find(item => item?.name === signing);
+  requireValue(product && textValue(signing) && scheme,
+    `${config.phase}: product ${config.product} 缺少已有签名配置，请核对 build-profile.json5 和 .sign 下的签名方案`);
 }
 
 export async function checkPhaseInputs(inputs, config) {
@@ -46,7 +75,7 @@ export async function checkBeforeTrials(config, latest = Infinity, { checkCurren
   validatePhaseArchive(config);
   const baseline = await readJson(config.semanticBaseline);
   const digest = await fingerprint(config.semanticBaseline);
-  requireValue(baseline.schemaVersion === 2 && await fingerprint(path.join(config.packagesDirectory, 'before', 'package.json')) === baseline.before.packageSha256,
+  requireValue([2, 3].includes(baseline.schemaVersion) && await fingerprint(path.join(config.packagesDirectory, 'before', 'package.json')) === baseline.before.packageSha256,
     'after 构建必须沿用原始before归档');
   if (checkCurrent) {
     const pkg = await readJson(path.join(config.packagesDirectory, 'before', 'package.json'));
@@ -133,13 +162,22 @@ export async function checkBeforeTrials(config, latest = Infinity, { checkCurren
 
 }
 
-export async function archiveFromReceipt(receiptFile, config) {
+export async function archiveFromReceipt(receiptFile, config, { requiredInputs } = {}) {
   validatePhaseArchive(config);
   const receiptPath = path.resolve(receiptFile), receipt = await readJson(receiptPath);
   requireValue(receipt.status === 'BUILD_SUCCEEDED' && receipt.inputBasis?.files?.length && receipt.artifacts?.length,
     '阶段归档需要成功的构建回执，并包含 --inputs 和 --artifacts');
   requireValue(!receipt.bundle || receipt.rnBundle?.status === 'VERIFIED',
     '阶段包中的 RN bundle 缺少本次打包证据');
+  requireValue(!receipt.gradle || receipt.kmp?.status === 'VERIFIED' && receipt.kmp.product === config.product,
+    '阶段包缺少相同 product 的 Kotlin/Native 打包证据');
+  if (requiredInputs !== undefined) {
+    requireValue(Array.isArray(requiredInputs) && requiredInputs.length && requiredInputs.every(textValue),
+      '--inputs 需要非空的构建输入路径数组');
+    const files = await Promise.all(requiredInputs.map(file => realpath(path.resolve(file))));
+    const missing = files.filter(file => !receipt.inputBasis.files.some(item => samePath(item.file, file)));
+    requireValue(!missing.length, '现有构建未覆盖所需输入：' + missing.join('、'));
+  }
   const trialDiagnostics = [];
   const beforeQualification = await checkBeforeTrials(config, Date.parse(receipt.build.startedAt), { diagnostics: trialDiagnostics });
   const artifacts = await Promise.all(receipt.artifacts.map(async ({ file }) => ({

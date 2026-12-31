@@ -3,7 +3,7 @@ import path from 'node:path';
 import { readTaskForReport } from '../shared/platform/task-context.mjs';
 import { requireScanMode } from '../shared/platform/scan-mode.mjs';
 import { ensureBatchDirectory } from '../shared/platform/artifact-layout.mjs';
-import { optionalJson, readProjectScan, updateProgress } from '../shared/platform/group-results.mjs';
+import { readProgress, readProjectScan, updateProgress } from '../shared/platform/group-results.mjs';
 
 export async function prepareReport({ taskFile, mode, output }) {
   requireScanMode(mode);
@@ -13,7 +13,7 @@ export async function prepareReport({ taskFile, mode, output }) {
   for (const participant of participants) {
     const directory = path.join(task.taskDirectory, mode, participant.projectKey);
     const progressPath = participant.outputLayout?.progressPath ?? path.join(directory, 'progress.json');
-    const snapshot = await optionalJson(progressPath);
+    const snapshot = await readProgress(progressPath);
     if (!snapshot.value) {
       await ensureBatchDirectory({ scanDirectory: task.taskDirectory }, directory);
       await updateProgress(snapshot, { mode, projectKey: participant.projectKey, project: participant.projectRoot,

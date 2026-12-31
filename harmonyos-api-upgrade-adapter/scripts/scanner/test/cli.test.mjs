@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, readdir, rm } from 'node:fs/promises';
+import { temporaryDirectory } from '../../shared/test/helpers/temp-dir.mjs';
+import { mkdir, readFile, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,10 +53,10 @@ test('deprecated mode keeps only deprecated rules for the DevEco backend', () =>
   assert.throws(() => selectScanRules(rules, 'full'), {code:'SCAN_MODE_INVALID'});
 });
 
-test('run timestamps use local YYYYMMDDHHmmss and increment on collision', async () => {
+test('run timestamps use local YYYYMMDDHHmmss and increment on collision', async t => {
   const now = new Date(2026, 6, 29, 8, 23, 50);
   assert.equal(runTimestamp(now), '20260729082350');
-  const root = await mkdtemp(path.join(os.tmpdir(), 'scanner-run-dir-'));
+  const root = await temporaryDirectory(t, 'scanner-run-dir-');
   const first = await createRunOutputDirectory(root);
   const second = await createRunOutputDirectory(root);
   assert.match(first.stamp, /^\d{14}$/);
@@ -65,8 +66,7 @@ test('run timestamps use local YYYYMMDDHHmmss and increment on collision', async
 });
 
 test('scan failures identify the pipeline stage in the error and diagnostics', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'scanner-stage-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await temporaryDirectory(t, 'scanner-stage-');
   const output = path.join(root, 'output');
   await mkdir(output, { recursive: true });
   const task=await execute(['init-task','--task-root',root,'--output-dir',output]);
@@ -88,9 +88,8 @@ test('scan failures identify the pipeline stage in the error and diagnostics', a
 });
 
 for(const mode of ['upgrade','deprecated']) test(`${mode} CLI reserves a feature batch before backend discovery`,async t=>{
-  const root=await mkdtemp(path.join(os.tmpdir(),'scanner-batch-'));
+  const root=await temporaryDirectory(t, 'scanner-batch-');
   const task=await execute(['init-task','--task-root',root,'--output-dir',root]);
-  t.after(()=>rm(root,{recursive:true,force:true}));
   try {
     await execute(['scan','--task',task.taskFile,'--project',path.join(root,'project'),'--sdk',path.join(root,'missing-sdk'),
       '--from','22','--to','26','--mode',mode,'--output-dir',root]);

@@ -55,7 +55,17 @@ async function samePhysicalPath(left, right) {
 
 async function nativeContext(project, module, toolchain) {
   const ninjaFiles = await findNinja(path.join(module.root, '.cxx'));
-  if (!ninjaFiles.length) return { ninjaFiles, selectedNinja: null, stale: true, configurationSources: [] };
+  const profileFile = path.join(module.root, 'build-profile.json5');
+  const profile = await exists(profileFile) ? parseJson5(await readFile(profileFile, 'utf8')) : {};
+  const cmake = profile.buildOption?.externalNativeOptions?.path;
+  const configFiles = [project.buildProfilePath ?? path.join(project.root, 'build-profile.json5'), profileFile,
+    path.join(module.root, 'src', 'main', 'module.json5'),
+    typeof cmake === 'string' ? path.resolve(module.root, cmake) : path.join(module.root, 'CMakeLists.txt')];
+  if (!ninjaFiles.length) {
+    const configurationSources = [];
+    for (const file of configFiles) if (await exists(file)) configurationSources.push({ file, hash: await sha256File(file) });
+    return { ninjaFiles, selectedNinja: null, stale: true, configurationSources, contextReason: 'NINJA_NOT_FOUND' };
+  }
   const selection = toolchain.nativeContextSelection;
   if (ninjaFiles.length > 1 && selection?.strategy !== 'FIRST_NINJA_DFS')
     throw errorWithCode(`Cannot determine the backend-selected Ninja for ${module.name}`, 'NATIVE_CONTEXT_UNRESOLVED', { ninjaFiles, selection });
@@ -72,9 +82,6 @@ async function nativeContext(project, module, toolchain) {
     const match = line.match(/^([^#/:][^:=]*)(?::[^=]*)?=(.*)$/);
     return match ? [[match[1], match[2]]] : [];
   }));
-  const profileFile = path.join(module.root, 'build-profile.json5');
-  const profile = await exists(profileFile) ? parseJson5(await readFile(profileFile, 'utf8')) : {};
-  const cmake = profile.buildOption?.externalNativeOptions?.path;
   const sourceRoot = typeof cmake === 'string' ? path.dirname(path.resolve(module.root, cmake)) : null;
   const mismatch = cache.CMAKE_CACHEFILE_DIR && !await samePhysicalPath(cache.CMAKE_CACHEFILE_DIR, directory)
     || sourceRoot && cache.CMAKE_HOME_DIRECTORY && !await samePhysicalPath(cache.CMAKE_HOME_DIRECTORY, sourceRoot)
@@ -82,26 +89,27 @@ async function nativeContext(project, module, toolchain) {
     || ['debug', 'release'].includes(buildMode) && cache.CMAKE_BUILD_TYPE && cache.CMAKE_BUILD_TYPE.toLowerCase() !== buildMode;
   if (mismatch) throw errorWithCode(`Selected CMake context does not match ${module.name}`, 'NATIVE_CONTEXT_UNRESOLVED', { selectedNinja, cacheFile, sourceRoot });
   const inputs = generationInputs(text, directory);
-  for (const file of [project.buildProfilePath ?? path.join(project.root, 'build-profile.json5'), profileFile,
-    path.join(module.root, 'src', 'main', 'module.json5'),
-    typeof cmake === 'string' ? path.resolve(module.root, cmake) : path.join(module.root, 'CMakeLists.txt')])
-    if (file && await exists(file)) inputs.push(file);
+  for (const file of configFiles) if (await exists(file)) inputs.push(file);
   const configurationSources = [], ninjaTime = (await stat(selectedNinja)).mtimeMs;
-  let stale = cacheText !== null && (await stat(cacheFile)).mtimeMs > ninjaTime;
+  const cacheNewer = cacheText !== null && (await stat(cacheFile)).mtimeMs > ninjaTime;
+  const outdatedInputs = [];
   for (const file of [...new Set(inputs)].sort()) {
     // CMakeCache is a generated output. Its identity is checked separately below.
     if (samePath(file, cacheFile)) {
-      if (cacheText === null) { stale = true; configurationSources.push({ file, hash: null }); }
+      if (cacheText === null) configurationSources.push({ file, hash: null });
       continue;
     }
-    if (!await exists(file)) { stale = true; configurationSources.push({ file, hash: null }); continue; }
+    if (!await exists(file)) { configurationSources.push({ file, hash: null }); continue; }
     const bytes = await readFile(file);
     configurationSources.push({ file, hash: sha256(bytes) });
-    if ((await stat(file)).mtimeMs > ninjaTime) stale = true;
+    if ((await stat(file)).mtimeMs > ninjaTime) outdatedInputs.push(file);
   }
+  const contextReason = configurationSources.some(item => item.hash === null) ? 'CONFIG_INPUT_MISSING'
+    : cacheNewer ? 'CMAKE_CACHE_NEWER' : outdatedInputs.length ? 'NINJA_OUTDATED' : null;
   const state = { ninjaFiles, selectedNinja, unusedNinjaFiles: ninjaFiles.slice(1),
     selection: selection ?? { strategy: 'UNIQUE_NINJA' }, buildMode, abi, sourceRoot: cache.CMAKE_HOME_DIRECTORY ?? sourceRoot,
-    ninjaSha256: sha256(text), cacheSha256: cacheText === null ? null : sha256(cacheText), configurationSources, stale };
+    ninjaSha256: sha256(text), cacheSha256: cacheText === null ? null : sha256(cacheText), configurationSources,
+    stale: Boolean(contextReason), ...(contextReason ? { contextReason, outdatedInputs } : {}) };
   state.contextSha256 = sha256(JSON.stringify([state.selectedNinja, state.ninjaSha256, state.cacheSha256, configurationSources]));
   return state;
 }
@@ -116,71 +124,79 @@ export async function verifyNativeContexts({ project, toolchain, records }) {
   }
 }
 
-export async function ensureNativeBuild({ project, toolchain, mode = 'auto', runCommand = run }) {
+const moduleFailures = new Set(['NATIVE_CONTEXT_STALE', 'NATIVE_CONTEXT_UNRESOLVED', 'NATIVE_BUILD_TOOL_UNAVAILABLE',
+  'OHPM_UNAVAILABLE', 'OHPM_INSTALL_FAILED', 'NATIVE_BUILD_FAILED']);
+
+async function verifyConfiguration(module, before, details) {
+  for (const item of before.configurationSources) {
+    if (item.hash !== null && (!await exists(item.file) || await sha256File(item.file) !== item.hash))
+      throw errorWithCode(`Native configuration changed during build for ${module.name}`, 'NATIVE_CONTEXT_CHANGED',
+        { file: item.file, ...details });
+  }
+}
+
+export async function ensureNativeBuild({ project, toolchain, mode = 'auto', runCommand = run, onFailure }) {
   const nativeModules = (project.selectedModules ?? project.modules).filter((module) => module.hasNativeConfig);
   const records = [];
   for (const module of nativeModules) {
-    let context = await nativeContext(project, module, toolchain);
-    let rebuilt = false;
-    let dependencyInstall = null;
-    let build = null;
-    if (context.stale && mode === 'auto') {
-      if (!toolchain.hvigorw) {
-        const error = new Error(`Hvigor is unavailable for native module ${module.name}`);
-        error.code = 'NATIVE_BUILD_TOOL_UNAVAILABLE';
-        throw error;
-      }
-      if (!toolchain.ohpm) {
-        const error = new Error(`ohpm is unavailable for native module ${module.name}; cannot install dependencies before build`);
-        error.code = 'OHPM_UNAVAILABLE';
-        throw error;
-      }
-      if (context.selectedNinja && !context.buildMode)
-        throw errorWithCode(`Cannot determine buildMode for ${context.selectedNinja}`, 'NATIVE_CONTEXT_UNRESOLVED');
-      const install = await runCommand(toolchain.ohpm, ['install'], project.root,
-        { ...process.env, DEVECO_SDK_HOME: toolchain.sdkRoot }, 10 * 60_000);
-      dependencyInstall = { command: toolchain.ohpm, args: ['install'], cwd: project.root, ...install };
-      if (install.code !== 0 || install.error || install.timedOut) {
-        const error = new Error(`ohpm install failed for native module ${module.name}`);
-        error.code = 'OHPM_INSTALL_FAILED';
-        error.details = {
-          ...dependencyInstall,
-        };
-        throw error;
-      }
-      const args = [
-        '--mode', 'module',
-        '-p', `module=${module.name}@${module.target}`,
-        '-p', `product=${project.product.name}`,
-        ...(context.buildMode ? ['-p', `buildMode=${context.buildMode}`] : []),
-        'compileNative', '--analyze=normal', '--no-daemon',
-      ];
-      const result = await runCommand(toolchain.hvigorw, args, project.root,
-        { ...process.env, DEVECO_SDK_HOME: toolchain.sdkRoot }, 30 * 60_000);
-      build = { command: toolchain.hvigorw, args, cwd: project.root, ...result };
-      if (result.code !== 0 || result.error || result.timedOut) {
-        const error = new Error(`Hvigor native build failed for ${module.name}`);
-        error.code = 'NATIVE_BUILD_FAILED';
-        error.details = build;
-        throw error;
-      }
-      rebuilt = true;
-      const before = context;
-      try { context = await nativeContext(project, module, toolchain); }
-      catch (error) {
-        error.details = { ...error.details, dependencyInstall, build };
-        throw error;
-      }
-      for (const item of before.configurationSources) {
-        if (item.hash !== null && (!await exists(item.file) || await sha256File(item.file) !== item.hash))
-          throw errorWithCode(`Native configuration changed during build for ${module.name}`, 'NATIVE_CONTEXT_CHANGED', { file: item.file, dependencyInstall, build });
-      }
+    let initial;
+    try {
+      initial = await nativeContext(project, module, toolchain);
+      records.push(await prepareModule(project, module, toolchain, mode, runCommand, initial));
+    } catch (error) {
+      // Only isolate known preparation failures. Changed inputs or unexpected errors invalidate the scan.
+      if (!onFailure || !moduleFailures.has(error.code)) throw error;
+      if (initial && mode === 'auto') await verifyConfiguration(module, initial, { cause: error.code });
+      onFailure({ module: module.name, failureReason: error.code, message: error.message, mode,
+        contextReason: error.details?.contextReason ?? initial?.contextReason,
+        selectedNinja: initial?.selectedNinja, outdatedInputs: initial?.outdatedInputs,
+        missingInputs: initial?.configurationSources.filter(item => item.hash === null).map(item => item.file),
+        details: error.details });
     }
-    if (!context.selectedNinja || context.stale && !rebuilt || context.configurationSources.some(item => item.hash === null)) {
-      throw errorWithCode(`build.ninja is missing or stale for native module ${module.name}`, 'NATIVE_CONTEXT_STALE', { ...context, dependencyInstall, build });
-    }
-    const { stale, ...evidence } = context;
-    records.push({ module: module.name, ...evidence, rebuilt, dependencyInstall, build });
   }
   return records;
+}
+
+async function prepareModule(project, module, toolchain, mode, runCommand, context) {
+  let rebuilt = false;
+  let dependencyInstall = null;
+  let build = null;
+  if (context.stale && mode === 'auto') {
+    if (!toolchain.hvigorw)
+      throw errorWithCode(`Hvigor is unavailable for native module ${module.name}`, 'NATIVE_BUILD_TOOL_UNAVAILABLE');
+    if (!toolchain.ohpm)
+      throw errorWithCode(`ohpm is unavailable for native module ${module.name}; cannot install dependencies before build`, 'OHPM_UNAVAILABLE');
+    if (context.selectedNinja && !context.buildMode)
+      throw errorWithCode(`Cannot determine buildMode for ${context.selectedNinja}`, 'NATIVE_CONTEXT_UNRESOLVED');
+    const install = await runCommand(toolchain.ohpm, ['install'], project.root,
+      { ...process.env, DEVECO_SDK_HOME: toolchain.sdkRoot }, 10 * 60_000);
+    dependencyInstall = { command: toolchain.ohpm, args: ['install'], cwd: project.root, ...install };
+    if (install.code !== 0 || install.error || install.timedOut)
+      throw errorWithCode(`ohpm install failed for native module ${module.name}`, 'OHPM_INSTALL_FAILED', dependencyInstall);
+    const args = [
+      '--mode', 'module',
+      '-p', `module=${module.name}@${module.target}`,
+      '-p', `product=${project.product.name}`,
+      ...(context.buildMode ? ['-p', `buildMode=${context.buildMode}`] : []),
+      'compileNative', '--analyze=normal', '--no-daemon',
+    ];
+    const result = await runCommand(toolchain.hvigorw, args, project.root,
+      { ...process.env, DEVECO_SDK_HOME: toolchain.sdkRoot }, 30 * 60_000);
+    build = { command: toolchain.hvigorw, args, cwd: project.root, ...result };
+    if (result.code !== 0 || result.error || result.timedOut)
+      throw errorWithCode(`Hvigor native build failed for ${module.name}`, 'NATIVE_BUILD_FAILED', { ...build, dependencyInstall });
+    rebuilt = true;
+    const before = context;
+    try { context = await nativeContext(project, module, toolchain); }
+    catch (error) {
+      error.details = { ...error.details, dependencyInstall, build };
+      throw error;
+    }
+    await verifyConfiguration(module, before, { dependencyInstall, build });
+  }
+  if (!context.selectedNinja || context.stale && !rebuilt || context.configurationSources.some(item => item.hash === null)) {
+    throw errorWithCode(`build.ninja is missing or stale for native module ${module.name}`, 'NATIVE_CONTEXT_STALE', { ...context, dependencyInstall, build });
+  }
+  const { stale, contextReason, outdatedInputs, ...evidence } = context;
+  return { module: module.name, ...evidence, rebuilt, dependencyInstall, build };
 }

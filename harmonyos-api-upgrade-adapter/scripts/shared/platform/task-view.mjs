@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { readGroupResults, projectedResults } from './group-results.mjs';
@@ -8,7 +9,8 @@ import { readRnohReviews } from './rnoh-reviews.mjs';
 import { readScanReportEvidence } from './scan-report-evidence.mjs';
 import { upgradeVersionDisplay, configurationGapLabel } from './configuration-versions.mjs';
 import { verifyInputBasis } from './input-basis.mjs';
-import { runtimeRowStatuses, acceptanceCounts } from './runtime-verdict.mjs';
+import { comparisonBasis } from './comparison-basis.mjs';
+import { runtimeRowStatuses, acceptanceCounts, runtimeScopeCounts } from './runtime-verdict.mjs';
 import { portablePath, relativePathInside, samePath } from './paths.mjs';
 
 export function verificationBasis(state, rowIds) {
@@ -18,7 +20,7 @@ export function verificationBasis(state, rowIds) {
   })));
 }
 
-const buildErrorPattern=/\bERROR\b|error[:：]|\bFAILED\b|失败/i;
+const buildErrorPattern=/\bERROR\b|error[:：]|\bFAILED\b|失败|^e: /i;
 // 依赖下载问题的确定性签名：install 阶段全部行与 build 日志中命中签名的行归入依赖下载问题，
 // 最终归因（编译失败是否由依赖缺失导致）由模型结合回执 install 状态判断，脚本只标事实。
 const dependencySignature=/Cannot find module|Cannot resolve module|oh_modules|oh-package|registry|\bfetch\b|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|依赖|无法解析|找不到模块/i;
@@ -87,7 +89,9 @@ export function locateBuildProblems(problems, root) {
   return problems.map(problem=>{
     const found=[problem.text, ...(problem.continuation ?? [])].map(firstLocation).find(Boolean);
     if (!found) return problem;
-    const platform=windowsPath.test(found.file) ? 'win32' : process.platform, api=platform==='win32' ? path.win32 : path.posix;
+    const platform=windowsPath.test(found.file) ? 'win32'
+      : process.platform==='win32' && path.posix.isAbsolute(found.file) ? 'posix' : process.platform;
+    const api=platform==='win32' ? path.win32 : path.posix;
     const file=api.isAbsolute(found.file) ? (relativePathInside(root, found.file, platform) ?? portablePath(found.file)) : portablePath(found.file);
     return {...problem, location:{file, line:found.line, column:found.column, platform}};
   });
@@ -105,7 +109,7 @@ export async function readVerification(state, reference) {
   const value=JSON.parse(bytes.toString('utf8').replace(/^\ufeff/,''));
   const snapshots=[{file,hash:sha256(bytes)}], evidence=[file];
   let status, screenshots=null, problems=[], installFailed=false, installSkipped=false, installAttempts=null;
-  let rowStatuses=null, inputBasis=[];
+  let rowStatuses=null, inputBasis=[], kotlinBuild;
   if (reference.kind==='build') {
     const passed=stage=>stage?.status==='SUCCEEDED' && stage.exitCode===0 && !stage.error && !stage.signal && !stage.timedOut;
     // 依赖下载失败（重试后仍未成功，构建未执行）或用户跳过下载，不影响以构建真实退出码为准的结论，
@@ -114,7 +118,7 @@ export async function readVerification(state, reference) {
     installSkipped=value.install?.status==='SKIPPED';
     installAttempts=value.install?.attempts?.length ?? null;
     status=value.status==='BUILD_SUCCEEDED' && passed(value.build) ? 'PASS'
-      : ['INSTALL_FAILED','BUNDLE_FAILED','BUILD_FAILED'].includes(value.status) ? 'FAIL' : 'UNVERIFIED';
+      : ['GRADLE_FAILED','INSTALL_FAILED','BUNDLE_FAILED','BUILD_FAILED'].includes(value.status) ? 'FAIL' : 'UNVERIFIED';
     const logs=[], seenLogs=new Set();
     const collect=async(name,stage)=>{
       if (stage?.status==='SKIPPED') return;
@@ -128,14 +132,32 @@ export async function readVerification(state, reference) {
         logs.push({name,stage,stream,bytes});
       }
     };
-    await collect('install',value.install);
+    if (value.gradle) await collect('gradle',value.gradle);
+    for (const key of Object.keys(value).filter(name => /^strip\d+$/.test(name))) await collect(key,value[key]);
+    const beforeInstall = ['GRADLE_FAILED','KMP_PUBLICATION_FAILED'].includes(value.status);
+    if (!beforeInstall) await collect('install',value.install);
     for (const attempt of value.install?.attempts ?? []) await collect('install',attempt);
     if (value.bundle) await collect('bundle',value.bundle);
-    if (value.build || !['INSTALL_FAILED','BUNDLE_FAILED'].includes(value.status)) await collect('build',value.build);
+    if (value.build || !beforeInstall && !['INSTALL_FAILED','BUNDLE_FAILED'].includes(value.status)) await collect('build',value.build);
     if (status==='FAIL' || installFailed)
       problems=locateBuildProblems(extractBuildProblems(logs), value.cwd ?? state.participant.physicalRoot ?? state.participant.projectRoot);
+    if (['INPUT_INVALID', 'INPUT_CHANGED', 'ARTIFACT_UNAVAILABLE'].includes(value.status) && value.error)
+      problems.push({stage:'build',stream:'receipt',line:null,text:value.error});
     if (value.rnBundle?.status==='CHECK_FAILED')
       problems.push({stage:'build',stream:'receipt',line:null,text:value.rnBundle.message ?? 'RN bundle 核对失败'});
+    if (value.gradle) {
+      const kmp = value.kmp;
+      const linkageLines = logs.filter(log => log.name === 'gradle').reduce((count, log) => count +
+        log.bytes.toString('utf8').split(/\r?\n/).filter(line =>
+          /\bunlinked [^\n]*?symbol\b|\bNo [^\n]*? found for symbol\b/i.test(line)).length, 0);
+      kotlinBuild = { gradle: value.gradle.status, status: kmp?.status ?? value.status,
+        version: kmp?.gradleVersion, product: kmp?.product, variant: kmp?.variant, linkageLines,
+        packages: kmp?.packaged?.map(item => ({ abi:item.abi, entry:item.entry, hap:path.basename(item.hap) })) ?? [] };
+      if (value.error && !problems.some(item => item.text === value.error) || kmp?.message)
+        problems.push({stage:'gradle',stream:'receipt',line:null,text:value.error ?? kmp.message});
+      if (status === 'PASS' && (!passed(value.gradle) || kmp?.status !== 'VERIFIED') && !reference.rowIds.length)
+        status = 'UNVERIFIED';
+    }
     if (value.inputBasis) {
       inputBasis = await verifyInputBasis(value.inputBasis, { current: false });
       for (const item of inputBasis) snapshots.push({file:item.snapshot,hash:item.hash});
@@ -143,6 +165,22 @@ export async function readVerification(state, reference) {
     if (status==='PASS') {
       const selected = new Set(reference.rowIds);
       const jsRows = (state.inspected?.rows ?? []).filter(row => selected.has(row.rowId) && row.ruleId?.startsWith('RNOH-'));
+      const kotlinRows = (state.inspected?.rows ?? []).filter(row => selected.has(row.rowId) && row.cells?.Language === 'Kotlin');
+      let proven = new Set();
+      if (passed(value.gradle) && inputBasis.length && kotlinRows.length) {
+        try {
+          const { verifiedKotlinRows } = await import('./kmp-verification.mjs');
+          const missing = new Set();
+          proven = await verifiedKotlinRows(state, kotlinRows, value, snapshots, evidence, missing);
+          for (const publication of missing)
+            problems.push({stage:'gradle',stream:'receipt',line:null,text:'Kotlin 源码缺少对应的编译与打包证据 · ' + publication});
+        } catch (error) {
+          problems.push({stage:'gradle',stream:'receipt',line:null,text:error.message});
+        }
+      }
+      const unverified = new Set(kotlinRows.filter(row => !proven.has(row.rowId)).map(row => row.rowId));
+      if (unverified.size) problems.push({stage:'gradle',stream:'receipt',line:null,
+        text:unverified.size + ' 条 Kotlin 调用缺少本轮编译输入、对应 ABI 或 HAP 消费证据'});
       if (jsRows.length) {
         const verified = value.rnBundle?.status === 'VERIFIED' && value.rnBundle.basis === 'BUILD_AND_HAP' &&
           passed(value.bundle) && value.rnBundle.packaged?.length &&
@@ -151,7 +189,9 @@ export async function readVerification(state, reference) {
         const proven = new Set(jsRows.filter(row => verified && row.physicalFile &&
           value.rnBundle.inputs?.some(file => samePath(file, row.physicalFile)) &&
           inputBasis.some(item => samePath(item.file, row.physicalFile))).map(row => row.rowId));
-        const unverified = new Set(jsRows.filter(row => !proven.has(row.rowId)).map(row => row.rowId));
+        for (const row of jsRows) if (!proven.has(row.rowId)) unverified.add(row.rowId);
+      }
+      if (unverified.size || kotlinRows.length) {
         rowStatuses = Object.fromEntries(reference.rowIds.map(id => [id, unverified.has(id) ? 'UNVERIFIED' : 'PASS']));
         status = acceptanceCounts(rowStatuses).status;
       }
@@ -180,9 +220,10 @@ export async function readVerification(state, reference) {
   }
   let stale=reference.basisSha256 && reference.basisSha256!==verificationBasis(state,reference.rowIds);
   const currentInputs = reference.kind === 'build' && buildPhase(reference) === 'baseline' ? [] : inputBasis;
+  const changedInputs = new Set();
   for (const snapshot of [...currentInputs,...(reference.inputs ?? [])]) {
     let hash=null; try { hash=sha256(await readFile(snapshot.file)); } catch (error) { if(error.code!=='ENOENT') throw error; }
-    if (hash!==snapshot.hash) stale=true;
+    if (hash!==snapshot.hash) { stale=true; changedInputs.add(snapshot.file); }
     snapshots.push({file:snapshot.file,hash});
   }
   if (stale && rowStatuses) rowStatuses=Object.fromEntries(reference.rowIds.map(id=>[id,'STALE']));
@@ -210,8 +251,9 @@ export async function readVerification(state, reference) {
     if (stale) runtimeResult.status = 'STALE';
   }
   const afterBuild = reference.kind === 'runtime' && value.packages?.after?.buildBinding;
-  return {problems,installFailed,installSkipped,installAttempts,afterReceipt: afterBuild ? { hash: afterBuild.sha256, path: value.packages.after.build?.receipt } : undefined,
-    runtimeResult,comparisonKey,partialRowIds,status:stale?'STALE':status,rowStatuses,inputBasis,authorization:value.smoke,snapshots,evidence,screenshots:stale?null:screenshots};
+  return {problems,installFailed,installSkipped,installAttempts,kotlinBuild,afterReceipt: afterBuild ? { hash: afterBuild.sha256, path: value.packages.after.build?.receipt } : undefined,
+    runtimeResult,comparisonKey,partialRowIds,status:stale?'STALE':status,rowStatuses,inputBasis,authorization:value.smoke,snapshots,evidence,screenshots:stale?null:screenshots,
+    changedInputs:[...changedInputs], ...(reference.kind === 'runtime' ? { audit: value } : {})};
 }
 
 export async function readTaskView(participant, mode, settings={}) {
@@ -221,17 +263,21 @@ export async function readTaskView(participant, mode, settings={}) {
   state.snapshots.push(...scanEvidence.snapshots);
   const projected=projectedResults(state,{partial:!settings.strict}), rows=new Map(projected.map(row=>[row.rowId,row]));
   const progress=state.progress.value ?? {}, versions=progress.versions ?? {}, verification=[], verificationPendingIds=new Set();
-  const runtimeResults = [];
+  const runtimeResults = [], executedRows = new Set();
   let screenshots;
-  const passedComparisons = new Set();
+  const comparisons = new Map();
   const rowChecks = [];
-  const buildHashes = new Map(), runtimeReceipts = [];
+  const buildHashes = new Map(), runtimeReceipts = [], verifiedRuns = new Map();
   const builds = (progress.verificationSources ?? []).filter(reference => reference.kind === 'build');
   for (const reference of progress.verificationSources ?? []) {
     if (!Array.isArray(reference.rowIds) || new Set(reference.rowIds).size!==reference.rowIds.length
       || reference.rowIds.some(id=>!state.canonical.has(id))) throw new Error('验证引用包含未知或重复 rowId');
     try {
       const actual=await readVerification(state,reference);
+      const basis = actual.audit && comparisonBasis(actual.audit.packages, actual.audit.mode);
+      if (reference.comparisonBasis && !isDeepStrictEqual(reference.comparisonBasis, basis))
+        throw new Error('登记的对比性质与运行审计包证据不一致');
+      if (reference.kind === 'runtime') verifiedRuns.set(reference,actual);
       state.snapshots.push(...actual.snapshots);
       if (reference.kind === 'build') for (const id of reference.rowIds) {
         const hashes = buildHashes.get(id) ?? new Set();
@@ -241,7 +287,12 @@ export async function readTaskView(participant, mode, settings={}) {
       if (actual.afterReceipt && actual.status !== 'STALE') runtimeReceipts.push({
         ...actual.afterReceipt, rowIds: reference.rowIds, runId: actual.runtimeResult.runId
       });
-      if (actual.runtimeResult) runtimeResults.push(actual.runtimeResult);
+      if (actual.runtimeResult) {
+        runtimeResults.push(actual.runtimeResult);
+        if (actual.status!=='STALE') for (const row of actual.audit.rows ?? []) {
+          if (row.sourceId===actual.runtimeResult.sourceId && reference.rowIds.includes(row.rowId) && ['COMPLETE','PARTIAL'].includes(row.coverage)) executedRows.add(JSON.stringify([row.sourceId,row.rowId]));
+        }
+      }
       // 模型登记的报错分析（record-build-analysis）按 key 绑定到提取到的报错；带位置却没登记的算缺口。
       const analysis=(Array.isArray(reference.analysis) ? reference.analysis : [])
         .filter(entry=>entry && typeof entry.key==='string' && typeof entry.cause==='string' && typeof entry.solution==='string');
@@ -249,19 +300,33 @@ export async function readTaskView(participant, mode, settings={}) {
       const unanalyzed=(actual.problems ?? []).filter(problem=>problem.location && !analyzed.has(buildProblemKey(problem)));
       const buildName = reference.phase === 'baseline' ? '基线构建（适配前）' : reference.phase === 'final' ? '修改后完整构建' : '编译构建';
       verification.push({kind:reference.kind,name:reference.name ?? (reference.kind==='build'?buildName:'设备运行'),status:actual.status,
-        details:reference.details ?? '',evidence:actual.evidence,...(actual.problems?.length?{problems:actual.problems}:{}),
+        details:reference.details ?? '',evidence:actual.evidence,
+        ...(basis && actual.status !== 'STALE' ? { comparisonBasis: basis } : {}),
+        ...(actual.problems?.length?{problems:actual.problems}:{}),
+        ...(reference.kind === 'build' ? { phase: buildPhase(reference), receiptHash:reference.sha256 } : {}),
+        ...(actual.kotlinBuild ? { kotlinBuild:actual.kotlinBuild } : {}),
+        ...(actual.changedInputs.length ? { changedInputs: actual.changedInputs } : {}),
         ...(analysis.length?{analysis}:{}),
         ...(actual.installFailed?{installFailed:true,installAttempts:actual.installAttempts}:{}),
         ...(actual.installSkipped?{installSkipped:true}:{})});
-      if (actual.status!=='PASS') state.gaps.push(`${reference.kind} 验证 ${actual.status}：${reference.record}`);
+      if (actual.status!=='PASS' && reference.kind !== 'runtime') state.gaps.push(`${reference.kind} 验证 ${actual.status}：${reference.record}`);
       if (unanalyzed.length) state.gaps.push(`${unanalyzed.length} 处编译错误未登记原因与解决方案：${
         unanalyzed.slice(0,3).map(problem=>`${problem.location.file}:${problem.location.line}`).join('、')}${unanalyzed.length>3 ? ' 等' : ''}`);
       for (const id of reference.rowIds) {
         const rowStatus = actual.rowStatuses?.[id] ?? actual.status;
-        const comparison = (rowStatus === 'PASS' || actual.partialRowIds?.has(id)) && actual.comparisonKey
-          ? JSON.stringify([actual.comparisonKey, id]) : undefined;
-        if (comparison && rowStatus === 'PASS') passedComparisons.add(comparison);
-        rowChecks.push({ id, reference, rowStatus, comparison, images: actual.screenshots?.[id] });
+        const comparison = actual.comparisonKey && JSON.stringify([actual.comparisonKey, id]);
+        const runId = actual.runtimeResult?.runId;
+        if (comparison && ['PASS', 'FAIL'].includes(rowStatus)) {
+          const verdicts = comparisons.get(comparison) ?? {};
+          verdicts[rowStatus] = runId;
+          comparisons.set(comparison, verdicts);
+        }
+        const detail = actual.audit?.rows?.find(r => r.rowId === id && r.sourceId === reference.sourceId);
+        const issue = actual.audit?.issues?.find(item => item.rowRefs?.some(ref => ref.rowId === id && ref.sourceId === reference.sourceId));
+        const reason = detail?.gaps?.filter(Boolean).join('、') || issue?.reason ||
+          (detail?.coverage === 'NOT_RUN' ? '未运行' : issue?.reasonCode);
+        rowChecks.push({ id, reference, rowStatus, comparison, runId, reason, partial: actual.partialRowIds?.has(id),
+          images: actual.screenshots?.[id] });
       }
     } catch (error) {
       // Missing/changed evidence is a visible gap, never an inherited PASS.
@@ -270,7 +335,8 @@ export async function readTaskView(participant, mode, settings={}) {
         try { state.snapshots.push({file:target,hash:sha256(await readFile(target))}); }
         catch (failure) { if (failure.code!=='ENOENT') throw failure; state.snapshots.push({file:target,hash:null}); }
       }
-      verification.push({name:reference.name ?? reference.kind,status:'UNVERIFIED',details:error.message,evidence:[]});
+      verification.push({kind:reference.kind, ...(reference.kind === 'build' ? { phase: buildPhase(reference), receiptHash:reference.sha256 } : {}),
+        name:reference.name ?? reference.kind,status:'UNVERIFIED',details:error.message,evidence:[]});
       for (const id of reference.rowIds) if(rows.get(id)['处理结论']!=='未实施') {
         verificationPendingIds.add(id);
         rows.get(id)['后续事项']=[rows.get(id)['后续事项'],'验证证据缺失或变化，需补齐'].filter(Boolean).join('；');
@@ -283,32 +349,65 @@ export async function readTaskView(participant, mode, settings={}) {
     if (missing.length) buildReceiptGaps.push(`运行 ${receipt.runId} 的 after 构建回执与 ${missing.length} 行已登记构建不一致，请用 record-verification 登记 ${receipt.path ?? receipt.hash}`);
   }
   state.gaps.push(...buildReceiptGaps);
-  for (const { id, reference, rowStatus, comparison, images } of rowChecks) {
-    const row = rows.get(id);
-    row['处理说明'] += `\n验证说明：${reference.name ?? reference.kind} ${rowStatus}${reference.details ? `；${reference.details}` : ''}`;
-    if (rowStatus === 'UNVERIFIED' && passedComparisons.has(comparison)) continue;
-    if (images !== undefined) {
+  const runtimePending = new Set(), notes = new Map(), explanations = new Map();
+  const add = (map, id, text) => {
+    if (!map.has(id)) map.set(id, new Set());
+    map.get(id).add(text);
+  };
+  for (const { id, reference, rowStatus, comparison, runId, reason, partial, images } of rowChecks) {
+    const row = rows.get(id), verdicts = comparisons.get(comparison);
+    const runtime = reference.kind === 'runtime';
+    if (partial && rowStatus === 'UNVERIFIED' && verdicts) continue;
+    const conflict = verdicts?.PASS && verdicts?.FAIL;
+    const label = reference.name ?? reference.kind;
+    add(explanations, id, runtime && comparison
+      ? label + ' ' + rowStatus + '（运行 ' + runId + '）'
+      : label + ' ' + rowStatus + (reference.details ? '；' + reference.details : ''));
+    if (images !== undefined && (!conflict || rowStatus === 'FAIL')) {
       screenshots ??= {};
       screenshots[id] = images;
     }
-    if (rowStatus !== 'PASS' && (row['处理结论'] !== '未实施' || reference.purpose === 'SMOKE')) {
-      verificationPendingIds.add(id);
-      row['后续事项'] = [row['后续事项'], `${reference.kind} 验证${rowStatus === 'STALE' ? '已过期，需重新执行' : '未通过或证据不足'}`].filter(Boolean).join('；');
-    }
+    if (rowStatus === 'PASS' || (row['处理结论'] === '未实施' && reference.purpose !== 'SMOKE')) continue;
+    verificationPendingIds.add(id);
+    if (runtime) runtimePending.add(id);
+    const message = rowStatus === 'STALE' ? '已过期，需重新执行'
+      : !runtime ? '未通过或证据不足'
+      : conflict ? '存在通过与失败冲突，复核运行 ' + verdicts.PASS + '、' + verdicts.FAIL
+      : rowStatus === 'FAIL' ? '失败，请复核实际结果与预期'
+      : '未验证，' + (reason || '执行受阻或证据不足，请核对运行记录');
+    add(notes, id, reference.kind + ' 验证' + message);
   }
+  for (const [id, items] of explanations)
+    rows.get(id)['处理说明'] += '\n验证说明：' + [...items].join('；');
+  for (const [id, items] of notes) {
+    const row = rows.get(id);
+    row['后续事项'] = [row['后续事项'], ...items].filter(Boolean).join('；');
+  }
+  if (runtimePending.size) state.gaps.push('设备验证仍有 ' + runtimePending.size + ' 行待处理，详见逐行后续事项和运行记录');
   if (mode === 'upgrade') {
     const baseline = progress.decisions?.baselineBuild;
     const modified = progress.buildInputsChanged === true
-      || [...state.canonical.values(), ...(progress.ruleGapReviews ?? [])].some(row => row.outcome === 'MODIFIED');
+      || [...state.canonical.values()].some(row => row.outcome === 'MODIFIED');
     const hasBaseline = builds.some(reference => buildPhase(reference) === 'baseline');
     const hasFinal = builds.some(reference => buildPhase(reference) === 'final');
+    for (const row of state.inspected.rows) {
+      if (row.cells.Language !== 'Kotlin' || state.canonical.get(row.rowId)?.outcome !== 'MODIFIED' ||
+          builds.some(ref => buildPhase(ref) === 'final' && ref.rowIds.includes(row.rowId))) continue;
+      verificationPendingIds.add(row.rowId);
+      const message = 'Kotlin 修改缺少覆盖该行的 Gradle 与 HAP 构建回执';
+      const result = rows.get(row.rowId);
+      result['后续事项'] = [result['后续事项'], message].filter(Boolean).join('；');
+      state.gaps.push(message + '：' + row.cells['Code Location']);
+    }
     if (baseline?.action === 'RUN' && !hasBaseline) {
-      state.gaps.push('已要求适配前构建，缺少基线构建回执');
-      verification.push({name:'适配前编译', status:'原工程编译状态未验证', details:'缺少已要求的适配前构建回执', evidence:[]});
+      const details = '已要求适配前构建，缺少基线构建回执';
+      state.gaps.push(details);
+      verification.unshift({name:'适配前编译', phase:'baseline', status:'UNVERIFIED', details, evidence:[]});
     }
     if (modified && !hasFinal && (baseline || !builds.length)) {
-      state.gaps.push('源码或配置已修改，缺少修改后完整构建回执');
-      verification.push({name:'修改后完整构建', status:'修改后编译状态未验证', details:'缺少修改后完整构建回执', evidence:[]});
+      const details = '源码或配置已修改，缺少修改后完整构建回执';
+      state.gaps.push(details);
+      verification.push({name:'修改后完整构建', phase:'final', status:'UNVERIFIED', details, evidence:[]});
     }
     // Older tasks predate the optional baseline. Keep their original verification requirement.
     if (!['RUN', 'SKIP'].includes(baseline?.action) && !builds.length) {
@@ -317,10 +416,7 @@ export async function readTaskView(participant, mode, settings={}) {
     }
     if (baseline?.action === 'SKIP' && !builds.length && !modified) {
       if (!verification.length) verification.push({name:'设备运行', status:'NOT_RUN', details:'没有当前设备验证证据', evidence:[]});
-      let details = '本轮沿用默认跳过，未记录前置构建提问或答复';
-      if (baseline.answer && baseline.source) details = `用户选择跳过前置构建：${baseline.answer}`;
-      else if (baseline.asked === true) details = '已询问前置构建，尚未记录用户答复';
-      verification.push({name:'适配前编译', status:'原工程编译状态未验证', details, evidence:[]});
+      verification.push({name:'编译构建', status:'NOT_RUN', details:'本次仅进行评估，未执行编译构建。', evidence:[]});
     }
     const log = baseline?.log;
     if (log?.source && log.time && log.summary) {
@@ -336,9 +432,9 @@ export async function readTaskView(participant, mode, settings={}) {
         runtimeEnvironment.reason,consent.answer,consent.source].filter(Boolean).join('；'),evidence:[]});
   }
   const repair=progress.decisions?.repair ?? {};
-  const ruleGaps=mode==='upgrade'?await readRuleGapReviews(state.scanMetadata,progress):null;
+  const ruleGaps=mode==='upgrade'?await readRuleGapReviews(state.scanMetadata,progress,participant):null;
   if (ruleGaps) { state.gaps.push(...ruleGaps.gaps); state.snapshots.push(...ruleGaps.snapshots); }
-  // RNOH 工程的 U04a 结论没有 rowId，单独登记；未登记完的数量计入遗留事项。非 RNOH 工程为 null。
+  // RNOH 工程的第 4.1 节结论没有 rowId，单独登记；未登记完的数量计入遗留事项。非 RNOH 工程为 null。
   const rnohReviews=mode==='upgrade'?readRnohReviews(state.scanMetadata,progress):null;
   if (rnohReviews) state.gaps.push(...rnohReviews.gaps);
   const changes=state.inspected.groups.map(group=>{
@@ -362,13 +458,23 @@ export async function readTaskView(participant, mode, settings={}) {
   for (const id of state.reviewRowIds) pendingIds.add(id);
   const selections = progress.decisions?.runtime?.selections?.filter(s => s.sourceSha256 === state.raw.sha256) ?? [];
   if (selections.length) {
-    const selected = new Set(selections.flatMap(s => s.rowIds).filter(id => state.canonical.has(id)));
+    const selected = new Set(selections.flatMap(s => s.authorizedRowIds ?? s.rowIds).filter(id => state.canonical.has(id)));
     const pendingSelected = [...pendingIds].filter(id => selected.has(id));
-    state.runtimeScope = { runs: runtimeResults, selected: selected.size, outside: state.raw.rowIds.length - selected.size,
+    const preparations = selections.flatMap(({ sourceId, originalPackagesDirectory }) => {
+      const directory = progress.decisions.runtime.preparationDirectories?.[sourceId];
+      return typeof directory === 'string' ? [{ sourceId, directory, ...(originalPackagesDirectory ? { packagesDirectory: originalPackagesDirectory } : {}) }] : [];
+    });
+    const counts=runtimeScopeCounts(selections,state.raw.rowIds,executedRows);
+    const excludedRows=selections.flatMap(s=>(s.excludedRows ?? []).map(row=>({...row,sourceId:s.sourceId})));
+    if (excludedRows.length) verification.push({name:'设备验证范围',status:'未全量执行',evidence:[],
+      details:`原授权 ${counts.authorized} 行，计划执行 ${counts.planned} 行，实际执行 ${counts.executed} 行，范围外 ${counts.outside} 行。`+
+        excludedRows.map(row=>`${row.sourceId} 第 ${state.raw.rowIds.indexOf(row.rowId)+1} 行：${row.reason}`).join('；')});
+    state.runtimeScope = { runs: runtimeResults, selected:counts.authorized, ...counts,excludedRows,
+      ...(preparations.length ? { preparations } : {}),
       pendingSelected: pendingSelected.length, pendingOutside: pendingIds.size - pendingSelected.length,
       pendingExamples: pendingSelected.slice(0, 10).map(rowId => ({ rowId, reason: rows.get(rowId)?.['后续事项'] || state.canonical.get(rowId)?.outcome })) };
   }
   state.pendingCount=pendingIds.size;
   state.pendingCounts.nextCount=[...state.canonical.values()].filter(row=>row.next.trim() || verificationPendingIds.has(row.rowId)).length;
-  return {...state,buildReceiptGaps,projectedRows:projected,screenshots,reportData:data,verificationPendingIds,versionPending,ruleGaps,rnohReviews,scanEvidence};
+  return {...state,verifiedRuns,buildReceiptGaps,projectedRows:projected,screenshots,reportData:data,verificationPendingIds,versionPending,ruleGaps,rnohReviews,scanEvidence};
 }

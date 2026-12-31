@@ -1,0 +1,73 @@
+// Observe only the current Gradle invocation. No project build script is modified.
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+
+def request = new JsonSlurper().parse(new File(System.getProperty('harmony.kmp.request')))
+def trace = new File(request.trace)
+def graph = gradle.taskGraph
+def selected = [:]
+def records = [:]
+def digest = { File file ->
+    def hash = MessageDigest.getInstance('SHA-256')
+    file.withInputStream { stream ->
+        byte[] buffer = new byte[65536]
+        int length
+        while ((length = stream.read(buffer)) != -1) hash.update(buffer, 0, length)
+    }
+    [file: file.canonicalPath, hash: hash.digest().encodeHex().toString()]
+}
+
+graph.whenReady {
+    if (gradle.rootProject.projectDir.canonicalPath != request.root) return
+    def tasks = graph.allTasks.collectEntries { [(it.path): it] }
+    def dependencies = { task ->
+        def pending = [task]
+        def visited = [] as Set
+        while (!pending.empty) {
+            def next = pending.pop()
+            if (visited.add(next)) pending.addAll(graph.getDependencies(next))
+        }
+        visited
+    }
+    request.outputs.each { item ->
+        def link = tasks[item.linkTask]
+        def publish = tasks[item.publishTask]
+        if (!link || !publish || !dependencies(publish).contains(link)) {
+            throw new GradleException("Missing KMP link/publication dependency: " + item.linkTask)
+        }
+        def compiles = dependencies(link).findAll { it.name == item.compileName }
+        if (!compiles) throw new GradleException("Missing dependency: " + item.compileName)
+        compiles.each { selected[it] = 'compile' }
+        selected[link] = 'link'
+        selected[publish] = 'publish'
+        item.compiles = compiles.collect { it.path }
+    }
+}
+
+graph.beforeTask { task ->
+    if (!selected.containsKey(task)) return
+    def record = [task: task.path, role: selected[task], projectDir: task.project.projectDir.canonicalPath]
+    if (record.role == 'compile') {
+        def sources = task.hasProperty('sources') ? task.sources : task.inputs.files
+        record.sources = sources.asFileTree.matching { include '**/*.kt' }.files.findAll { it.isFile() }.collect(digest)
+        record.libraries = task.inputs.files.files.findAll { it.isFile() && it.name.endsWith('.klib') }.collect(digest)
+    }
+    records[task.path] = record
+}
+
+graph.afterTask { task, state ->
+    if (!selected.containsKey(task)) return
+    def record = records[task.path]
+    record.executed = state.executed && !state.skipped && state.failure == null
+    if (record.executed && record.role == 'link') {
+        record.outputs = task.outputs.files.asFileTree.matching { include '**/*.so' }.files.findAll { it.isFile() }.collect(digest)
+    }
+}
+
+gradle.buildFinished { result ->
+    if (result.failure || !selected) return
+    def data = [gradleVersion: gradle.gradleVersion, javaVersion: System.getProperty('java.version'),
+                outputs: request.outputs, tasks: records]
+    trace.setText(JsonOutput.toJson(data), 'UTF-8')
+}

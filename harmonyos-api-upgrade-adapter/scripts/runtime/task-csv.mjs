@@ -14,7 +14,7 @@ import { assertSourceMatches } from './contracts.mjs';
 import { verifySmokeScope } from './smoke-scope.mjs';
 import { runtimeRowStatuses, acceptanceCounts } from '../shared/platform/runtime-verdict.mjs';
 
-export async function taskForOutput(output) {
+export async function taskForOutput(output, { includeTaskReportDirectory = false } = {}) {
   const physical=await physicalOutput(output);
   for (let directory=path.dirname(physical); ; directory=path.dirname(directory)) {
     const taskFile=path.join(directory,'.internal','task.json');
@@ -22,17 +22,20 @@ export async function taskForOutput(output) {
       const index=JSON.parse(await readFile(taskFile,'utf8'));
       if (typeof index.taskFile!=='string' || !samePath(await physicalOutput(index.taskFile),await physicalOutput(taskFile))) throw new Error('任务上下文路径不一致');
       const task=await readTask(index.taskFile);
+      if (includeTaskReportDirectory &&
+        samePath(await physicalOutput(path.join(task.taskDirectory, 'upgrade')), path.dirname(physical)))
+        return { taskFile: task.taskFile };
       for (const participant of task.participants) if(participant.mode==='upgrade' && participant.outputLayout
         && samePath(await physicalOutput(participant.outputLayout.deliveryDirectory),path.dirname(physical)))
-        return {taskFile:task.taskFile,projectPath:participant.projectRoot};
+        return {taskFile:task.taskFile,projectPath:participant.projectRoot,projectKey:participant.projectKey};
       return null;
     } catch (error) { if(error.code!=='ENOENT') throw error; }
     if (directory===path.dirname(directory)) return null;
   }
 }
 
-export async function writeTaskRuntimeCsv({runDirectory,sourceId,taskFile,projectPath,output,legacyResults}) {
-  const options={taskFile,projectPath,mode:'upgrade'}, {participant}=await taskProject(options);
+export async function writeTaskRuntimeCsv({runDirectory,sourceId,taskFile,projectPath,projectKey,output,legacyResults}) {
+  const options={taskFile,projectPath,projectKey,mode:'upgrade'}, {participant}=await taskProject(options);
   const view=await readTaskView(participant,'upgrade',{strict:true}), {plan}=await verifyRun(runDirectory);
   const source=plan.sources.find(item=>item.sourceId===sourceId);
   if (!source || source.sha256!==view.raw.sha256) throw new Error('runtime 来源与当前任务原扫描不一致');
@@ -64,8 +67,7 @@ export async function writeTaskRuntimeCsv({runDirectory,sourceId,taskFile,projec
   const details = `原始${source.rows.length}行，选中${selected.length}行；完整实测${rows.filter(r => r.coverage === 'COMPLETE').length}行，`
     + `修改后功能通过${rows.filter(r => r.after.functional === 'PASS').length}行，功能失败${rows.filter(r => r.after.functional === 'FAIL').length}行；`
     + (summary.mode === 'COMPARE' ? `有效对比${rows.filter(r => r.compared).length}行；${summary.comparisonBasis?.reason ?? ''}` : '仅修改后验证；')
-    + `行级验收通过${acceptance.passed}行、失败${acceptance.failed}行、未验证${acceptance.unverified}行；`
-    + `测试报告：${path.join(path.resolve(runDirectory), 'test-report.html')}`;
+    + `行级验收通过${acceptance.passed}行、失败${acceptance.failed}行、未验证${acceptance.unverified}行`;
   await recordVerification({...options,value:{kind:'runtime',record:path.join(path.resolve(runDirectory),'audit.json'),sourceId,rowIds:selected,name:'设备运行',details,
     ...(plan.spec.smoke?{purpose:'SMOKE'}:{})}});
   const current=await readTaskView(participant,'upgrade',{strict:true});

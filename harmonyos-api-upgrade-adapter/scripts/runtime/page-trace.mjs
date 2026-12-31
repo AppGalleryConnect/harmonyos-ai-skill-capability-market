@@ -7,6 +7,8 @@ import { sourceModel } from './page-source.mjs';
 import { pageIdentity } from './page-model.mjs';
 import { listFiles, sha256 } from '../shared/io/fs-utils.mjs';
 import { parseCodeLocation, portablePath, relativePathInside } from '../shared/platform/paths.mjs';
+import { resolveProjectRoot } from '../shared/platform/project-root.mjs';
+import { hintsForModel } from './ui-resources.mjs';
 
 const extensions = ['.ets', '.ts', '.tsx', '.js', '.jsx'];
 const ignored = new Set(['.git', 'node_modules', 'oh_modules', 'build', 'out', '.hvigor', '.preview', '.idea', 'dist', '.onemulti']);
@@ -27,49 +29,77 @@ export function entryPaths(graph, targetPage, platform = process.platform) {
 }
 
 async function traceContext(projectRoot) {
-  const root = await realpath(path.resolve(projectRoot));
+  const root = await realpath(await resolveProjectRoot(projectRoot));
   const files = await listFiles(root, file => extensions.includes(path.extname(file).toLowerCase()), directory => !ignored.has(path.basename(directory)));
   const models = new Map();
   for (const candidate of files) {
     const physical = await realpath(candidate), rel = relativePathInside(root, physical);
     if (rel !== null) models.set(pageIdentity(rel), { ...sourceModel(await readFile(physical, 'utf8')), path: rel });
   }
-  return { root, models, resolveLocation: await runtimeLocations(root), graph: await scanPageGraph(root) };
+  return { root, models, kotlin: new Map(), graph: await scanPageGraph(root, { includeUiResources: true }), hints: new Map() };
 }
 
-export async function tracePages(projectRoot, sources) {
+export async function tracePages(projectRoot, sources, { taskFile, projectKey } = {}) {
   requireValue(Array.isArray(sources) && sources.length, '缺少sources.json来源');
   const context = await traceContext(projectRoot), cache = new Map(), entries = [];
   for (const source of sources) {
     const rebuilt = createSource(Buffer.from(source.csvBase64, 'base64'), source.sourceId,
       source.rows.filter(row => row.selected).map(row => row.rowId), { encoding: source.encoding });
     requireValue(JSON.stringify(source) === JSON.stringify(rebuilt), '白盒来源身份已变化');
+    const resolve = await runtimeLocations(context.root, { taskFile, projectKey, source });
     for (const row of source.rows.filter(row => row.selected)) {
-      if (!cache.has(row.codeLocation)) {
-        let parsed, resolved;
-        try {
-          parsed = context.resolveLocation(row.codeLocation);
-          resolved = await realpath(parsed.absolutePath);
-        }
-        catch (error) { cache.set(row.codeLocation, { sourceUnavailable: true, reason: error.message }); }
-        if (resolved) try { cache.set(row.codeLocation, { facts: traceResolved(context, parsed, resolved, row.codeLocation) }); }
-        catch (error) { cache.set(row.codeLocation, { reason: error.message }); }
+      const entry = { sourceId: source.sourceId, rowId: row.rowId, codeLocation: row.codeLocation };
+      entries.push(entry);
+      // Only host locations share results across sources. Each KMP row must
+      // pass its own CSV and task checks, even when the alias is identical.
+      if (cache.has(row.codeLocation)) {
+        Object.assign(entry, cache.get(row.codeLocation));
+        continue;
       }
-      entries.push({ sourceId: source.sourceId, rowId: row.rowId, codeLocation: row.codeLocation, ...cache.get(row.codeLocation) });
+      let parsed;
+      try {
+        parsed = await resolve({ location: row.codeLocation, rowId: row.rowId });
+        if (parsed.kotlin) {
+          entry.facts = await kotlinFacts(context, parsed);
+          continue;
+        }
+      } catch (error) {
+        entry.sourceUnavailable = true;
+        entry.reason = error.message;
+        continue;
+      }
+      try { cache.set(row.codeLocation, { facts: traceResolved(context, parsed, row.codeLocation) }); }
+      catch (error) { cache.set(row.codeLocation, { reason: error.message }); }
+      Object.assign(entry, cache.get(row.codeLocation));
     }
   }
   return { schemaVersion: 1, projectRoot: context.root, sources: sources.map(s => ({ sourceId: s.sourceId, sha256: s.sha256 })),
     entries, note: '静态候选与源码事实；不证明设备可达或业务功能已执行。缺口保留全部原始行。' };
 }
 
-export async function tracePage(projectRoot, location, context) {
-  context ??= await traceContext(projectRoot);
-  const parsed = context.resolveLocation(location);
-  return traceResolved(context, parsed, await realpath(parsed.absolutePath), location);
+export async function tracePage(projectRoot, location, { taskFile, projectKey } = {}) {
+  const context = await traceContext(projectRoot);
+  const resolve = await runtimeLocations(context.root, { taskFile, projectKey });
+  const parsed = await resolve({ location });
+  return parsed.kotlin ? kotlinFacts(context, parsed) : traceResolved(context, parsed, location);
 }
 
-function traceResolved({ root, models, graph }, parsed, file, location) {
-  const relative = relativePathInside(root, file); requireValue(relative && relative !== '.', '源码真实路径越出工程根目录');
+// A Kotlin source line is evidence of the call, not of a particular ArkTS consumer.
+async function kotlinFacts(context, { absolutePath, file, line, column, kotlinModule }) {
+  if (!context.kotlin.has(absolutePath)) {
+    const bytes = await readFile(absolutePath);
+    context.kotlin.set(absolutePath, { lines: bytes.toString('utf8').split(/\r?\n/), fileSha256: sha256(bytes) });
+  }
+  const { lines, fileSha256 } = context.kotlin.get(absolutePath);
+  requireValue(line <= lines.length, 'Kotlin 行号超出文件范围');
+  const anchor = { path: portablePath(file), line, column, text: lines[line - 1], kotlinModule, declaration: null };
+  return { schemaVersion: 1, anchor, componentChain: [], references: [], pageCandidates: [], routeEdges: [], routeUnresolved: [],
+    sourceEvidence: [{ path: anchor.path, startLine: line, endLine: line, text: anchor.text, fileSha256 }],
+    unresolved: [{ reason: '需核查 Kotlin 调用经原生或 ArkTS 桥接到业务入口的实际消费链', anchor }] };
+}
+
+function traceResolved({ root, models, graph, hints = new Map() }, parsed, location) {
+  const relative = relativePathInside(root, parsed.absolutePath); requireValue(relative && relative !== '.', '源码真实路径越出工程根目录');
   const model = models.get(pageIdentity(relative)); requireValue(model, '源码不在可分析文件范围');
   const lines = model.text.split(/\r?\n/); requireValue(parsed.line <= lines.length, '行号超出文件范围');
   const offset = model.text.split('\n').slice(0, parsed.line - 1).reduce((sum, line) => sum + line.length + 1, 0) +
@@ -96,7 +126,13 @@ function traceResolved({ root, models, graph }, parsed, file, location) {
       (page.component === state.declaration.name || ['struct', 'class'].includes(state.declaration.kind) && page.component === state.declaration.name));
     for (const page of pages) if (!pageCandidates.some(candidate => candidate.path === page.path && candidate.name === page.component)) {
       const entries = entryPaths(graph, page.path);
-      pageCandidates.push({ path: page.path, name: page.component, confidence: 'STATIC_REFERENCE_CHAIN', componentChain: state.chain, entryPaths: entries });
+      const uiHints = graph.uiResources ? [...new Set([page.path, ...state.chain.map(item => item.path)].map(file => pageIdentity(file)))]
+        .flatMap(identity => {
+          if (!hints.has(identity)) hints.set(identity, hintsForModel(root, models.get(identity), graph.uiResources));
+          return hints.get(identity);
+        }) : [];
+      pageCandidates.push({ path: page.path, name: page.component, confidence: 'STATIC_REFERENCE_CHAIN', componentChain: state.chain, entryPaths: entries,
+        ...(uiHints.length ? { uiHints: uiHints.slice(0, 50), ...(uiHints.length > 50 ? { omittedUiHints: uiHints.length - 50 } : {}) } : {}) });
       if (!entries.length) unresolved.push({ reason: '目标页面已找到，但尚无可核实的静态入口路径', path: page.path });
     }
     // 方法所属组件本身也是可反查的符号，局部变量不会改变所属范围。

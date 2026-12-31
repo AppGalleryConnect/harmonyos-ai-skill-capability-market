@@ -1,3 +1,4 @@
+import { distinguishesHitRegions } from './hit-test.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { readScanInput } from '../shared/format/scan-input.mjs';
 import { sha256 } from '../shared/io/fs-utils.mjs';
@@ -9,7 +10,8 @@ export const rowKey = ref => JSON.stringify([ref.sourceId, ref.rowId]);
 export const requireValue = (condition, message) => { if (!condition) throw new Error(message); };
 export const textValue = value => typeof value === 'string' && value.trim().length > 0;
 export function stateProfile(testCase, branch) {
-  return JSON.stringify([testCase.preconditions.startAnchor, branch.statePolicy?.kind, branch.state],
+  const { startAnchor, startScope } = testCase.preconditions;
+  return JSON.stringify([startAnchor, branch.statePolicy?.kind, branch.state, ...(startScope ? [startScope] : [])],
     (key, item) => item && typeof item === 'object' && !Array.isArray(item)
       ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
 }
@@ -51,13 +53,52 @@ export function assertSourceMatches(source, raw) {
   requireValue(source.sha256 === raw.sha256 && (source.encoding ?? 'utf-8') === raw.encoding
     && JSON.stringify(source.rows.map(row=>row.cells)) === JSON.stringify(raw.rows), 'runtime 来源与任务原扫描字节或解码解释不一致');
 }
-export function validatePlan(plan, { allowDraftPages = false, generatingPages = false, checkPointBindings = true } = {}) {
+const locatorKeys = new Set(['key', 'text', 'type', 'hint', 'contains']);
+function validLocator(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  return keys.length > 0 && keys.every(key => locatorKeys.has(key)) &&
+    (!keys.includes('contains') || (value.contains && typeof value.contains === 'object' &&
+      !Array.isArray(value.contains) && Object.keys(value.contains).length > 0));
+}
+
+export function validateNavigationStep(testCase, step, location) {
+  const locator = (literal, phase) => {
+    if (step[phase]) {
+      for (const stage of ['before', 'after']) requireValue(validLocator(testCase.phaseLocators?.[step[phase]]?.[stage]),
+        `${location}.${phase}.${stage} 缺少有效定位对象`);
+    } else requireValue(validLocator(step[literal]), `${location}.${literal} 缺少有效定位对象，仅支持 key/text/type/hint/contains`);
+  };
+  if (step.action === 'input') requireValue(typeof step.text === 'string',
+    `${location}.text 缺少输入内容字符串，导航输入使用 text 和 locator 或 phaseLocator`);
+  if (['tap', 'input'].includes(step.action)) locator('locator', 'phaseLocator');
+  if (step.action === 'swipe') {
+    requireValue(validLocator(step.container), `${location}.container 缺少有效滚动容器定位对象`);
+    requireValue(['up', 'down', 'left', 'right'].includes(step.direction), `${location}.direction 需要 up/down/left/right`);
+    if (step.distance !== undefined) requireValue(Number.isFinite(step.distance) && step.distance > 0 && step.distance <= 0.8,
+      `${location}.distance 需要大于 0 且不超过 0.8`);
+  }
+  if (step.action === 'wait' && step.seconds !== undefined) requireValue(Number.isFinite(step.seconds) && step.seconds >= 0 && step.seconds <= 30,
+    `${location}.seconds 需要 0 至 30 秒`);
+  if (step.scope != null) requireValue(validLocator(step.scope), `${location}.scope 需要有效容器定位对象`);
+  locator('expectAnchor', 'phaseAnchor');
+}
+
+export function validatePlan(plan, { allowDraftPages = false, generatingPages = false, checkPointBindings = true, checkNavigation = true } = {}) {
   requireValue(plan.schemaVersion === 1, '不支持的测试计划版本');
   requireValue(Array.isArray(plan.sources) && plan.sources.length > 0, '缺少CSV来源');
   const sourceIds = new Set(), selected = new Map();
   for (const s of plan.sources) {
     identifier(s.sourceId); requireValue(!sourceIds.has(s.sourceId), 'sourceId重复'); sourceIds.add(s.sourceId);
     const rebuilt = createSource(Buffer.from(s.csvBase64, 'base64'), s.sourceId, s.rows.filter(r => r.selected).map(r => r.rowId), {encoding:s.encoding});
+    if (s.implementation) {
+      const {taskFile,projectPath,projectKey}=s.implementation;
+      const binding=plan.spec?.smoke?.bindings?.find(b=>b.sourceId===s.sourceId);
+      requireValue(binding?.scope==='IMPLEMENTATION' && binding.taskFile===taskFile && binding.projectPath===projectPath &&
+        (projectKey===undefined || binding.projectKey===projectKey),
+        '任务来源缺少对应工程的实施修改行授权');
+      rebuilt.implementation={taskFile,projectPath,...(projectKey ? {projectKey} : {})};
+    }
     requireValue(JSON.stringify(rebuilt) === JSON.stringify(s), `来源被修改: ${s.sourceId}`);
     for (const row of s.rows.filter(r => r.selected)) selected.set(rowKey({ sourceId: s.sourceId, rowId: row.rowId }), row);
   }
@@ -83,7 +124,7 @@ export function validatePlan(plan, { allowDraftPages = false, generatingPages = 
         Array.isArray(binding.assessments) && JSON.stringify(binding.assessments.map(row=>row.rowId))===JSON.stringify(binding.rowIds) &&
         binding.assessments.every(row=>(plan.spec.classifications ?? []).some(c=>c.category===row.category && c.rowRefs.some(ref=>ref.sourceId===source.sourceId && ref.rowId===row.rowId))), '冒烟选择与授权/分类不一致');
     }
-    if (smoke.bindings.some(b => b.testContract === 2)) requireValue(smoke.semanticBaselineRequired === true, '新授权不能移除修改前语义冻结要求');
+    if (smoke.bindings.some(b => b.testContract >= 2)) requireValue(smoke.semanticBaselineRequired === true, '新授权不能移除修改前语义冻结要求');
     if (smoke.mode === 'COMPARE') requireValue(plan.routeMap.pageComparison, '新冒烟对比缺少页面范围；执行page-scope并登记页面或不适用说明');
   }
   for (const r of routes.values()) {
@@ -201,6 +242,23 @@ export function validatePlan(plan, { allowDraftPages = false, generatingPages = 
     requireValue(routes.has(c.routeId) && !routes.get(c.routeId).blockedReason, `${c.id} 路由不可执行`);
     const pre = c.preconditions;
     requireValue(pre && pre.startAnchor && Object.hasOwn(pre, 'state') && [pre.data, pre.reset].every(textValue), `${c.id}前置数据/复位缺失`);
+    if (pre.startScope !== undefined) requireValue(pre.startScope && typeof pre.startScope === 'object' &&
+      !Array.isArray(pre.startScope) && Object.keys(pre.startScope).length > 0, `${c.id} preconditions.startScope 需要实际容器定位对象`);
+    if (pre.deniedActions!==undefined)
+      requireValue(Array.isArray(pre.deniedActions) && pre.deniedActions.every(a=>['agreement','login','permission'].includes(a)),
+        c.id+' 前置动作限制无效');
+    if (pre.loggedInAnchor!==undefined) requireValue(validLocator(pre.loggedInAnchor), c.id+' 登录状态锚点无效');
+    for (const branch of [pre,...(c.branches ?? [])]) {
+      if (branch.loginRequired!==undefined) requireValue(typeof branch.loginRequired==='boolean',c.id+' 登录前置条件无效');
+      if (branch.retryAnchor!==undefined) requireValue(validLocator(branch.retryAnchor),c.id+' 复验锚点无效');
+    }
+    if (pre.startupPopups !== undefined) {
+      requireValue(Array.isArray(pre.startupPopups) && pre.startupPopups.length >= 1 && pre.startupPopups.length <= 5 &&
+        pre.startupPopups.every(item => item && Object.keys(item).length === 3 && validLocator(item.container) &&
+          validLocator(item.button) && !isDeepStrictEqual(item.container, item.button)),
+      `${c.id} preconditions.startupPopups 需要 1 至 5 个具名容器与关闭按钮`);
+      unique(pre.startupPopups, `${c.id} startupPopups`);
+    }
     requireValue(Array.isArray(c.steps) && c.steps.length > 0, `${c.id}缺少操作`);
     for (const field of ['phaseLocators', 'phaseActions']) if (c[field]) {
       for (const [name, declaration] of Object.entries(c[field])) {
@@ -223,6 +281,11 @@ export function validatePlan(plan, { allowDraftPages = false, generatingPages = 
       for (const branch of branches.values()) {
         const point = points.get(branch.pointId), route = routes.get(branch.routeId);
         requireValue(point && route && point.routeId === route.id && (c.type === 'page' ? c.routeIds.includes(route.id) : c.routeId === route.id), `${c.id}分支路线与测试点不一致`);
+        if (point.initialState !== undefined) {
+          requireValue(point.initialState && typeof point.initialState === 'object' && !Array.isArray(point.initialState) &&
+            Object.keys(point.initialState).length > 0 && branch.statePolicy?.kind === 'STATEFUL' &&
+            isDeepStrictEqual(branch.state, point.initialState), `${c.id}/${branch.id} 按测试点 initialState 复位并实读初值`);
+        }
         const pendingPolicy = generatingPages && allowDraftPages && c.type === 'page' && c.draft === true && branch.statePolicy === undefined;
         if (!pendingPolicy && (plan.spec.smoke?.semanticBaselineRequired || branch.statePolicy)) {
           const policy = branch.statePolicy;
@@ -248,12 +311,14 @@ export function validatePlan(plan, { allowDraftPages = false, generatingPages = 
         for (const [i, step] of branch.navigation.entries()) {
           const id = `S${i + 1}`, location = `${c.id}/${branch.id}/${route.id}/${id}`;
           for (const [key, expected] of Object.entries(route.steps[i])) {
-            if (JSON.stringify(step[key]) !== JSON.stringify(expected)) throw new Error(
+            if (!isDeepStrictEqual(step[key], expected)) throw new Error(
               `${location} 分支导航未绑定冻结路线/页面锚点：${key} route-map=${JSON.stringify(expected)} test-cases=${JSON.stringify(step[key])}`);
           }
           requireValue(step.id === id && (step.expectAnchor && typeof step.expectAnchor === 'object' ||
             textValue(step.phaseAnchor) && c.phaseLocators?.[step.phaseAnchor]) && (!step.phaseLocator || c.phaseLocators?.[step.phaseLocator]),
           `${location} 分支导航未绑定冻结路线/页面锚点：核对 id、expectAnchor、phaseAnchor 和 phaseLocator`);
+          if (checkNavigation && !generatingPages && !(allowDraftPages && c.draft === true))
+            validateNavigationStep(c, step, `${c.id}/${branch.id}/navigation.${id}`);
         }
       }
       for (const assertion of assertions.values()) requireValue([...branches.values()].some(b => b.id === assertion.branchId && b.pointId === assertion.pointId), `${c.id}断言缺少分支绑定`);
@@ -296,16 +361,57 @@ export function validatePlan(plan, { allowDraftPages = false, generatingPages = 
     const covered = new Set(pageCases[0].assertions.filter(a => a.kind === 'visual').flatMap(assertion => assertion.rowRefs.map(rowKey)));
     requireValue(group.rowRefs.every(ref => covered.has(rowKey(ref))), `${group.targetPage}页面用例未覆盖全部授权行`);
   }
-  for (const key of required.keys()) requireValue(planned.has(key) || gapped.has(key), `必测分支缺少用例/具名缺口: ${key}`);
-  for (const key of selected.keys()) requireValue([...points.values()].some(p => p.rowRefs.some(r => rowKey(r) === key)) ||
-    (plan.spec.gaps ?? []).some(g => g.rowRefs.some(r => rowKey(r) === key)), `选中行无测试点/缺口: ${key}`);
-  if (plan.spec.requireFunctionalCoverage === true) for (const key of selected.keys()) {
-    requireValue([...cases.values()].some(c => c.assertions.some(a => a.kind === 'functional' && a.rowRefs.some(r => rowKey(r) === key))) ||
-      (plan.spec.gaps ?? []).some(g => g.kind === 'functional' && g.rowRefs.some(r => rowKey(r) === key)), `选中行缺少功能断言/功能具名缺口: ${key}`);
+  const missing = [];
+  for (const key of required.keys()) {
+    if (!planned.has(key) && !gapped.has(key)) missing.push(`必测分支缺少用例/具名缺口: ${key}`);
+  }
+  const pointRows = new Set(), functionalRows = new Set(), functionalPoints = new Set();
+  for (const point of points.values()) for (const ref of point.rowRefs) pointRows.add(rowKey(ref));
+  for (const gap of plan.spec.gaps ?? []) for (const ref of gap.rowRefs) {
+    pointRows.add(rowKey(ref));
+    if (gap.kind === 'functional') {
+      functionalRows.add(rowKey(ref));
+      if (gap.pointId) functionalPoints.add(JSON.stringify([gap.pointId, rowKey(ref)]));
+    }
+  }
+  for (const c of cases.values()) for (const a of c.assertions) {
+    if (a.kind !== 'functional') continue;
+    for (const ref of a.rowRefs) {
+      functionalRows.add(rowKey(ref));
+      functionalPoints.add(JSON.stringify([a.pointId, rowKey(ref)]));
+    }
+  }
+  for (const key of selected.keys()) {
+    if (!pointRows.has(key)) missing.push(`选中行无测试点/缺口: ${key}`);
+    if (plan.spec.requireFunctionalCoverage === true && !functionalRows.has(key))
+      missing.push(`选中行缺少功能断言/功能具名缺口: ${key}`);
   }
   if (plan.spec.requireFunctionalCoverage === true) for (const point of points.values()) for (const ref of point.rowRefs) {
-    requireValue([...cases.values()].some(c => c.assertions.some(a => a.kind === 'functional' && a.pointId === point.id && a.rowRefs.some(r => rowKey(r) === rowKey(ref)))) ||
-      (plan.spec.gaps ?? []).some(g => g.kind === 'functional' && g.pointId === point.id && g.rowRefs.some(r => rowKey(r) === rowKey(ref))), `必要分支缺少功能断言/功能具名缺口: ${point.id}/${rowKey(ref)}`);
+    if (!functionalPoints.has(JSON.stringify([point.id, rowKey(ref)])))
+      missing.push(`必要分支缺少功能断言/功能具名缺口: ${point.id}/${rowKey(ref)}`);
+  }
+  requireValue(!missing.length, missing.join('\n'));
+  // Historical bindings retain their original acceptance contract.
+  for (const binding of plan.spec.smoke?.bindings ?? []) {
+    if (!(binding.testContract >= 3) || generatingPages) continue;
+    for (const assessment of binding.assessments) {
+      if (!['可选适配', '必须适配'].includes(assessment.category)) continue;
+      const key = rowKey({ sourceId: binding.sourceId, rowId: assessment.rowId });
+      if (selected.get(key)?.ruleId?.toUpperCase() !== 'CH2026031846233') continue;
+      const applies = item => item.rowRefs.some(ref => rowKey(ref) === key);
+      const gap = plan.spec.gaps?.some(g => applies(g) && g.kind === 'functional' && g.evidenceKind === 'hitTest');
+      if (gap) continue;
+      const covered = [...cases.values()].some(c => c.assertions.some(a => {
+        if (a.kind !== 'functional' || !applies(a)) return false;
+        const probe = points.get(a.pointId)?.hitTest;
+        if (probe?.axis !== 'y' || ![probe.originalRange, probe.changedRange].every(range =>
+          Array.isArray(range) && range[0] <= 0 && range[1] >= 1)) return false;
+        const branch = c.branches?.find(b => b.id === a.branchId);
+        const phases = binding.mode === 'COMPARE' ? ['before', 'after'] : ['after'];
+        return phases.every(phase => distinguishesHitRegions(branch?.trigger ?? c.phaseActions?.[branch?.phaseTrigger]?.[phase], probe));
+      }));
+      requireValue(covered, `${key} 热区高度变更需要带 hitTest 依据和差异带 click_at 的功能分支，或登记 evidenceKind:hitTest 的功能缺口`);
+    }
   }
   return { selectedRows: selected.size, points: points.size, cases: cases.size };
 }

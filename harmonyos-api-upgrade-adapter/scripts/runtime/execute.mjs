@@ -1,4 +1,6 @@
 import { mkdir } from 'node:fs/promises';
+import { verifySmokeScope } from './smoke-scope.mjs';
+import { verifyPageScope } from './page-scope.mjs';
 import { retryScope } from './retry-scope.mjs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -10,6 +12,7 @@ import { CASE_FORMAT, caseFile, toolWorkingDirectory, verifyRun, workerArgs } fr
 import { installAndVerify, requireCommandSuccess } from './install.mjs';
 import { checkInstallConditions } from './preflight.mjs';
 import { atomicWrite } from '../shared/io/fs-utils.mjs';
+import { blockedDiagnostic, caseDiagnostics } from './diagnostics.mjs';
 
 function hasTrialEvidence(c, record) {
   const observations = new Set(record.observations?.map(item => item.assertionId));
@@ -41,15 +44,16 @@ function assessTrialBranches(c, record, branchIds) {
 function sharedAnchorFailure(record, testCase, phase) {
   const attempted = (record.branches ?? []).filter(b => b.status !== 'NOT_RUN');
   if (!attempted.length || !attempted.every(b => b.status === 'BLOCKED' && /定位目标必须唯一可见/.test(b.reason))) return null;
-  const start = testCase.preconditions.startAnchor;
-  if (attempted.every(b => b.failureStage === 'start-anchor')) return { stage: 'start-anchor', start };
+  const { startAnchor: start, startScope } = testCase.preconditions;
+  const location = { start, ...(startScope ? { scope: startScope } : {}) };
+  if (attempted.every(b => b.failureStage === 'start-anchor')) return { stage: 'start-anchor', ...location };
   const anchors = [];
   for (const b of attempted) {
     const step = testCase.branches?.find(branch => branch.id === b.id)?.navigation?.[0];
     if (b.failureStage !== 'navigate' || b.routeSteps !== 0 || step?.action !== 'launch') return null;
     anchors.push(step.phaseAnchor ? testCase.phaseLocators[step.phaseAnchor][phase] : step.expectAnchor);
   }
-  return anchors.every(anchor => isDeepStrictEqual(anchor, anchors[0])) ? { stage: 'launch', start, anchor: anchors[0] } : null;
+  return anchors.every(anchor => isDeepStrictEqual(anchor, anchors[0])) ? { stage: 'launch', ...location, anchor: anchors[0] } : null;
 }
 
 async function readPairedTrial(root, file, manifestSha256) {
@@ -61,9 +65,11 @@ async function readPairedTrial(root, file, manifestSha256) {
   return { proof, trialReceipt };
 }
 
-export async function executeRun(root, { python, hdc = 'hdc', invoke = runProcess, trial, selection, retryFrom, row, onProgress = () => {} } = {}) {
+export async function executeRun(root, { python, hdc = 'hdc', invoke = runProcess, trial, selection, retryFrom, retryEvidence, row, onProgress = () => {} } = {}) {
   root = path.resolve(root);
   const { manifest: m, plan } = await verifyRun(root);
+  await verifySmokeScope(plan, { requireModified: true });
+  await verifyPageScope(plan);
   requireValue(m.caseFormat === CASE_FORMAT, '历史Python用例只供报告，请生成并冻结新的JSON用例');
   requireValue(textValue(python) && python === m.python && hdc === m.hdc, '本地指定的Python/HDC必须与冻结配置一致');
   requireValue(!trial || !m.formalOnly, '本轮只执行正式对比，请使用 run；受阻后按分支正式复验');
@@ -74,9 +80,11 @@ export async function executeRun(root, { python, hdc = 'hdc', invoke = runProces
       (!selection.branchId || testCase.branches.some(b => b.id === selection.branchId)),
     '定向正式执行需要新建直接执行 run 和有效的 case / branch');
   }
-  requireValue(!retryFrom || (!trial && !selection), '--retry-from 单独用于正式复验');
+  requireValue(!retryFrom || !trial, '--retry-from 仅用于正式复验');
   requireValue(!row || retryFrom, '行级复验需要 --retry-from 指定原运行');
-  const retry = retryFrom ? await retryScope(retryFrom, m, root, { invoke, row }) : undefined;
+  requireValue(!row || !selection, '行级复验与用例或分支范围需择一');
+  requireValue(retryEvidence === undefined || (retryFrom && textValue(retryEvidence)), '--retry-evidence 需配合 --retry-from 并提供采集回执');
+  const retry = retryFrom ? await retryScope(retryFrom, m, root, { invoke, row, plan, retryEvidence, selection }) : undefined;
   const retryKeys = retry && new Set(retry.branches.map(scenarioKey));
   const paired = trial?.phase === 'both';
   const prequalified = m.packages.after?.beforeQualification;
@@ -148,7 +156,7 @@ export async function executeRun(root, { python, hdc = 'hdc', invoke = runProces
   }
   async function commandResult(executable, args, phase = 'preflight', timeoutMs = 60_000) {
     const output = await invoke(executable, args, { cwd: toolWorkingDirectory, timeoutMs });
-    await event('command', { phase, executable, args, ...output });
+    await event('command', { phase, executable, args, timeoutMs, ...output });
     return output;
   }
   async function command(executable, args) {
@@ -156,6 +164,7 @@ export async function executeRun(root, { python, hdc = 'hdc', invoke = runProces
     requireCommandSuccess(output, executable);
     return output.stdout;
   }
+  let activePhase, runStage = 'prepare', blockedCode;
   try {
     if (scenarioMode && !m.directExecution && !trial && !m.packageIssues?.length)
       requireValue(admission.some(item => item.status === 'ADMITTED'), '没有分支通过两阶段试跑，未启动设备');
@@ -166,13 +175,28 @@ export async function executeRun(root, { python, hdc = 'hdc', invoke = runProces
     const planFile = await inside(root, path.join('inputs', 'plan.json'));
     for (const { c, relative, scriptSha256 } of cases)
       await command(python, workerArgs('check', await inside(root, relative), scriptSha256, planFile, c.id));
+    runStage = 'device';
     const targets = await command(hdc, ['list', 'targets']);
-    requireValue(targets.split(/\s+/).includes(m.device.serial), '指定设备不在线');
+    if (!targets.split(/\s+/).includes(m.device.serial)) {
+      blockedCode = 'DEVICE_OFFLINE';
+      throw new Error('指定设备不在线');
+    }
     const api = await command(hdc, ['-t', m.device.serial, 'shell', 'param', 'get', 'const.ohos.apiversion']);
     requireValue(api.trim() === m.device.api, '设备系统API不一致');
     await command(python, workerArgs('environment'));
     for (const phase of phases) {
+      activePhase = phase;
+      runStage = 'install';
       let previousBlockedAnchor;
+      const blockedProfiles = new Map();
+      // State alone is insufficient. Independent locators can verify the same business state.
+      async function preconditionKey(entry, id) {
+        const branch = entry.c.branches.find(b => b.id === id);
+        if (!branch || !Object.keys(branch.state ?? {}).length || m.caseFormat !== CASE_FORMAT) return null;
+        entry.program ??= await readJson(await inside(root, entry.relative));
+        const steps = entry.program.branches?.find(b => b.id === id)?.verify_preconditions;
+        return steps?.length ? JSON.stringify([stateProfile(entry.c, branch), branch.statePolicy, steps]) : null;
+      }
       const phaseCases = scenarioMode && paired && phase === 'after' ? cases.map(entry => ({ ...entry,
         branchIds: entry.branchIds.filter(id => result.phases.before.cases[entry.c.id].trialBranches[id]?.status === 'READY')
       })).filter(entry => entry.branchIds.length) : cases;
@@ -189,7 +213,22 @@ export async function executeRun(root, { python, hdc = 'hdc', invoke = runProces
       const installed = await installAndVerify({ hdc, serial: m.device.serial, artifacts, expected: pkg.rawIdentity,
         command: (executable, args) => commandResult(executable, args, phase) });
       await event('installed', { phase, artifacts: pkg.artifacts, ...installed });
-      for (const { c, relative, branchIds, scriptSha256, timeoutMs } of phaseCases) {
+      runStage = 'cases';
+      for (const entry of phaseCases) {
+        const { c, relative, scriptSha256, timeoutMs } = entry;
+        let { branchIds } = entry;
+        if (m.directExecution && branchIds && blockedProfiles.size) {
+          const deferred = [], dependencies = [];
+          for (const id of branchIds) {
+            const dependency = blockedProfiles.get(await preconditionKey(entry, id));
+            if (dependency) { deferred.push(id); dependencies.push(dependency); }
+          }
+          if (deferred.length) {
+            await event('deferred', { phase, caseId: c.id, branchIds: deferred, dependencies, reason: '共用前置受阻，待状态变化后复验' });
+            branchIds = branchIds.filter(id => !deferred.includes(id));
+            if (!branchIds.length) continue;
+          }
+        }
         const attempt = 1, output = await inside(outputRoot, path.join(phase, 'cases', c.id, 'attempts', String(attempt)));
         await mkdir(path.dirname(output), { recursive: true });
         await mkdir(output);
@@ -210,21 +249,27 @@ export async function executeRun(root, { python, hdc = 'hdc', invoke = runProces
             } });
         } finally { clearInterval(heartbeat); }
         await event('case-process', { phase, caseId: c.id, ...process });
-        let record;
+        let record, receipt = 'result.json';
+        const processFailed = process.timedOut || process.error || process.signal || ![0, 2].includes(process.exitCode);
+        const processMessage = process.errorCode ?? process.error ?? process.signal ?? process.exitCode;
         try {
+          requireValue(!processFailed, '用例进程未正常结束: ' + processMessage);
           record = await readJson(path.join(output, 'result.json'));
           requireValue(record.runId === m.runId && record.phase === phase && record.caseId === c.id &&
             record.scriptSha256 === scriptSha256 && ['EXECUTED', 'BLOCKED'].includes(record.status), '用例结果身份不匹配');
-          requireValue(!process.timedOut && !process.error && !process.signal && [0, 2].includes(process.exitCode),
-            '用例进程未正常结束: ' + (process.errorCode ?? process.error ?? process.signal ?? process.exitCode));
         } catch (error) {
-          record = { schemaVersion: 1, runId: m.runId, phase, caseId: c.id, attempt, status: 'BLOCKED',
-            reason: String(error.message), observations: [], captures: [] };
-          await writeJson(path.join(output, 'process-failure.json'), record, true);
+          receipt = 'process-failure.json';
+          record = { schemaVersion: 1, runId: m.runId, phase, caseId: c.id, attempt, scriptSha256, status: 'BLOCKED',
+            reason: String(error.message), observations: [], captures: [], failureDetail: { stage: 'worker-process',
+              reasonCode: process.timedOut ? 'PROCESS_TIMEOUT' : processFailed ? 'PROCESS_FAILED' : 'RECEIPT_UNAVAILABLE',
+              ...(process.errorCode ? { errorType: process.errorCode } : {}) } };
+          await writeJson(path.join(output, receipt), record, true);
         }
         const failures = (record.observations ?? []).filter(a => a.status === 'FAIL')
           .map(({ branchId, assertionId, expected, actual }) => ({ branchId, assertionId, expected, actual }));
-        result.phases[phase].cases[c.id] = { status: record.status, directory: path.relative(root, output), reason: record.reason ?? '',
+        const directory = path.relative(root, output);
+        result.phases[phase].cases[c.id] = { status: record.status, directory, reason: record.reason ?? '',
+          ...(receipt === 'process-failure.json' ? { processFailure: true } : {}),
           blockedBranches: (record.branches ?? []).filter(b => b.status === 'BLOCKED').length,
           attemptedBranches: record.branches?.filter(b => b.status !== 'NOT_RUN').length ?? 0,
           completedBranches: (record.branches ?? []).filter(b => b.status === 'EXECUTED' && b.triggeredAt).length,
@@ -232,8 +277,10 @@ export async function executeRun(root, { python, hdc = 'hdc', invoke = runProces
         const { blockedBranches, completedBranches } = result.phases[phase].cases[c.id];
         await event('case-end', { phase, caseId: c.id, status: record.status, blockedBranches, completedBranches,
           durationMs: process.durationMs,
+          ...(!trial ? { diagnostics: caseDiagnostics(result, { phase, caseId: c.id, directory, receipt, record,
+            observations: record.observations }) } : {}),
           ...(blockedBranches ? { blocked: record.branches.filter(b => b.status === 'BLOCKED')
-            .map(({ id, failureStage, reason, failureCapture }) => ({ branchId: id, failureStage, reason,
+            .map(({ id, failureStage, reason, failureCapture, navigationFailure }) => ({ branchId: id, failureStage, reason, navigationFailure,
               ...(failureCapture ? { evidenceDirectory: path.relative(root, output),
                 screenshot: failureCapture.screenshot, layoutTree: failureCapture.layoutTree } : {}) })) } : {}),
           failedAssertions: failures.length, ...(failures.length ? { failures } : {}) });
@@ -248,12 +295,19 @@ export async function executeRun(root, { python, hdc = 'hdc', invoke = runProces
           if (paired && !scenarioMode) requireValue(result.phases[phase].trialReady,
             `两阶段试跑未通过 ${phase}/${c.id}: ${reasons || '缺少触发、断言或采集回执'}`);
         }
+        if (m.directExecution) for (const b of record.branches ?? []) {
+          if (b.status !== 'BLOCKED' || b.failureStage !== 'verify_preconditions' ||
+              b.failureDetail?.reasonCode !== 'LOCATOR_NOT_FOUND') continue;
+          const key = await preconditionKey(entry, b.id);
+          if (key) blockedProfiles.set(key, { caseId: c.id, branchId: b.id });
+        }
         const blockedAnchor = sharedAnchorFailure(record, c, phase);
         requireValue(trial || !blockedAnchor || !isDeepStrictEqual(blockedAnchor, previousBlockedAnchor),
           `共用起始锚点连续两个用例定位失败，停止本轮: ${phase} ${JSON.stringify(blockedAnchor)}`);
         previousBlockedAnchor = blockedAnchor;
       }
       result.phases[phase].status = 'FINISHED'; await event('phase-end', { phase });
+      runStage = 'verify-frozen-inputs';
       // 切包前再次核对冻结输入，防止执行中替换产物或用例。
       await verifyRun(root);
     }
@@ -270,7 +324,8 @@ export async function executeRun(root, { python, hdc = 'hdc', invoke = runProces
     }
   } catch (error) {
     result.status = 'BLOCKED'; result.reason = error.message;
-    await event('blocked', { reason: error.message });
+    await event('blocked', { reason: error.message, ...(!trial ? { diagnostic: blockedDiagnostic(result,
+      { phase: activePhase, stage: runStage, reasonCode: blockedCode, reason: error.message }) } : {}) });
   }
   const attempted = Object.values(result.phases).flatMap(phase => Object.values(phase.cases));
   result.blockedCases = attempted.filter(c => c.status === 'BLOCKED').length;

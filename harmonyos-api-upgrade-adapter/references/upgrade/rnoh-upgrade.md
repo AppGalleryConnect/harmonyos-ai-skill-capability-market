@@ -1,10 +1,10 @@
 # RNOH 工程行为适配专题
 
-本页供行为流程处理 React Native for OpenHarmony（RNOH）工程。U01 识别工程并记录框架基线，U03 扫描以 RNOH 框架源码为只读依据、输出受影响的 RN 业务 JS 位置，U04 与原生行一样逐组评估，[U04a](upgrade-workflow.md#u04a-rnoh-无规则条目补充核对)补充核对框架整体影响和无规则条目，U05 纳入 spec，U06/U07 实施并构建，U09 报告单列“RNOH 业务影响分析”章节。非 RNOH 工程不产生任何 RNOH 行、字段或章节。设备行为边界与 target 隔离按[target 升级兼容](upgrade-compatibility.md)处理；RNOH 原生核心以 HAR 形式被宿主消费，宿主 target 判断沿用[HAR 宿主专题](har-upgrade.md#宿主-target-与初始化)。
+本页供行为流程处理 React Native for OpenHarmony（RNOH）工程。第 1 步识别工程并记录框架基线，第 3 步扫描以 RNOH 框架源码为只读依据、输出受影响的 RN 业务 JS 位置，第 4 步与原生行一样逐组评估，[第 4.1 节](upgrade-workflow.md#41-rnoh-无规则条目补充核对)补充核对框架整体影响和无规则条目，第 5 步纳入 spec，第 6、7 步实施并构建，第 9 步报告单列“RNOH 业务影响分析”章节。非 RNOH 工程不产生任何 RNOH 行、字段或章节。设备行为边界与 target 隔离按[target 升级兼容](upgrade-compatibility.md)处理；RNOH 原生核心以 HAR 形式被宿主消费，宿主 target 判断沿用[HAR 宿主专题](har-upgrade.md#宿主-target-与初始化)。
 
 ## 识别与基线
 
-满足下列任一项即按本专题处理，仍以真实文件为准：
+满足下列任一项即按本专题处理，仍以真实文件为准。识别只认下列特征，不依赖目录名：壳工程惯例命名为 harmony，团队改用其他名字（如 ohos）时规则不变，下文的「harmony 工程目录」泛指该壳工程根。
 
 | 依据 | 位置 |
 | --- | --- |
@@ -17,9 +17,9 @@
 1. harmony 目录的上一级、上两级，package.json 声明了 RNOH JS 包；
 2. harmony 目录的同级目录及其下一层，package.json 依赖 react-native。候选不止一个时优先取声明了 RNOH JS 包的，其次取带 `metro.config.js` 或 `app.json` 的；仍不唯一时不猜测。
 
-U01 先确认 JS 工程的实际位置。它不在上述范围内，或同级有多个 RN 工程时，U03 扫描命令加 `--rn-js-root <JS 工程目录>` 指定。同一任务只接受一次初始扫描，所以要在扫描前确认好。扫描后才看到“未找到 RN JS 工程”或“找到多个可能的 RN JS 工程”时，不要带着缺口往下走：新建任务（init-task），加上该参数重新扫描。工程确实没有 JS 源码（只有外部下发的 bundle）时才记为缺口。
+第 1 步先确认 JS 工程的实际位置。它不在上述范围内，或同级有多个 RN 工程时，第 3 步扫描命令加 `--rn-js-root <JS 工程目录>` 指定。同一任务只接受一次初始扫描，所以要在扫描前确认好。扫描后才看到“未找到 RN JS 工程”或“找到多个可能的 RN JS 工程”时，不要带着缺口往下走：新建任务（init-task），加上该参数重新扫描。工程确实没有 JS 源码（只有外部下发的 bundle）时才记为缺口。
 
-U01 在进度中记录：
+第 1 步在进度中记录：
 
 - JS 工程目录，以及是否需要 `--rn-js-root`。
 
@@ -48,7 +48,7 @@ scanner 的通用源码范围仍排除 `oh_modules` 和 `node_modules`。upgrade
 | Source Reference / Title | 绑定的官方 changelog 章节与标题；只绑定冻结区间内的条目 |
 | Code Location | RN 业务 JS 位置，以 `../` 开头，由扫描 JSON 的 `rnoh.jsRoot` 解析 |
 
-没有业务触发写法的规则（如 JIT 默认关闭、页面退出删除前移、UI Input NDK 行为）属于框架整体影响，状态为 `FRAMEWORK_ONLY`，只进入报告的“框架整体影响”列表和 U04a。有业务触发写法但没找到 JS 工程时，规则状态为 `BUSINESS_NOT_SCANNED`（业务 JS 未检索），它不等于没有命中；这些规则同样进入 U04a，逐条给出结论。检索跳过注释、`node_modules`、harmony/android/ios 目录、测试目录（`__tests__`、`__mocks__`、`__snapshots__`、`__fixtures__`、`test`、`tests`、`e2e`）以及 `*.test.*`、`*.spec.*`、`*.stories.*` 文件，这些不进入发布的 bundle。U03 读取 `rnoh` 摘要，把 release HAR、未安装依赖、JS 包与 HAR 版本不一致等缺口写入 scanEvidence.gaps；HAR 或指定模块/目录扫描时状态为 `SKIPPED_RESTRICTED_SCOPE`。零命中不代表不受影响，三方 RN 鸿蒙库仍在 U04a 核对。
+没有业务触发写法的规则（如 JIT 默认关闭、页面退出删除前移、UI Input NDK 行为）属于框架整体影响，状态为 `FRAMEWORK_ONLY`，只进入报告的“框架整体影响”列表和第 4.1 节。有业务触发写法但没找到 JS 工程时，规则状态为 `BUSINESS_NOT_SCANNED`（业务 JS 未检索），它不等于没有命中；这些规则同样进入第 4.1 节，逐条给出结论。检索跳过注释、`node_modules`、harmony/android/ios 目录、测试目录（`__tests__`、`__mocks__`、`__snapshots__`、`__fixtures__`、`test`、`tests`、`e2e`）以及 `*.test.*`、`*.spec.*`、`*.stories.*` 文件，这些不进入发布的 bundle。第 3 步读取 `rnoh` 摘要，把 release HAR、未安装依赖、JS 包与 HAR 版本不一致等缺口写入 scanEvidence.gaps；HAR 或指定模块/目录扫描时状态为 `SKIPPED_RESTRICTED_SCOPE`。零命中不代表不受影响，三方 RN 鸿蒙库仍在第 4.1 节核对。
 
 ## 代码层与适用变更
 
@@ -64,9 +64,9 @@ scanner 的通用源码范围仍排除 `oh_modules` 和 `node_modules`。upgrade
 
 ## 补充评估方法
 
-RNOH 行在 U04 按分组评估，各 `RNOH-` 组交给同一个 agent：评估对象是 RN 业务 JS 位置，框架依据只引用扫描给出的位置，不逐行评估 RNOH 框架。评估者阅读官方章节，按下列 2、5、6、9 判断生效条件、属性能否传到原生和证据等级，逐行确认业务写法是否真正触发。U04a 先对 `uncoveredEntries` 整体执行步骤 2、3 成组排除，再对剩余条目、`FRAMEWORK_ONLY` 规则和三方 RN 鸿蒙库执行步骤 4–9，结论写成对 RN 页面的影响。
+RNOH 行在第 4 步按分组评估，各 `RNOH-` 组交给同一个 agent：评估对象是 RN 业务 JS 位置，框架依据只引用扫描给出的位置，不逐行评估 RNOH 框架。评估者阅读官方章节，按下列 2、5、6、9 判断生效条件、属性能否传到原生和证据等级，逐行确认业务写法是否真正触发。第 4.1 节先对 `uncoveredEntries` 整体执行步骤 2、3 成组排除，再对剩余条目、`FRAMEWORK_ONLY` 规则和三方 RN 鸿蒙库执行步骤 4–9，结论写成对 RN 页面的影响。
 
-1. **取区间条目。** 使用 U02 冻结的精确区间，按[版本变更查询](../common/changelog-query.md)取得全部条目；U04a 以扫描 JSON 的 `uncoveredEntries` 为待核对清单，每条带标题、`kit`、`category`、版本和来源位置。
+1. **取区间条目。** 使用第 2 步冻结的精确区间，按[版本变更查询](../common/changelog-query.md)取得全部条目。第 4.1 节以扫描 JSON 的 `uncoveredEntries` 为待核对清单。每条带标题、`kit`、`category`、版本和来源位置，按[官方资料定位](upgrade-workflow.md#官方资料定位)读取对应正文。
 2. **判断生效条件。** 区分 target 隔离门槛、未隔离的系统侧变更、由编译 SDK 触发的编译期变更（接口删除、必填参数、类型收窄）和仅影响开发工具的变更。原 target 到目标 target 之间跨过的全部门槛都会生效，不能只看目标版本。
 3. **按层过滤。** 依上表排除明显不涉及的层，记录依据。
 4. **关键字检索框架与 JS 层。** 每条整理 ArkTS 接口名、C API 名（`OH_ArkUI_*`、`NODE_*`、`ARKUI_NODE_*`）、枚举、字符串常量（如 `usual.event.*`）及错误码；排除 tests、stubs、third-party 目录。排除同名不同模块（`httpRequest.on('dataReceive')` 与 Share Kit 的同名事件，RN 的 fetch 与 RCP 的 fetch）、仅出现在注释中的匹配，以及只用于映射的常量（无障碍角色映射里的 `ARKUI_NODE_LIST`/`ARKUI_NODE_GRID` 并不创建节点）。
@@ -78,11 +78,11 @@ RNOH 行在 U04 按分组评估，各 `RNOH-` 组交给同一个 agent：评估�
 
 ## 记录与方案
 
-RNOH 原始行的评估、批准、修复和报告与原生行一致：结论写入所属分组的 rowResults，方案项进入 items，报告自动把 `RNOH-` 分组放入“RNOH 业务影响分析”章节，并展示版本、框架依据核对、业务位置、框架整体影响、缺口和无规则条目。U04a 的补充结果没有 rowId，不写入 rowResults，不增加 CSV 分母，不伪造原始行：
+RNOH 原始行的评估、批准、修复和报告与原生行一致：结论写入所属分组的 rowResults，方案项进入 items，报告自动把 `RNOH-` 分组放入“RNOH 业务影响分析”章节，并展示版本、框架依据核对、业务位置、框架整体影响、缺口和无规则条目。第 4.1 节的补充结果没有 rowId，不写入 rowResults，不增加 CSV 分母，不伪造原始行：
 
 - 核对结论用 `record-rnoh-review` 登记，报告据此在“RNOH 业务影响分析”章节逐条展示，并统计已核对、已排除和待核对数量。
-- spec 方案 JSON 的 narrative 增加“RNOH 无规则条目补充核对”段落，只写概述；需要修改或决策的条目写成 [sharedItems](../../templates/spec-results.md)，ID 使用 `rnoh-` 前缀，批准通过 approvedSharedItems 登记。
-- 未评估范围和 release HAR 这类整体缺口写入 scanEvidence.gaps；针对性测试建议在 U09 写入 progress.testSuggestions。
+- spec 的 constraints 只概述影响本轮实施的跨层约束。需要修改或决策的条目写成 [sharedItems](../../templates/spec-results.md)，填写业务标题和适用范围，ID 使用 `rnoh-` 前缀，批准通过 approvedSharedItems 登记。
+- 未评估范围和 release HAR 这类整体缺口写入 scanEvidence.gaps；针对已实施改动的测试建议取自第 5 步对应做法。
 
 登记命令和输入：
 
@@ -110,7 +110,7 @@ node "<skill-root>/scripts/csv/cli.mjs" record-rnoh-review --task "<绝对taskFi
 - 结论只看变更是否到达 RN 页面并改变显示或行为，不看变化是好是坏。框架里有承载该变更的代码路径、条件也满足时记 `AFFECTED`，显示优化和修复性变更也一样，`proposal` 写“接受新行为，无需修改”和建议回归的页面或语言；有办法保留旧行为时一并写出，交用户决定。`NOT_AFFECTED` 只用于变更到不了 RN 页面的情况：框架没有对应的调用或节点、生效条件不满足、对应引擎或模块没有编入。到达与否静态判断不了时记 `NEEDS_DEVICE_VERIFICATION`。例如 ICU 换行能力升级：RN 文本经系统排版引擎断行，变更会到达页面，记 `AFFECTED` 并接受新行为；JIT 默认关闭：工程使用 Hermes，JSVM 未编入，记 `NOT_AFFECTED`。
 - `evidenceLevel` 取 实证、推断、需真机验证。除 `EVIDENCE_GAP` 外至少给一条证据位置。
 - 可以分多次提交，同一条目以最后一次为准，逐条结论优先于成组排除。重新扫描后清单变化，旧登记失效，需要重新登记。
-- 需真机验证和证据不足的条目、尚未核对的条目由工具写入报告遗留事项，不必再手工写进 scanEvidence.gaps。
+- 需真机验证和证据不足的条目、尚未核对的条目由工具记录在 RNOH 业务影响分析中，不必再手工写进 scanEvidence.gaps。
 
 修改位置决定影响范围，方案须写明影响的平台：
 

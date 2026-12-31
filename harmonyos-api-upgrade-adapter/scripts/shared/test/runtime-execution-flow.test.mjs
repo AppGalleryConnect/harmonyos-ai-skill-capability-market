@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { archivePackage, freezeRun, verifyRun } from '../../runtime/runs.mjs';
 import { executeRun } from '../../runtime/execute.mjs';
+import { executionIssues } from '../../runtime/retry-scope.mjs';
 import { checkScripts } from '../../runtime/check-scripts.mjs';
 import { auditRun } from '../../runtime/report.mjs';
 import { judgmentTemplate, submitJudgments } from '../../runtime/judgments.mjs';
@@ -14,6 +15,7 @@ import { hap } from './fixtures/runtime/hap.mjs';
 import { runProcess } from '../platform/process.mjs';
 import { sha256 } from '../io/fs-utils.mjs';
 import { auditPages } from '../../runtime/page-audit.mjs';
+import { assertionInputs } from '../../runtime/assertion-inputs.mjs';
 
 const python = process.env.RUNTIME_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 async function setup(t, configure = () => {}) {
@@ -43,6 +45,7 @@ function fakeInvoke(onCase = () => {}) {
       await writeFile(path.join(request.output, 'result.json'), JSON.stringify({ runId: request.runId, phase: request.phase, caseId: request.case.id,
         attempt: 1, scriptSha256: request.scriptSha256, status: failure?.reason ? 'BLOCKED' : 'EXECUTED', reason: failure?.reason ?? '',
         startedAt: now, finishedAt: Date.now() / 1000, dataState: { actual: {}, expected: {}, verifiedAt: now },
+        ...(failure?.failureDetail ? { failureDetail: failure.failureDetail } : {}),
         observations: failure?.observations ?? [{ assertionId: 'A1', actual: '1234', expected: '1234', status: 'PASS' }], captures: failure?.captures ?? [],
         ...(failure?.branches ? { branches: failure.branches } : {}) }));
     }
@@ -117,18 +120,73 @@ test('同一启动锚点连续阻塞两例后不启动后续阶段，保留已�
 });
 
 test('锁屏和进程无进展立即停止，普通定位阻断保留独立用例并明确计数', async t => {
+  const navigationFailure = { stepId: 'S4', action: 'tap', check: 'action', field: 'locator',
+    locator: { hint: 'Search' }, expectedAnchor: { text: 'Results' } };
   for (const kind of ['locked', 'timeout', 'locator']) {
     const { run } = await setup(t); let calls = 0;
     const result = await executeRun(run, { python, hdc: 'fake-hdc', invoke: fakeInvoke((request, options) => {
       calls++; assert.equal(options.detached, true); assert.ok(options.idleTimeoutMs <= 60_000);
       if (calls > 1) return;
       return kind === 'timeout' ? { process: { timedOut: true, errorCode: 'PROCESS_IDLE_TIMEOUT', exitCode: null } }
-        : { reason: kind === 'locked' ? 'Error Code:10106102 The device screen is locked during the application launch' : 'AmbiguousTargetError' };
+        : kind === 'locked' ? { reason: 'Error Code:10106102 The device screen is locked during the application launch',
+          failureDetail: { stage: 'launch', reasonCode: 'DEVICE_LOCKED' } }
+        : { reason: 'AmbiguousTargetError', branches: [
+          { id: 'B1', status: 'BLOCKED', failureStage: 'navigate', reason: 'AmbiguousTargetError', navigationFailure },
+        ] };
     }) });
     assert.equal(result.status, kind === 'locator' ? 'FINISHED' : 'BLOCKED');
     assert.equal(calls, kind === 'locator' ? 4 : 1);
-    if (kind === 'locator') assert.equal(result.blockedCases, 1);
+    if (kind === 'locator') {
+      assert.equal(result.blockedCases, 1);
+      assert.deepEqual(executionIssues(result)[0].navigationFailure, navigationFailure);
+    }
+    const diagnostics = (await auditRun(run, { persist: false })).issues;
+    const first = diagnostics.find(item => item.caseId === 'C1');
+    assert.ok(first, kind);
+    if (kind === 'timeout') assert.equal(first.reasonCode, 'PROCESS_TIMEOUT');
+    if (kind === 'locked') assert.equal(first.category, 'ENVIRONMENT');
+    assert.ok(first.evidence.endsWith(kind === 'timeout' ? 'process-failure.json' : 'result.json'));
   }
+});
+
+test('正式诊断分别记录同例的两个断言差异，不把 before 差异判定为产品故障', async t => {
+  const { run } = await setup(t, plan => {
+    const one = plan.cases.cases[0];
+    one.assertions.push({ ...structuredClone(one.assertions[0]), id: 'A2' });
+  });
+  const invoke = fakeInvoke(({ phase, case: c }) => ({
+    observations: c.assertions.map(a => ({ assertionId: a.id, status: phase === 'before' && c.id === 'C1' ? 'FAIL' : 'PASS',
+      actual: phase === 'before' && c.id === 'C1' ? '旧实际值' : '1234', expected: '1234' })),
+  }));
+  const execution = await executeRun(run, { python, hdc: 'fake-hdc', invoke });
+  const signed = executionIssues(execution);
+  const legacy = structuredClone(execution);
+  for (const event of legacy.events) delete event.diagnostics;
+  assert.deepEqual(executionIssues(legacy), signed);
+  const audit = await auditRun(run, { invoke, persist: false });
+  const found = audit.issues.filter(item => item.kind === 'assertion');
+  assert.deepEqual(found.map(item => item.assertionId), ['A1', 'A2']);
+  assert.equal(new Set(found.map(item => item.issueId)).size, 2);
+  assert.ok(found.every(item => item.phase === 'before' && item.category === 'UNCLASSIFIED' && item.rowRefs.length));
+  assert.equal(audit.acceptance.failed, 0);
+});
+
+test('封存诊断区分复位证据、布尔类型与合法结构化观测', () => {
+  const a = { id: 'A1', branchId: 'B1', kind: 'functional', beforeExpected: { found: true }, afterExpected: { found: true } };
+  const c = { id: 'C1', branches: [{ id: 'B1', state: { found: true }, statePolicy: { kind: 'STATEFUL' } }], assertions: [a] };
+  const read = { op: 'observe', args: [{ key: 'input' }], save: 'seen' };
+  const actual = { found: { $ref: ['seen', 'present'] } };
+  const initial = { op: 'data_ready', args: [actual] };
+  const branch = { id: 'B1', verify_preconditions: [read, initial],
+    scenarios: [{ op: 'trigger_branch' }, read, { op: 'check', args: ['A1', actual] }] };
+  const check = () => assertionInputs(c, { branches: [branch] }, { verifyProvenance: true });
+  assert.throws(check, /缺少复位步骤/);
+  branch.verify_preconditions.unshift({ op: 'reset_done' });
+  assert.equal(check().length, 1);
+  a.afterExpected = { found: 'true' };
+  assert.throws(check, /observe\.present.*布尔值/);
+  branch.scenarios[2].args[1] = { found: true };
+  assert.throws(check, /设备观测/);
 });
 
 test('用例预检查在设备与freeze前拒绝常量状态，合法观测可用本机Python独立检查', async t => {
@@ -136,9 +194,55 @@ test('用例预检查在设备与freeze前拒绝常量状态，合法观测可�
   await writeFile(path.join(root, 'plan.json'), JSON.stringify(plan));
   for (const c of plan.cases.cases) await writeFile(path.join(root, 'scripts', c.id + '.json'), caseSnapshot);
   assert.equal((await checkScripts(root, python)).cases, 2);
+  const start = plan.cases.cases[0].preconditions;
+  start.startAnchor = { text: 'Workspace' };
+  const item = { attributes: { text: 'Workspace', bounds: '[1,1][20,20]' } };
+  const container = { attributes: { key: 'content', bounds: '[0,0][30,30]' }, children: [item] };
+  const layout = { attributes: { bounds: '[0,0][100,100]' }, children: [item, container] };
+  await writeFile(path.join(root, 'start.json'), JSON.stringify(layout));
+  await writeFile(path.join(root, 'target-layouts.json'), JSON.stringify([
+    { caseId: 'C1', phase: 'before', check: 'start-anchor', layout: 'start.json' },
+  ]));
+  await writeFile(path.join(root, 'plan.json'), JSON.stringify(plan));
+  await assert.rejects(checkScripts(root, python), /C1\/before\/preconditions\.startAnchor.*实际2/);
+  start.startScope = { key: 'content' };
+  await writeFile(path.join(root, 'plan.json'), JSON.stringify(plan));
+  assert.equal((await checkScripts(root, python)).checkedTargetLayouts, 1);
   const program = JSON.parse(caseSnapshot); program.verify_preconditions[0].args = ['CLEARED_NOT_LOGIN'];
   await writeFile(path.join(root, 'scripts', 'C1.json'), JSON.stringify(program));
   await assert.rejects(checkScripts(root, python), /设备观测/);
+});
+
+test('断言布局预查使用实际脚本的阶段定位、作用域和读取字段', async t => {
+  const { root, plan } = await setup(t);
+  const scripts = path.join(root, 'scripts');
+  await mkdir(scripts);
+  plan.cases.cases[0].phaseLocators = {
+    value: { source: 'fixture', before: { type: 'TextInput' }, after: { key: 'result' } },
+  };
+  await writeFile(path.join(root, 'plan.json'), JSON.stringify(plan));
+  await writeFile(path.join(scripts, 'C2.json'), caseSnapshot);
+  const program = JSON.parse(caseSnapshot);
+  program.verify_target.unshift({ op: 'locator', args: ['value'], save: 'value_selector' });
+  program.verify_target[1].args = [{ $ref: ['value_selector'] }, { key: 'caption' }];
+  const script = path.join(scripts, 'C1.json');
+  const tree = { attributes: { bounds: '[0,0][100,100]' }, children: [
+    { attributes: { key: 'caption', text: 'Result', bounds: '[0,0][20,20]' } },
+    { attributes: { key: 'result', type: 'TextInput', text: '1234', bounds: '[20,0][60,20]' } },
+  ] };
+  const layout = path.join(root, 'actual.json');
+  await writeFile(layout, JSON.stringify(tree));
+  await writeFile(path.join(root, 'target-layouts.json'), JSON.stringify([
+    { caseId: 'C1', phase: 'after', check: 'assertion', assertionId: 'A1', layout: 'actual.json' },
+  ]));
+  await writeFile(script, JSON.stringify(program));
+  await assert.rejects(checkScripts(root, python), /C1\/after\/assertions\.A1.*实际0/);
+  program.verify_target[1].args.pop();
+  await writeFile(script, JSON.stringify(program));
+  assert.equal((await checkScripts(root, python)).checkedTargetLayouts, 1);
+  delete tree.children[1].attributes.text;
+  await writeFile(layout, JSON.stringify(tree));
+  await assert.rejects(checkScripts(root, python), /assertions\.A1.*字段: text/);
 });
 
 test('报告解码始终使用冻结解释器，并保留具体依赖错误', async t => {
@@ -256,8 +360,10 @@ test('提交视觉审阅拒绝混用页面差异枚举以及未验证状态搭�
 });
 
 test('进程无输出触发空闲截止，持续实际进展会续期', async () => {
-  const silent = await runProcess(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { idleTimeoutMs: 1000, timeoutMs: 5000, detached: true });
+  const options = { idleTimeoutMs: 2000, timeoutMs: 8000, detached: true };
+  const silent = await runProcess(process.execPath, ['-e', 'setInterval(()=>{},1000)'], options);
   assert.equal(silent.errorCode, 'PROCESS_IDLE_TIMEOUT'); assert.equal(silent.timedOut, true);
-  const active = await runProcess(process.execPath, ['-e', 'let i=0;const t=setInterval(()=>{console.log(++i);if(i===8)clearInterval(t)},200)'], { idleTimeoutMs: 1000, timeoutMs: 5000, detached: true });
+  // Give the child time to start under the full suite, then keep it active beyond one idle window.
+  const active = await runProcess(process.execPath, ['-e', 'console.log("ready");let i=0;const t=setInterval(()=>{console.log(++i);if(i===8)clearInterval(t)},300)'], options);
   assert.equal(active.exitCode, 0); assert.equal(active.timedOut, false);
 });

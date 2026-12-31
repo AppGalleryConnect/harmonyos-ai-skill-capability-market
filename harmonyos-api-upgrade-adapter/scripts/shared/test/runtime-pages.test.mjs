@@ -6,15 +6,58 @@ import path from 'node:path';
 import { tracePage, tracePages, entryPaths } from '../../runtime/page-trace.mjs';
 import { scanPageGraph } from '../../runtime/page-graph.mjs';
 import { generatePageCases, resolveNavigation, writePageCases } from '../../runtime/page-cases.mjs';
+import { hasMeasuredHit } from '../../runtime/hit-test.mjs';
 import { validatePlan, createSource } from '../../runtime/contracts.mjs';
+import { semanticUnits } from '../../runtime/semantic-baseline.mjs';
 import { fixture } from './fixtures/runtime/plan.mjs';
 import { renderTestReport } from '../../runtime/report-html.mjs';
 import { applyObservations } from '../../runtime/judgments.mjs';
 import { auditPages } from '../../runtime/page-audit.mjs';
 import { pageIdentity } from '../../runtime/page-model.mjs';
-import { sha256 } from '../io/fs-utils.mjs';
+import { portableRelative, sha256 } from '../io/fs-utils.mjs';
 import { readVerification } from '../platform/task-view.mjs';
 import { parseCodeLocation } from '../platform/paths.mjs';
+
+test('启动弹窗容器和按钮必须具名且绑定修改前判据', () => {
+  const plan = fixture(), pre = plan.cases.cases[0].preconditions;
+  const original = semanticUnits(plan, 3);
+  const popup = { id: 'intro', container: { key: 'dialog' }, button: { text: '关闭' } };
+  pre.startupPopups = [popup];
+  assert.doesNotThrow(() => validatePlan(plan));
+  assert.notDeepEqual(semanticUnits(plan, 3), original);
+  pre.startupPopups.push(popup);
+  assert.throws(() => validatePlan(plan), /startupPopups.*重复/);
+  delete pre.startupPopups;
+  assert.deepEqual(semanticUnits(plan, 3), original);
+});
+
+test('白盒候选解析 ArkUI 资源引用、模块语言和实际控件属性', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'runtime-resource-hints-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const main = (...parts) => path.join(root, ...parts);
+  async function write(parts, data) {
+    const file = main(...parts);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, data);
+  }
+  for (const [name, qualifier, value] of [['entry', 'base', 'Confirm'], ['entry', 'zh_CN', '确定'], ['shared', 'base', '继续']]) {
+    await write([name, 'src', 'main', 'module.json5'], JSON.stringify({ module: { name } }));
+    await write([name, 'src', 'main', 'resources', qualifier, 'element', 'string.json'],
+      JSON.stringify({ string: [{ name: 'confirm', value }] }));
+  }
+  const source = ['entry', 'src', 'main', 'ets', 'Index.ets'];
+  await write(source, "@Entry\n@Component\nstruct Index {\n  build() {\n    Button($r('app.string.confirm')) { Text('内文') }\n    TextInput({ placeholder: '请输入' })\n    Text($r(this.label))\n    TabContent().tabBar('工具')\n  }\n}");
+  const facts = await tracePage(root, source.join('/') + ':5');
+  const hints = facts.pageCandidates.find(candidate => candidate.name === 'Index').uiHints;
+  const button = hints.find(item => item.component === 'Button');
+  assert.equal(button.resource, 'app.string.confirm');
+  assert.deepEqual(button.candidates.map(({ module, qualifier, value }) => [module, qualifier, value]),
+    [['entry', 'base', 'Confirm'], ['entry', 'zh_CN', '确定'], ['shared', 'base', '继续']]);
+  assert.ok(hints.some(item => item.component === 'Text' && item.text === '内文'));
+  assert.ok(hints.some(item => item.attribute === 'placeholder' && item.text === '请输入'));
+  assert.ok(hints.some(item => item.component === 'tabBar' && item.text === '工具'));
+  assert.ok(hints.some(item => item.reason === 'DYNAMIC_RESOURCE'));
+});
 
 test('批量白盒保留重复行和缺文件，不把静态路径冒充业务覆盖', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'runtime-batch-trace-'));
@@ -50,7 +93,7 @@ test('trace-page从组件声明反查引用页面，并为未唯一确认路径�
   await writeFile(page, 'import { confirmAction } from "../components/Helper";\n@Entry\n@Component\nstruct Index {\n  build() { Button("OK").onClick(confirmAction) }\n}\n');
   const result = await tracePage(root, path.relative(root, component) + ':2');
   assert.equal(result.anchor.declaration.name, 'confirmAction');
-  assert.ok(result.references.some(reference => reference.path === path.relative(root, page)));
+  assert.ok(result.references.some(reference => reference.path === portableRelative(root, page)));
   assert.ok(result.pageCandidates.some(candidate => candidate.name === 'Index'));
   assert.deepEqual(result.unresolved, []);
   await assert.rejects(tracePage(root, path.join('..', 'outside.ets') + ':1'), /escapes project root|越出工程根目录/);
@@ -355,6 +398,18 @@ test('静态页采完整目标并校验无交互触发，导航引用随路线�
   plan.cases = resolveNavigation(plan.cases, plan.routeMap);
   assert.equal(plan.cases.cases.at(-1).branches[0].navigation[0].action, route.steps[0].action);
   validatePlan(plan);
+
+  const input = { action: 'input', locator: { hint: 'Search' }, desc: '输入选定检索词' };
+  route.steps.push(input);
+  const navigation = plan.cases.cases.at(-1).branches[0].navigation;
+  navigation.push({ ...input, id: 'S2', expectAnchor: { text: 'Results' } });
+  assert.throws(() => validatePlan(plan), /navigation\.S2\.text/);
+  assert.doesNotThrow(() => validatePlan(plan, { checkNavigation: false }));
+  input.text = navigation[1].text = 'Example';
+  validatePlan(plan);
+  input.locator = navigation[1].locator = { container: 'Search' };
+  assert.throws(() => validatePlan(plan), /navigation\.S2\.locator/);
+  route.steps.pop(); navigation.pop();
   plan.cases.cases.at(-1).branches[0].trigger = [{ op: 'click', args: [{ text: '打开' }] }];
   assert.throws(() => validatePlan(plan), /静态首屏/);
 });
@@ -369,4 +424,48 @@ test('简式审阅填入真实观察并保留模板中的证据身份', () => {
   assert.equal(result.reviews[0].status, 'REVIEWED');
   assert.throws(() => applyObservations(template, { ...input, reviews: [{ ...review, screenshotSha256: 'other' }] }), /只读字段/);
   assert.throws(() => applyObservations(template, { ...input, runId: 'old' }), /runId/);
+});
+
+test('新冒烟保留已核实的路线锚点并在同一业务分支核验状态与热区差带', () => {
+  const csv = Buffer.from('Code Location,Rule ID\r\nentry/Page.ets:3,CH2026031846233\r\n');
+  const plan = pageFixture(csv);
+  const route = plan.routeMap.routes[0], point = plan.spec.points[0];
+  const [binding] = plan.routeMap.pageComparison.bindings;
+  plan.spec.requireFunctionalCoverage = true;
+  plan.spec.smoke = { schemaVersion: 1, mode: 'COMPARE', semanticBaselineRequired: true, bindings: [{
+    ...binding, mode: 'COMPARE', testContract: 3, rowIds: binding.selectedRowIds, assessments: binding.approvedRows,
+    answer: '验证热区', source: 'reply'
+  }] };
+  point.initialState = { selected: false };
+  point.functionalExpectation = { before: false, after: false };
+  point.hitTest = { axis: 'y', originalRange: [0, 1], changedRange: [-2 / 28, 1 + 2 / 28], basis: '夹具按钮 28vp，新默认 32vp' };
+  route.steps[0].expectAnchor = { key: 'list-page' };
+  plan.cases = generatePageCases(plan.routeMap, plan.spec);
+  const [c] = plan.cases.cases;
+  finalizePage(c);
+  const [branch] = c.branches;
+  assert.deepEqual(branch.navigation[0].expectAnchor, route.steps[0].expectAnchor);
+  assert.equal(c.combined, true);
+  assert.equal(branch.statePolicy.kind, 'STATEFUL');
+  assert.throws(() => validatePlan(plan), /差异带/);
+  branch.trigger = [{ op: 'click_at', args: [{ key: 'toggle' }, 0.5, 0.5] }];
+  assert.throws(() => validatePlan(plan), /差异带/);
+  branch.trigger[0].args[2] = -0.04;
+  assert.equal(validatePlan(plan).cases, 1);
+  const touch = { locator: { key: 'toggle' }, relative: [0.5, -0.04], bounds: [5, 10, 55, 60], pixel: [30, 8] };
+  assert.equal(hasMeasuredHit(branch.trigger, point.hitTest, [touch]), true);
+  assert.equal(hasMeasuredHit(branch.trigger, point.hitTest, [{ ...touch, pixel: [30, 10] }]), false);
+  assert.equal(hasMeasuredHit(branch.trigger, point.hitTest, []), false);
+  branch.state = {};
+  assert.throws(() => validatePlan(plan), /initialState/);
+  branch.state = { selected: false };
+  c.phaseActions = { probe: { source: '两阶段定位', before: branch.trigger, after: [{ op: 'click', args: [{ key: 'toggle' }] }] } };
+  delete branch.trigger;
+  branch.phaseTrigger = 'probe';
+  assert.throws(() => validatePlan(plan), /差异带/);
+  plan.spec.gaps = [{ pointId: point.id, kind: 'functional', evidenceKind: 'hitTest', rowRefs: point.rowRefs, reason: '当前设备边界无法可靠定位' }];
+  assert.doesNotThrow(() => validatePlan(plan));
+  plan.spec.gaps = [];
+  plan.spec.smoke.bindings[0].testContract = 2;
+  assert.doesNotThrow(() => validatePlan(plan));
 });

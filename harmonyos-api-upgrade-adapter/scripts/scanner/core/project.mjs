@@ -5,6 +5,7 @@ import { exists, listFiles, portableRelative, sha256 } from '../../shared/io/fs-
 import { parseJson5 } from '../../shared/format/json5.mjs';
 import { projectModules, createSourceScope, sourceInScope, sourceDirectoryAllowed, sourceLocation, SOURCE_EXCLUDED } from '../../shared/platform/source-scope.mjs';
 import { errorWithCode } from '../../shared/platform/errors.mjs';
+import { resolveProjectRoot } from '../../shared/platform/project-root.mjs';
 import { normalizeComparablePath } from '../../shared/platform/paths.mjs';
 import { isSourceFile } from '../../shared/platform/source-types.mjs';
 
@@ -14,7 +15,7 @@ function overlaps(left, right) {
 
 export async function loadProject(projectPath, productName, requestedScanDirs = [], requestedScanModules = [], projectType = 'app',
   { onSourceSnapshotFile, ...exclusions } = {}) {
-  const root = await realpath(path.resolve(projectPath));
+  const root = await realpath(await resolveProjectRoot(projectPath));
   const buildProfilePath = path.join(root, 'build-profile.json5');
   if (!(await exists(buildProfilePath))) throw new Error(`HarmonyOS build profile not found: ${buildProfilePath}`);
   const buildProfileText = await readFile(buildProfilePath, 'utf8');

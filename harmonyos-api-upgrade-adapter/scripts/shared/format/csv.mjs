@@ -69,10 +69,21 @@ export function stringifyCsv(headers, rows, { bom = true, newline = '\r\n' } = {
   return `${bom ? '\ufeff' : ''}${lines.join(newline)}${newline}`;
 }
 
+function hyperlinkTarget(url) {
+  // Excel limits HYPERLINK targets to 255 characters. Compact only non-ASCII
+  // UTF-8 bytes in the fragment, leaving escapes such as %23 and %25 intact.
+  const hash = url.indexOf('#');
+  if (url.length <= 255 || hash < 0) return url;
+  try {
+    const fragment = url.slice(hash + 1).replace(/(?:%[89a-f][\da-f])+/gi, decodeURIComponent);
+    return url.slice(0, hash + 1) + fragment;
+  } catch { return url; }
+}
+
 export function hyperlink(url, title) {
   if (!url) return title;
   const escape = (value) => String(value).replaceAll('"', '""');
-  return `=HYPERLINK("${escape(url)}","${escape(title)}")`;
+  return `=HYPERLINK("${escape(hyperlinkTarget(String(url)))}","${escape(title)}")`;
 }
 
 export function titleText(value) {

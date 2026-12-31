@@ -299,3 +299,37 @@ test('基础Python和现有环境的架构均须匹配；依赖检查失败不�
   assert.equal(failed.status, 'BLOCKED'); assert.match(failed.reason, /检查完整依赖约束/);
   assert.equal(await readFile(p.ready, 'utf8'), original);
 });
+
+test('离线前置检查识别 Python 与 uv 缺口，不触发安装', async t => {
+  const f = await fixture(t);
+  f.state.noBase = f.state.noUv = true;
+  const result = await ensureEnvironment({ prerequisites: true }, f.options);
+  assert.equal(result.prerequisites.missingUvForDownload, true);
+  assert.ok(f.calls.every(c => !c.args.includes('install') && c.options.env.UV_OFFLINE === '1'));
+  assert.deepEqual(await readdir(f.home), ['python']);
+});
+
+test('新环境首次校验独立预算，超时仅复核已退出的同一解释器一次', async t => {
+  for (const failures of [0, 1, 2]) {
+    const f = await fixture(t);
+    const probes = [];
+    const invoke = async (exe, args, options) => {
+      if (args.includes('verify')) {
+        probes.push({ exe, timeout: options.timeoutMs });
+        if (probes.length <= failures) return { timedOut: true, errorCode: 'PROCESS_TIMEOUT', events: [{ type: 'close' }] };
+        if (options.timeoutMs < 36_000) throw new Error('冷启动时间不足');
+      }
+      return f.options.invoke(exe, args, options);
+    };
+    const result = await ensureEnvironment({ install: true, downloadConsent: approvedDownload }, { ...f.options, invoke });
+    assert.equal(result.status, failures === 2 ? 'BLOCKED' : 'READY');
+    assert.equal(probes.length, failures ? 2 : 1);
+    assert.ok(probes.every(p => p.timeout === 180_000 && p.exe === probes[0].exe));
+    assert.equal(f.calls.filter(c => c.args.includes('venv')).length, 1);
+    assert.equal(JSON.parse(await readFile(result.receipt)).probes.length, probes.length);
+    if (!failures) {
+      await ensureEnvironment({}, f.options);
+      assert.equal(f.calls.at(-1).options.timeoutMs, 30_000);
+    }
+  }
+});

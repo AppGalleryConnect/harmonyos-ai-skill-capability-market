@@ -1,15 +1,15 @@
 import { runScanInBatch } from './helpers/scan-batch.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { temporaryDirectory } from '../../shared/test/helpers/temp-dir.mjs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import { loadProject } from '../core/project.mjs';
 import { cleanupScanDirectory } from '../core/scan-runner.mjs';
 import { serializeError } from '../../shared/platform/errors.mjs';
 
-async function setup(backend, directories) {
-  const root=await mkdtemp(path.join(os.tmpdir(),'backend-scope-'));
+async function setup(t, backend, directories) {
+  const root=await temporaryDirectory(t, 'backend-scope-');
   await writeFile(path.join(root,'build-profile.json5'),JSON.stringify({app:{products:[{name:'default'}]},
     modules:['entry','library'].map(name=>({name,srcPath:name}))}));
   for(const name of ['entry','library']) {
@@ -55,20 +55,20 @@ else await writeFile(path.join(out,'report.csv'),'Api Definition,Language,Change
 const range={start:{platformVersion:'6.0.2',apiLevel:22,channel:'release',channelNumber:0},
   end:{platformVersion:'26.0.0',apiLevel:26,channel:'release',channelNumber:0}};
 
-test('an index without file filtering scans only selected whole modules and rejects narrow directories',async()=>{
-  const f=await setup('index',false);f.toolchain.fileScanSupported=false;
+test('an index without file filtering scans only selected whole modules and rejects narrow directories', async t => {
+  const f=await setup(t, 'index',false);f.toolchain.fileScanSupported=false;
   await runScanInBatch('upgrade', {...f,rules:[f.rule],range,mode:'upgrade',outputDirectory:f.root});
   const commands=(await readFile(f.captured,'utf8')).trim().split('\n').map(JSON.parse);
   assert.equal(commands.length,1);assert.ok(!commands[0].includes('--scanFilePaths'));
-  const narrow=await setup('index',true);narrow.toolchain.fileScanSupported=false;
+  const narrow=await setup(t, 'index',true);narrow.toolchain.fileScanSupported=false;
   await assert.rejects(runScanInBatch('upgrade', {...narrow,rules:[narrow.rule],range,outputDirectory:narrow.root}),{code:'SCAN_SCOPE_UNSUPPORTED'});
   f.project.sourceScope.scanDirs=[f.project.selectedModules[0].root];
   await runScanInBatch('upgrade', {...f,rules:[f.rule],range,mode:'upgrade',outputDirectory:f.root});
 });
 
-test('module and directory selections reach both DevEco backends without scanning entry',async()=>{
+test('module and directory selections reach both DevEco backends without scanning entry', async t => {
   for(const backend of ['integrated','index']) for(const directories of [false,true]) {
-    const f=await setup(backend,directories);
+    const f=await setup(t, backend,directories);
     const result=await runScanInBatch('upgrade', {...f,rules:[f.rule],range,mode:'upgrade',outputDirectory:f.root});
     const commands=(await readFile(f.captured,'utf8')).trim().split('\n').map(JSON.parse);
     assert.equal(commands.length,1);assert.equal(result.findings.length,1);
@@ -78,25 +78,31 @@ test('module and directory selections reach both DevEco backends without scannin
   }
 });
 
-test('precise file scopes are batched and unsupported file backends never widen the scope',async()=>{
-  const f=await setup('index',true), module=f.project.selectedModules[0];
+test('precise file scopes are batched and unsupported file backends never widen the scope', async t => {
+  const f=await setup(t, 'index',true), module=f.project.selectedModules[0];
   f.project.sourceFiles.push(...Array.from({length:500},(_,i)=>path.join(module.root,'src/main/ets/keep',`VeryLongFileName${'x'.repeat(60)}${i}.ts`)));
   await runScanInBatch('upgrade', {...f,rules:[f.rule],range,mode:'upgrade',outputDirectory:f.root});
   const commands=(await readFile(f.captured,'utf8')).trim().split('\n').map(JSON.parse);
   assert.ok(commands.length>1);
   for(const args of commands)assert.ok(Buffer.byteLength(args[args.indexOf('--scanFilePaths')+1])<=16000);
-  const unsupported=await setup('integrated',true);unsupported.toolchain.fileScanSupported=false;
+  const unsupported=await setup(t, 'integrated',true);unsupported.toolchain.fileScanSupported=false;
   await assert.rejects(runScanInBatch('upgrade', {...unsupported,rules:[unsupported.rule],range,outputDirectory:unsupported.root}),{code:'SCAN_SCOPE_UNSUPPORTED'});
 });
 
-test('temporary cleanup retries locks and never replaces a scan result or its original error',async()=>{
+test('temporary cleanup retries locks and never replaces a scan result or its original error', async t => {
   let calls=0;
   assert.equal(await cleanupScanDirectory('temporary',async()=>{
     if(++calls<3)throw Object.assign(new Error('busy'),{code:'EBUSY'});
   }),null);
   assert.equal(calls,3);
-  const f=await setup('integrated',false);
-  const removeTemporary=async()=>{throw Object.assign(new Error('locked'),{code:'EPERM'});};
+  const f=await setup(t, 'integrated',false);
+  // The injected failure leaves the scanner's own directories behind, including on retries.
+  const locked = new Set();
+  t.after(() => Promise.all([...locked].map(dir => rm(dir, { recursive: true, force: true, maxRetries: 3 }))));
+  const removeTemporary = async dir => {
+    locked.add(dir);
+    throw Object.assign(new Error('locked'), { code: 'EPERM' });
+  };
   const result=await runScanInBatch('upgrade', {...f,rules:[f.rule],range,mode:'upgrade',outputDirectory:f.root,removeTemporary});
   assert.equal(result.findings.length,1);
   assert.equal(result.diagnostics.cleanupWarning.code,'SCAN_TEMP_CLEANUP_FAILED');

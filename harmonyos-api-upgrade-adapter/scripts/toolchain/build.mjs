@@ -1,3 +1,4 @@
+import { redact } from '../shared/io/sensitive.mjs';
 import { mkdir, mkdtemp, realpath, readFile } from 'node:fs/promises';
 import { openSync, closeSync, writeSync } from 'node:fs';
 import path from 'node:path';
@@ -11,7 +12,13 @@ const passed = result => result.exitCode === 0 && !result.error && !result.timed
 // 不自动反复重试——内源仓等连不上的依赖重试无意义。日志写入失败（取证故障）不重试直接停止。
 const INSTALL_ATTEMPTS = 2;
 
-export async function runBuild({ project, environment, evidenceDirectory, args, inputFiles, artifactFiles, rnBundle, skipInstall = false }, { run = runProcess, write = writeSync } = {}) {
+export function validateArtifactFiles(files) {
+  if (files !== undefined && (!Array.isArray(files) || !files.length ||
+      files.some(file => typeof file !== 'string' || !file.trim() || file.includes('\0'))))
+    throw new Error('--artifacts 必须是非空的产物路径字符串数组');
+}
+
+export async function runBuild({ project, environment, evidenceDirectory, args, inputFiles, artifactFiles, rnBundle, kmpBuild, skipInstall = false }, { run = runProcess, write = writeSync } = {}) {
   if (!Array.isArray(args) || !args.length || args.some(a => typeof a !== 'string' || /[\0\r\n]/.test(a)))
     throw new Error('必须通过 -- 后的独立参数提供真实 Hvigor 构建命令');
   const info = environment.result ?? environment;
@@ -34,21 +41,30 @@ export async function runBuild({ project, environment, evidenceDirectory, args, 
     processEnvironment: settings, install: null, build: null };
   const save = () => atomicWrite(receiptPath, JSON.stringify(receipt, null, 2) + '\n');
   await save();
-  let bundle, produced, priorHaps;
+  let bundle, produced, priorHaps, kmpTools, kmp, publication, previousPackages;
   try {
+    validateArtifactFiles(artifactFiles);
     if (inputFiles !== undefined) receipt.inputBasis = await captureInputBasis(inputFiles, path.join(directory, 'inputs'));
     if (rnBundle !== undefined) bundle = await prepareRnBundle(rnBundle, cwd, artifactFiles, receipt.inputBasis);
+    if (kmpBuild !== undefined) {
+      kmpTools = await import('./kmp-build.mjs');
+      kmp = await kmpTools.prepareKmpBuild(kmpBuild, receipt, args, artifactFiles);
+    }
   } catch (error) { receipt.status = 'INPUT_INVALID'; receipt.error = error.message; await save(); return receipt; }
-  async function execute(stage, command, argv, timeoutMs, { processCwd = cwd, logPrefix = stage } = {}) {
+  async function execute(stage, command, argv, timeoutMs, { processCwd = cwd, logPrefix = stage, processEnv = env } = {}) {
     const startedAt = new Date().toISOString();
     const record = { status: 'RUNNING', command, args: argv, cwd: processCwd, startedAt,
       stdout: `${logPrefix}.stdout.log`, stderr: `${logPrefix}.stderr.log` };
     receipt[stage] = record; await save();
     const descriptors = {}, bytes = { stdout: 0, stderr: 0 };
     let result, logError = null;
-    const output = (chunk, stream) => {
+    const pending={stdout:'',stderr:''};
+    const output = (chunk, stream, flush=false) => {
       try {
-        const buffer = Buffer.from(chunk);
+        const all=pending[stream]+chunk;
+        const end=flush ? all.length : all.lastIndexOf('\n')+1;
+        pending[stream]=all.slice(end);
+        const buffer = Buffer.from(redact(all.slice(0,end)));
         let offset = 0;
         while (offset < buffer.length) {
           const count = write(descriptors[stream], buffer, offset, buffer.length - offset);
@@ -58,13 +74,16 @@ export async function runBuild({ project, environment, evidenceDirectory, args, 
       } catch (error) { logError = error; throw error; }
     };
     try {
-      for (const stream of ['stdout', 'stderr']) descriptors[stream] = openSync(path.join(directory, record[stream]), 'wx');
-      result = await run(command, argv, { cwd: processCwd, env, timeoutMs, detached: process.platform !== 'win32', terminationGraceMs: 500,
+      for (const stream of ['stdout', 'stderr']) descriptors[stream] = openSync(path.join(directory, record[stream]), 'wx', 0o600);
+      result = await run(command, argv, { cwd: processCwd, env: processEnv, timeoutMs, detached: process.platform !== 'win32', terminationGraceMs: 500,
         captureStdout: false, captureStderr: false, onOutput: output });
       // Injected/older runners may only return completed output; never duplicate streamed bytes.
-      for (const stream of ['stdout', 'stderr']) if (!bytes[stream] && result[stream]) output(result[stream], stream);
+      for (const stream of ['stdout', 'stderr']) if (!bytes[stream] && !pending[stream] && result[stream]) output(result[stream], stream);
     } catch (error) { result = { exitCode: null, error: error.message, errorCode: logError ? 'OUTPUT_WRITE_FAILED' : 'BUILD_EXECUTION_FAILED' }; }
     finally {
+      for (const stream of ['stderr','stdout']) if (pending[stream] && !logError) {
+        try { output('',stream,true); } catch (error) { logError=error; }
+      }
       for (const descriptor of Object.values(descriptors)) try { closeSync(descriptor); } catch (error) { logError ??= error; }
     }
     if (logError) result = { ...result, error: logError.message, errorCode: 'OUTPUT_WRITE_FAILED' };
@@ -74,6 +93,27 @@ export async function runBuild({ project, environment, evidenceDirectory, args, 
       process: { ...processDiagnostics(result), stdoutBytes: bytes.stdout, stderrBytes: bytes.stderr } });
     await save();
     return record;
+  }
+  if (kmp) {
+    try {
+      await kmpTools.beforeKmpBuild(kmp);
+      const stage = await execute('gradle', kmp.command, kmp.args, 60 * 60_000, {
+        processCwd: kmp.root, processEnv: kmp.javaHome ? { ...env, JAVA_HOME: kmp.javaHome } : env,
+      });
+      if (stage.status !== 'SUCCEEDED') {
+        receipt.status = 'GRADLE_FAILED';
+        throw new Error('Kotlin/Native 编译或 Gradle 发布失败');
+      }
+      publication = await kmpTools.verifyKmpPublication(kmp, receipt, execute);
+      await verifyInputBasis(receipt.inputBasis);
+      receipt.kmp = { ...publication, status: 'PUBLISHED' };
+    } catch (error) {
+      if (receipt.status === 'RUNNING') receipt.status = 'KMP_PUBLICATION_FAILED';
+      receipt.error = error.message;
+      receipt.completedAt = new Date().toISOString();
+      await save();
+      return receipt;
+    }
   }
   if (skipInstall) {
     receipt.install = { status: 'SKIPPED', reason: '用户选择跳过依赖下载，直接使用现有依赖编译' };
@@ -106,6 +146,17 @@ export async function runBuild({ project, environment, evidenceDirectory, args, 
       for (const { hap } of bundle.outputs) if (!priorHaps.has(hap)) priorHaps.set(hap, await bundleState(hap, true));
     } catch (error) { receipt.status = 'BUNDLE_FAILED'; receipt.error = error.message; }
   }
+  if (receipt.status === 'RUNNING' && publication) {
+    try {
+      await verifyInputBasis(receipt.inputBasis);
+      previousPackages = new Map();
+      for (const { hap } of publication.publications)
+        if (!previousPackages.has(hap)) previousPackages.set(hap, await bundleState(hap, true));
+    } catch (error) {
+      receipt.status = 'INPUT_INVALID';
+      receipt.error = error.message;
+    }
+  }
   if (receipt.status === 'RUNNING') {
     const stage = await execute('build', info.tools.hvigorw.path, args, 30 * 60_000);
     receipt.status = stage.status === 'SUCCEEDED' ? 'BUILD_SUCCEEDED' : 'BUILD_FAILED';
@@ -113,11 +164,19 @@ export async function runBuild({ project, environment, evidenceDirectory, args, 
   if (receipt.status === 'BUILD_SUCCEEDED') {
     try {
       if (receipt.inputBasis) await verifyInputBasis(receipt.inputBasis);
-      if (artifactFiles !== undefined) {
-        if (!Array.isArray(artifactFiles) || !artifactFiles.length || artifactFiles.some(file => typeof file !== 'string')) throw new Error('构建产物需要非空文件路径数组');
-        receipt.artifacts = await Promise.all(artifactFiles.map(async file => ({ file: await realpath(path.resolve(file)), hash: sha256(await readFile(file)) })));
-      }
     } catch (error) { receipt.status = 'INPUT_CHANGED'; receipt.error = error.message; }
+  }
+  if (receipt.status === 'BUILD_SUCCEEDED' && artifactFiles !== undefined) {
+    try {
+      receipt.artifacts = await Promise.all(artifactFiles.map(async file => ({ file: await realpath(path.resolve(file)), hash: sha256(await readFile(file)) })));
+    } catch (error) { receipt.status = 'ARTIFACT_UNAVAILABLE'; receipt.error = error.message; }
+  }
+  if (receipt.status === 'BUILD_SUCCEEDED' && publication) {
+    try {
+      receipt.kmp = await kmpTools.verifyKmpPackages(publication, receipt.artifacts, previousPackages);
+    } catch (error) {
+      receipt.kmp = { ...publication, status: 'CHECK_FAILED', message: error.message };
+    }
   }
   if (receipt.status === 'BUILD_SUCCEEDED') {
     try {

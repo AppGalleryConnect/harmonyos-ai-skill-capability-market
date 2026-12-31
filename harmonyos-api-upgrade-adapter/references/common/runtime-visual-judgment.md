@@ -12,7 +12,7 @@
 
 填写 observationsFile 的 reviewer 和实际审阅条目，执行 `judgments <run目录> --observations <observationsFile>`。工具自动关联路径、证据哈希和审阅时间，并按完整审阅的规则校验。分次提交时只保留本次已读、已判的条目。历史 schemaVersion:1 归档沿用原审计方式。
 
-- reviews 已填入 phase、caseId、captureId。以 phase、caseId、captureId 三项定位每条观察；branchId 与 pointId 由冻结计划提供，用于核对业务场景。逐项读取本图和布局，键值找不到时保留未审阅，禁止用兜底文字填满草稿。分别写入截图和布局观察，并逐图核对目标是否完整入镜。
+- reviews 已填入 phase、caseId、captureId。以 phase、caseId、captureId 三项定位每条观察；branchId 与 pointId 由冻结计划提供，用于核对业务场景。新 COMPARE 的 reviews 同时填写 layoutWitness，记录证据树中与判据相关的一个节点，例如 `{"attribute":"text","value":"保存成功","bounds":"[28,40][210,96]"}`。使用该阶段文件中的实际属性、值及 bounds；消失或跳转后的画面选择结果页标志。工具会核对同一节点的属性与边界，命中只证明节点存在，完整入镜和业务含义仍由审阅者判断。逐项读取本图和布局，键值找不到时保留未审阅，禁止用兜底文字填满草稿。分别写入截图和布局观察，并逐图核对目标是否完整入镜。
 - checks 保留 assertionId。按本阶段业务预期填写 status、difference 和原因。
 - pageChecks 按同一分支说明两阶段差异及原因。只有两阶段均满足冻结判据且差异符合预期时才添加 `stageExpectationsMet: true`。获批变化须引用对应依据。
 
@@ -22,7 +22,7 @@
 
 共享用例中，同分支的页面判定与单条视觉断言使用完全相同的行和采集点时，可合并提交。确认两阶段**各自满足冻结视觉判据**后，在 SAME 或 EXPECTED_CHANGE 的 pageChecks 项填写 `stageExpectationsMet:true`，在 reason 中记录两阶段的实际表现与判据依据。此时对应 checks 保留草稿或省略，由工具生成两个阶段的 PASS，获批差异使用阶段枚举 ALLOWED_CHANGE。其他情形逐阶段填写 checks。UNVERIFIED 状态的 checks 只接受 UNVERIFIED 差异。
 
-status只使用PASS/FAIL/UNVERIFIED；difference使用SAME/ALLOWED_CHANGE/REGRESSION/UNVERIFIED。after的差异结论须同时读取对应before证据，获批变化须说明来源；新任务的 ALLOWED_CHANGE 同样填写断言允许的 allowedDifferenceIds。一个视觉断言声明的全部采集点都必须引用，不按文件名猜证据。完成后重新运行report审计，旧run或不同哈希的判定不得关联本轮。
+status只使用PASS/FAIL/UNVERIFIED；difference使用SAME/ALLOWED_CHANGE/REGRESSION/UNVERIFIED。after的差异结论须同时读取对应before证据，获批变化须说明来源；新任务的 ALLOWED_CHANGE 同样填写断言允许的 allowedDifferenceIds。一个视觉断言声明的全部采集点都必须引用，不按文件名猜证据。完成后用任务模式的 `runtime csv` 重审并登记本轮证据。旧run或不同哈希的判定不得关联本轮。
 
 REGRESSION 必须对应 FAIL，PASS 与 REGRESSION 的矛盾判定由工具拒收并保留未验证，宿主读取原证据后更正；不能因格式合法就收为通过。阶段 PASS 可以同时保留差异 UNVERIFIED，表示本阶段满足判据但尚未完成前后比较。已确认 NO_VISIBLE_PAGE 属于页面不适用，由原始白盒范围记录，不伪造页面判定或图片；功能断言仍独立验收。
 

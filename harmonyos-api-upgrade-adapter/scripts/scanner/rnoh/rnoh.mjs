@@ -178,13 +178,14 @@ export function bindRnohRules(rules, officialEntries = []) {
   const placed = officialEntries.filter(entry => entry.status !== 'INTERVAL_UNRESOLVED');
   const bound = [], unbound = [];
   for (const rule of rules) {
-    const matches = placed.filter(entry => entry.platformVersion === rule.binding.platformVersion && entry.title === rule.binding.title);
+    const matches = placed.filter(entry => entry.platformVersion === rule.binding.platformVersion
+      && (entry.title === rule.binding.title || entry.legacyTitle === rule.binding.title));
     if (matches.length > 1) throw new Error(`RNOH 规则绑定到多个官方条目：${rule.id}`);
     if (matches.length) bound.push({ rule, entry: matches[0] });
   }
   const boundEntries = new Set(bound.map(item => item.entry));
   for (const entry of placed) if (!boundEntries.has(entry))
-    // Kit and category let U04a exclude whole unrelated groups (e.g. ArkWeb, ArkTS runtime) without guessing from titles.
+    // Kit and category let the RNOH review exclude whole unrelated groups (e.g. ArkWeb, ArkTS runtime) without guessing from titles.
     unbound.push({ title: entry.title, ...(entry.kit ? { kit: entry.kit } : {}), ...(entry.category ? { category: entry.category } : {}),
       changedInSdk: canonicalHarmonyVersion(entry.version), sourceReference: entry.sourceReference ?? `${entry.document}:${entry.startLine}` });
   return { bound, unbound };

@@ -11,7 +11,7 @@
 
 保持 `compatible ≤ target ≤ 实际编译 SDK`，按实际 API 版本顺序比较，不比较版本字符串的字典序。回读所选 product 和最终包，确认没有采用其他 product 或默认值。升级编译 SDK 不要求同步抬高 target；按主流程保留未要求改变的 compatible，不降低原 target/compatible。降低安装门槛不能补齐旧系统缺失的能力。
 
-API26 起采用 `X.Y.Z` 语义化格式；此前 HarmonyOS 常用 `X.Y.Z(N)`，OpenHarmony 常用 API Level `N`。例如 `26.0.0` 晚于 `6.1.1(24)`，不能把 `6` 与 `26` 当成同一家族主版本直接比较。配置值与下文 scanner 的精确阶段表达式分别处理。
+跨格式比较时使用已核实的 API 级别，例如 `26.0.0`（API 26）晚于 `6.1.1(24)`（API 24）。写入工程时使用下文的配置格式。
 
 ## API 家族与设备查询
 
@@ -25,23 +25,29 @@ API26 起采用 `X.Y.Z` 语义化格式；此前 HarmonyOS 常用 `X.Y.Z(N)`，O
 
 ## 配置与扫描
 
-配置版本不含 SDK 通道。SDK 26.0.0 Beta1、Beta2、Release 均可写入 `targetSdkVersion: "26.0.0"`。配置覆盖、宿主覆盖和运行范围不得用 Beta/Release 排序拒绝同平台 target。
+HarmonyOS 工程级 `build-profile.json5` 的 `targetSdkVersion` 和 `compatibleSdkVersion` 按各字段自身已核实的 API 级别选择格式。API 10–25 写入 `"X.Y.Z(N)"`，其中 `N` 是 API 级别。API 26 起写入 `"X.Y.Z"`。例如，使用 API 26 SDK 编译且目标为 API 24 时，`targetSdkVersion` 写 `"6.1.1(24)"`。OpenHarmony 配置中的 API 10–25 则使用数值 API 级别 `N`。 [Hvigor 错误码 00306042](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/ide-hvigor-errorcode-00306/)
 
-扫描参数包含精确通道。同 API 默认起点按 Beta 数字升序后 Release；终点反向选择，并受工具链真实 SDK 上限约束。显式完整 from/to 不自动重选，超出 SDK 上限则拒绝扫描，不能静默降级。
+配置值省略 SDK 通道。SDK 26.0.0 Beta1、Beta2、Release 对应的 `targetSdkVersion` 均为 `"26.0.0"`。配置覆盖、宿主覆盖和运行范围不得用 Beta/Release 排序拒绝同平台 target。
+
+扫描参数保留精确通道。起点默认取同平台最早阶段；显式平台终点未指定通道时，选择规则包中不超过实际 SDK 的最晚阶段。数字终点与选定 SDK 的 API 级别相同时，采用该 SDK 的完整平台和阶段。显式指定了阶段的 from/to 原样核对，阶段缺失或超过 SDK 上限时停止对应扫描。
 
 | SDK | 用户输入 | 配置 target | 精确 from | 精确 to |
 |---|---|---|---|---|
+| 26.0.1 Release | 22 → 24 | 6.1.1(24) | 6.0.2(22) Beta1 | 6.1.1(24) Release |
 | 26.0.0 Beta1 | 22 → 26 | 26.0.0 | 6.0.2(22) Beta1 | 26.0.0(26) Beta1 |
 | 26.0.0 Beta2 | 23 → 26 | 26.0.0 | 6.1.0(23) Beta1 | 26.0.0(26) Beta2 |
 | 26.0.0 Release | 23 → 26 | 26.0.0 | 6.1.0(23) Beta1 | 26.0.0(26) Release |
+| 26.0.1 Release | 23 → 26 | 26.0.1 | 6.1.0(23) Beta1 | 26.0.1(26) Release |
 
-内置目录来自 DevEco 26.0.0.821 的规则目录和 project-api-change-assistant JAR，两份版本清单一致，共 30 个精确版本，来源清单和版本数据均带 SHA256。运行时合并当前工具链目录及 JAR 发现的版本。API13 从 Beta3 开始，API20 包含 Beta5；不能编造 Beta4 或当前目录没有的 API25。目录不代表全部历史 SDK 发版。
+内置目录来自 DevEco 26.0.0.821 的规则目录和 project-api-change-assistant JAR，两份版本清单一致，共 30 个精确版本，来源清单和版本数据均带 SHA256。运行时使用选定 SDK 元数据及规则包中带有 API 级别的版本声明，解析同平台下省略 `(API)` 的目录、JAR 和规则清单版本。向 DevEco 后端传规则包的实际阶段名。SDK 平台版本、API 级别和 IDE 构建号分别读取。新版本沿用已有格式和后端接口时可直接发现，无需逐版增加代码。目标规则资源缺失时停止该范围的扫描。版本和通道已核验且内容为 `[]` 的资源记为该阶段零条 DevEco 规则。同阶段已有官方变更时逐条核对，仍缺证据的阶段保留资料缺口。API13 从 Beta3 开始，API20 包含 Beta5。只使用有证据的版本和通道。
 
 运行记录和报告分别保留 `configuredTargetSdkVersion`、`scanFromSdkVersion`、`scanToSdkVersion`、`compileSdkVersion`、原始输入和解析依据。HAR 已配置 target26 时仍可提供原适配基线 `--from 22`，无需回退工程配置；通道展开后的 from 必须小于 to。
 
-## 可选扫描版本列表
+## 官方 SDK 发布阶段清单
 
-下表按时间顺序列出内置规则目录支持的 30 个精确版本，供 `--from`、`--to` 使用。扫描区间为 `(from,to]`；配置 target 不带通道，扫描终点仍受本机实际 SDK 和规则包覆盖限制。运行时还会发现当前工具链提供的版本。
+下表列出本工具范围内从 API 13 起已核实的 32 个 HarmonyOS SDK 发布阶段，按 SDK 版本和通道排序。精确阶段可用于 `--from`、`--to`，区间为 `(from,to]`。实际可扫描范围取决于本机 SDK 和 DevEco 规则包。 [华为 26.0.0 版本概览](https://developer.huawei.com/consumer/cn/doc/doccenter-release-notes/overview-2600) · [华为 26.0.1 版本概览](https://developer.huawei.com/consumer/cn/doc/doccenter-release-notes/overview-2601)
+
+新增目标可由已选 SDK 和规则资源核实。随包清单和本地证据均不足时，目标校验按需查阅华为最新发布清单及配套版本说明。 [目标核查](verification.md#找到并核对工具)
 
 | 序号 | 精确扫描版本 | 说明 |
 | --- | --- | --- |
@@ -75,3 +81,5 @@ API26 起采用 `X.Y.Z` 语义化格式；此前 HarmonyOS 常用 `X.Y.Z(N)`，O
 | 28 | `26.0.0(26) Beta1` | API 26 Beta1 |
 | 29 | `26.0.0(26) Beta2` | API 26 Beta2 |
 | 30 | `26.0.0(26) Release` | API 26 Release |
+| 31 | `26.0.1(26) Beta1` | API 26.0.1 Beta1 |
+| 32 | `26.0.1(26) Release` | API 26.0.1 Release |

@@ -1,4 +1,5 @@
 import { readFile, realpath } from 'node:fs/promises';
+import { comparisonBasis } from '../shared/platform/comparison-basis.mjs';
 import path from 'node:path';
 import { taskProject, readGroupResults, updateProgress } from '../shared/platform/group-results.mjs';
 import { buildPhase, readVerification, verificationBasis } from '../shared/platform/task-view.mjs';
@@ -32,6 +33,8 @@ export async function recordVerification(options) {
       authorization.answer!==decision.answer || authorization.source!==decision.source ||
       JSON.stringify(authorization.rowIds)!==JSON.stringify(input.rowIds) || input.rowIds.some(id=>!decision.rowIds.includes(id))) throw new Error('功能冒烟缺少匹配的实际测试授权');
   }
+  if (actual.audit?.mode === 'COMPARE')
+    reference.comparisonBasis = comparisonBasis(actual.audit.packages, actual.audit.mode);
   reference.sha256=actual.snapshots[0].hash;
   reference.files=actual.snapshots.slice(1).filter(snapshot=>!(actual.inputBasis ?? []).some(item=>samePath(item.file,snapshot.file)));
   const historical = input.kind === 'build' && buildPhase(input) === 'baseline';
@@ -55,7 +58,7 @@ export async function recordVerification(options) {
         JSON.stringify(old.rowIds) === JSON.stringify(reference.rowIds);
       if (!replaces) {
         references.push(old);
-      } else if (actual.comparisonKey && reference.rowIds.some(id => actual.partialRowIds.has(id)) &&
+      } else if (actual.comparisonKey &&
           !samePath(path.resolve(layout.deliveryDirectory, old.record), reference.record)) {
         // A partial run can use the same authorized row list as a prior complete run.
         // Keep its independently verified results available for those partial rows.
@@ -63,11 +66,21 @@ export async function recordVerification(options) {
         try { prior = await readVerification(state, old); }
         catch { references.push(old); continue; }
         if (prior.comparisonKey === actual.comparisonKey &&
-            reference.rowIds.some(id => actual.partialRowIds.has(id) && ['PASS', 'FAIL'].includes(prior.rowStatuses[id])))
+            reference.rowIds.some(id => ['PASS', 'FAIL'].includes(prior.rowStatuses[id]) &&
+              (actual.partialRowIds.has(id) || ['PASS', 'FAIL'].includes(actual.rowStatuses[id]) &&
+                prior.rowStatuses[id] !== actual.rowStatuses[id])))
           references.push(old);
       }
     }
-    await updateProgress(state.progress,{...state.progress.value,verificationSources:[...references,reference]});
+    const runtimeHistory = new Map((state.progress.value.runtimeReportHistory ?? []).map(item => [item.record, item]));
+    if (reference.kind === 'runtime') {
+      for (const old of previous) if (old.kind === 'runtime' && !references.includes(old) &&
+          !samePath(path.resolve(layout.deliveryDirectory, old.record), reference.record)) {
+        runtimeHistory.set(old.record, { record: old.record, sha256: old.sha256 });
+      }
+    }
+    await updateProgress(state.progress,{...state.progress.value,verificationSources:[...references,reference],
+      ...(runtimeHistory.size ? { runtimeReportHistory: [...runtimeHistory.values()] } : {})});
     const errors=(actual.problems ?? []).filter(problem=>problem.location)
       .map(problem=>({file:problem.location.file,line:problem.location.line,column:problem.location.column,text:problem.text}));
     return {kind:reference.kind,status:actual.status,rowCount:input.rowIds.length,record:reference.record,errors,

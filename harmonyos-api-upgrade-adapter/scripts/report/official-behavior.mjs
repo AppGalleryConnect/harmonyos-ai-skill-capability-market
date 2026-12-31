@@ -1,8 +1,7 @@
 import { loadChangelogIndex } from '../shared/platform/changelog-index.mjs';
-import { loadQueryCatalog } from '../shared/platform/changelog-catalog.mjs';
+import { changelogTitleKey, loadQueryCatalog } from '../shared/platform/changelog-catalog.mjs';
 import { compareConfigurationVersions, compareHarmonyVersions } from '../shared/platform/version.mjs';
 
-const titleKey = value => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const sameVersion = (entry, version, allowUnknownChannel = false) => {
   try {
     const compare = allowUnknownChannel && !entry.channel ? compareConfigurationVersions : compareHarmonyVersions;
@@ -64,29 +63,38 @@ function officialFields(section) {
 export function createOfficialBehaviorReader(root) {
   let indexed;
   const catalogs = new Map();
-  async function catalogFor(document) {
+  async function catalogFor(document, reference, expectedHash) {
     indexed ??= loadChangelogIndex(root).catch(() => null);
     const index = await indexed;
-    const indexedDocument = index?.documents.find(item => item.path === document);
+    const indexedDocument = index?.documents.find(item => (item.path === document || item.legacy?.sourceReference === reference)
+      && (!expectedHash || item.sha256 === expectedHash));
     if (!indexedDocument) return null;
-    if (!catalogs.has(document)) {
-      catalogs.set(document, loadQueryCatalog(root, { ...index, documents: [indexedDocument] }, { includeText: true }).catch(() => null));
+    const key = indexedDocument.path;
+    if (!catalogs.has(key)) {
+      catalogs.set(key, loadQueryCatalog(root, { ...index, documents: [indexedDocument] }, { includeText: true }).catch(() => null));
     }
-    return catalogs.get(document);
+    return catalogs.get(key);
   }
   return async (group, record, comparison) => {
-    const mapped = (comparison?.entries ?? []).filter(entry => entry.ruleIds?.includes(group.ruleId)
-      && sameVersion(entry, group.version, true));
-    const references = [...new Set([group.sourceReference, ...mapped.map(entry => entry.sourceReference)]
+    const recorded = group.sourceReference || record?.identity?.reference;
+    const mapped = (comparison?.entries ?? []).filter(entry => sameVersion(entry, group.version, true)
+      && (entry.ruleIds?.includes(group.ruleId) || recorded && [entry.sourceReference, entry.localReference].includes(recorded)
+        && group.titles.some(title => changelogTitleKey(title) === changelogTitleKey(entry.title))));
+    const canonical = mapped.find(entry => entry.localReference === recorded)?.sourceReference ?? recorded;
+    const references = [...new Set([canonical, ...mapped.map(entry => entry.sourceReference)]
       .filter(reference => /\.md:\d+$/.test(reference ?? '')))];
-    const reference = references.length ? references.length === 1 && references[0] : record?.identity?.reference;
+    const reference = references.length === 1 && references[0];
     const match = typeof reference === 'string' && reference.match(/^(.+\.md):(\d+)$/);
     if (!match) return null;
     const [, document, line] = match;
-    const catalog = await catalogFor(document);
-    const entry = catalog?.entries.find(item => item.startLine === Number(line) && sameVersion(item, group.version,
-      mapped.some(candidate => candidate.sourceReference === reference && candidate.documentSha256 === item.documentSha256)));
-    if (!entry || (!mapped.length && !group.titles.some(title => titleKey(title) === titleKey(entry.title)))) return null;
+    const hashes = [...new Set(mapped.filter(item => item.sourceReference === reference).map(item => item.documentSha256).filter(Boolean))];
+    if (hashes.length > 1) return null;
+    const [expectedHash] = hashes;
+    const catalog = await catalogFor(document, reference, expectedHash);
+    const entry = catalog?.entries.find(item => ([item.sourceReference, item.localReference].includes(reference)
+      || item.document === document && item.startLine === Number(line))
+      && sameVersion(item, group.version, Boolean(expectedHash)));
+    if (!entry || (!mapped.length && !group.titles.some(title => changelogTitleKey(title) === changelogTitleKey(entry.title)))) return null;
     return { ...officialFields(entry.text), url: entry.officialEntryUrl,
       snapshots: [catalog.indexSource, ...catalog.snapshots] };
   };

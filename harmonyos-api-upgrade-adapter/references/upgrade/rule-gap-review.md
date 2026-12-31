@@ -1,59 +1,49 @@
-# DevEco规则包未覆盖条目的补充处理
+# 主 Agent 自动评估指定未覆盖条目
 
-U04b 在主 CSV 只读评估后处理规则缺口，先于 U05 方案展示、设备范围确认和测试语义冻结。输入是同区间官网声明、实际DevEco规则包比对结果、当前源码/配置及真实SDK，不读取或复用CSV对应规则的评估结论。
+按[升级流程第 4.2 节](upgrade-workflow.md#42-主-agent-自动评估指定未覆盖条目)执行。最后一批主表和 RNOH 第二轮任务成功派出后，由主 agent 亲自处理。没有任务可派时直接核对。主 agent 在核查节点优先接收结果、补派和续评，不为补评派发子 agent。保持工程只读，按工程串行写进度。
 
-## 核对比对并登记决定
-
-扫描器取得精确的 (from,to] 官网条目，与 DevEco 完整规则包按来源、官网 ID 和版本比对。采用清单范围时，能确认身份的推荐、可选清单条目也计入规则包覆盖。仅凭清单确认的条目状态为 `RULE_LISTED_NO_EXECUTABLE_MATCH`。在 `officialComparison` 查阅明细及文件哈希。补充评估只处理 `MISSING_RULE`，阶段或身份匹配不确定的条目按待核对状态记录。
-
-完成主 CSV 只读评估后，先读取每个工程的比对结果。
+## 只筛选三项
 
 ```console
-node "<skill-root>/scripts/csv/cli.mjs" inspect --task "<绝对taskFile>" --project "<工程>" --mode upgrade
+node "<skill-root>/scripts/csv/cli.mjs" inspect --summary --task "<绝对taskFile>" --project "<工程>" --mode upgrade
 ```
 
-若 `ruleGapDecisionRequired` 为 true，按 [U04b](upgrade-workflow.md#u04b-按需评估-deveco-规则包未覆盖条目)展示各工程的 `ruleGapCount` 并等待明确答复。沿用有效的 `ruleGapReviewDecision`。已开始补充评估的历史任务保留已有记录，按剩余事项继续。零行 CSV、全无需修改或仅评估任务也按实际比对结果处理。
+本节开始后先核对回执。来源有效且 `ruleGapActionRequired=true` 时执行下方 `prepare-rule-gaps`，按返回的 entries 逐项处理。需要只读核对入选依据时，将上方 `--summary` 换成 `--rule-gaps`。筛选由工具读取同批次 `officialComparison` 完成，不手工提取全量清单。仅下表中身份明确、`from < 变更版本 ≤ to` 且状态为 `MISSING_RULE` 的条目进入评估。按精确 SDK 版本及阶段筛选。范围外及其他未覆盖条目不查案例、不读正文、不检索工程、不登记、不转交其他步骤。已有规则零命中、仅清单覆盖、无可执行规则、工程排除均不进入本节。
 
-缺少比对字段时记为覆盖情况未知。来源变化时，`ruleComparisonSourceStale` 为 true，重新取得可信比对后再确认。映射或阶段待核对项由 `ruleComparisonPendingCount` 单独记录。确认未覆盖数量为零时直接继续。
+| changeId 与变更版本 | 核对条件 | 有影响时的 solution |
+|---|---|---|
+| SD2025020721034 · 5.0.2(14) Beta1 | target ≥ 14。分别追踪 showClose 和 SheetOptions.title（含标题 Builder）的实际值。隐藏关闭按钮且使用系统标题区域时才说明可用宽度差异。仅内容 Builder 中自行绘制的标题不能作为系统标题受影响的证据 | UI_IMPACT_ONLY 填 component、scenario、before、after，仅说明界面变化 |
+| 328 · 5.0.3(15) Beta1 | target ≥ 15。核对 PC/2in1 的静态 supportWindowMode 和动态 StartOptions.supportWindowModes。区分最终生效路径、实际浮窗支持和业务预期，参考[窗口启动案例](examples/328.md) | GUIDANCE_ONLY 填 advice，按需填 scenario。若只配置全屏和分屏且需保留自由窗口，建议在生效路径保留原模式并增加 floating 或 FLOATING。明确期望全屏时无需适配 |
+| SD2026032368425 · 26.0.0(26) Beta1 | ArkWeb 的 Chromium 内核从 132 升至 144。无额外 target 门槛。核对 Web 组件、封装、实际加载内容及官方正文引用的版本差异。勿混入 JSVM | 已核实的显式 null 仅填 scenario，reason 只写可能影响，任何交付内容均不给修改、替代或测试建议 |
 
-取得答复后，按工程将 `action`（跳过用 `SKIP`，补充评估用 `REVIEW`）、`basis`（inspect 返回的 `ruleGapBasis`）、`answer`（实际答复）和 `source`（可定位的对话来源）写入决定 JSON。决定 JSON 只有这四个字段，补充说明并入 `answer`：
+聊天进度、审批和交付均不转述缺规则总数、候选 ID 清单、补评数量或调度过程。旧回执中的 `ruleGapCount`、`missingRuleCount` 和 `INCOMPLETE` 也不得用于生成提示、待办、人工确认或测试建议。补评专用回执中 `ruleGapCandidateCount` 为入选数。`ruleComparisonPendingCount` 记录映射或阶段待核对数。无比对时说明覆盖未知，`ruleComparisonSourceStale` 为 true 时先重新取得可信比对。
 
-```json
-{
-  "action": "SKIP",
-  "basis": "<inspect 返回的 ruleGapBasis>",
-  "answer": "跳过并保留缺口",
-  "source": "<可定位的对话来源>"
-}
-```
+`ruleGapPendingCount` 包含未补评、需复核和已登记的证据缺口。`ruleGapActionCount` 只计前两类。大于 0 时不能生成方案、登记批准或通过交付核验。已登记具体 `next` 且依据未变的缺口可部分交付，不重复登记。
 
-```console
-node "<skill-root>/scripts/csv/cli.mjs" record-rule-gap-decision --task "<绝对taskFile>" --project "<工程>" --mode upgrade --input "<决定JSON>" --receipt-output "<新回执JSON>"
-```
-
-决定保存在 `progress.decisions.ruleGapReview`。明确跳过适用于尚未开始逐条评估的工程。若需中止已开始的评估，保留已有结果和剩余事项，按当前进度交付。用户尚未答复时保留待决定。
-
-## 独立评估
-
-用户选择补充评估后，运行准备命令，按返回的独立 ID 逐条处理。
+## 准备与登记
 
 ```console
 node "<skill-root>/scripts/csv/cli.mjs" prepare-rule-gaps --task "<绝对taskFile>" --project "<工程>" --mode upgrade
 ```
 
-逐条完整阅读返回的document/startLine/endLine及官网正文，核对生效条件、当前代码、配置和真实SDK。SDK 声明按[评估说明的定位表](../../agents/upgrade-assess-change.md#sdk-声明的位置与检索)直接打开对应目录或文件。分类沿用无需适配、可选适配、必须适配；证据不足保留待分类及具体next。不新增自定义扫描规则，不把检索命中当必须修改，也不把主CSV已经修改当前文件当本条已解决。
+优先使用宿主的文件检索工具，按工程范围限定路径和文件类型。使用 shell 时给通配符加引号，例如 `--include='*.ets'`。检索报错、路径不存在或结果被截断时先补查，不能当作零命中。检索 bindSheet 时区分系统标题、自绘内容和封装传参。确认未使用受影响标题区且无其他影响时记无需适配，无法确认有效参数时记待分类。328 要核对每个生效模块及动态启动路径。ArkWeb 要追踪导入、别名、封装和网页加载入口，第三方目录中的命中单列来源。记录实际检索范围、排除条件、文件及结论。
 
-主agent准备独立JSON并使用record-rule-gap-review接收；id来自工具，不包含rowId。首次记录示例：
+按回执中的 document、startLine 和可用的 endLine 阅读完整官方章节，单条文件缺少 endLine 时读至文末。仅在本轮源码与配置范围内追踪真实调用，排除 build、oh_modules 和生成目录。按[评估说明](../../agents/upgrade-assess-change.md#sdk-声明的位置与检索)核对真实 SDK。RNOH 只查宿主层。独立判断，不复用主表结论。
+
+逐项准备 JSON。id 使用工具返回的完整 official ID，不用 changeId 或 rowId。files 包含实际核对的源码、配置和 SDK 声明文件，支持工程相对路径及绝对路径。证据与位置按实际情况填写。确认无需适配时，reason 首句用工程事实简述为什么不涉及，例如未使用相关接口、未配置相关选项或当前配置已满足要求。其后列出完整触发条件和核对过程。同一条目的不同场景在相应字段中按位置分行说明。
 
 ```json
 {
-  "id": "<工具返回的official-ID>",
-  "category": "无需适配",
-  "reason": "<官方触发条件与当前工程核对结果>",
-  "evidence": ["<实际阅读的官方章节与SDK声明/检索依据>"],
-  "locations": ["<实际文件及调用位置>"],
-  "files": ["<实际核验的源码、配置及SDK声明文件>"],
-  "proposal": "",
+  "id": "<工具返回的完整ID>",
+  "category": "可选适配",
+  "reason": "工具页从自由窗口启动变为全屏启动。",
+  "evidence": ["<官方章节及当前工程配置依据>"],
+  "locations": ["<实际生效的 Ability 配置位置>"],
+  "files": ["<实际核对的文件>"],
+  "solution": {
+    "scenario": "在 2in1 设备上启动工具页",
+    "advice": "若需保持自由窗口启动，建议在此 Ability 的 supportWindowMode 中保留 fullscreen、split 并增加 floating。"
+  },
   "next": ""
 }
 ```
@@ -62,22 +52,18 @@ node "<skill-root>/scripts/csv/cli.mjs" prepare-rule-gaps --task "<绝对taskFil
 node "<skill-root>/scripts/csv/cli.mjs" record-rule-gap-review --task "<绝对taskFile>" --project "<工程>" --mode upgrade --input "<独立评估JSON>"
 ```
 
-files支持工程相对路径或绝对路径，工具保存当前字节哈希；包含所有相关的实际输入，证据文字不能代替文件核对。无需适配不要求批准；有修复计划时在proposal写明业务方案、文件及共享影响，不能只写“已评估”。记录集中在progress.ruleGapReviews，工具不替模型判断语义。
+- 证实未触发或已满足预期填「无需适配」，不填 solution，next 为空。工具登记 NO_CHANGE。
+- 有依据确认影响或可能影响填「可选适配」，按表填写 solution，next 为空。工具登记 REPORT_ONLY。三项均无修复批准、源码修改或独立测试待办。
+- 证据不足填「待分类」，不填 solution，在 next 写具体补证动作。工具登记 PENDING。每次读取回执，确认剩余数量。
 
-检索工程使用事实时，先限定本轮源码与配置范围。调用 grep 或 glob 前设置路径与排除范围，遍历从源码目录开始，并排除 build、oh_modules 和其他生成目录。
+## 输入变化与复核
 
-## 按需批准与修复
+- `inspect --summary` 和 `validate --summary` 仅用 `ruleGapActionRequired` 判断是否需补评。专用 `inspect --rule-gaps` 中的 `ruleGapRechecks` 按条目列出 `changedFiles`。工具跟踪官方正文、工程配置、显式文件和本次范围内相关调用及模块清单。检索线索只用于发现变化，主 agent 仍须检查封装及调用链，把额外依据写入 files。引文按实际行号填写。
+- 原 target、目标、扫描终点和 product 可核实时，只有该 product 的 target 按计划更新且其余配置值不变，才可沿用补评。此规则不授予修改权限，不替代批准、配置回读或构建校验。
+- 发现失效时重新执行 `prepare-rule-gaps`，只处理返回的待办。若条目含 `recheck`，逐个读取 `recheck.changedFiles` 和当前差异，重新检索新增、删除或移动的调用，更新分类、位置、依据及文件。登记 JSON 顶层增加 `"recheckKey": "<当前 recheck.key>"` 和 `"recheckReason": "<具体变化、核对位置及结论依据>"`，即使结论不变也要填写。不可原样重放旧 JSON。复核期间输入再变时重新准备；缺证记待分类并明确 next。首次评估不填这两个字段。
 
-确需修改时，主 agent 在交付目录保存该条独立方案 `spec-rule-gap-<完整ID>.md`，在 U05 与主 CSV spec 同次展示。仅对新增或实质改变的范围取得实际答复，原CSV方案和仍有效的批准不重复询问。向record-rule-gap-review提交同一id和decision，包含action、answer、source及可选plan；action为APPLY_APPROVED_CHANGE、ACCEPT_NEW_BEHAVIOR或NOT_IMPLEMENTED，接受新行为仅适用于可选适配。默认plan为该条独立方案，工具归档批准时原文并绑定当前proposal、分类和位置。
+## 交付与恢复
 
-获批后在 U06 按相同的编码、SDK 失败契约和最小修改规则实施，再提交outcome=MODIFIED、非空changes、实际files和剩余next；已修改不表示构建或设备验收通过。方案实质变化必须重新展示受影响部分；不能只改outcome绕过批准。明确不实施或仅评估时沿用原真实答复与来源，不新询问修复授权；保留分类和未实施结论，不构建修复包。
+记录保存在 progress.ruleGapReviews。旧决定仅作历史证据。重新准备时保留仍有效的结果，旧批准不授权继续修改。对输入变化的记录重新核对，失效结论不进入报告。已完成或登记缺口后按主流程汇总。
 
-U05 单列补充项的设备范围，使用官方条目 ID、场景和预期。需要对比时，在 U06 统一使用任何相关修改前归档的原包，修改前确定本项的业务判据。U08 对明确授权的场景单独取证，按条目登记实际阶段、通过或失败及证据路径。未选择、未运行或缺原包时，在本项 next 写明具体原因；原始 CSV 用例和统计保持原有行身份。历史任务发现新增影响时重新确认受影响方案，保留已有基线并如实标明不可比范围。
-
-## 交付与继续
-
-存在确认未覆盖条目时，report render 在 HTML 单列「DevEco 规则包未覆盖条目补充处理」。用户选择跳过时，章节只显示未覆盖数量和跳过摘要。validate/verify 返回 `ruleGapCount`、`ruleGapAssessedCount`、`ruleGapPendingCount`、`ruleGapSkippedCount` 和 `ruleComparisonPendingCount`。已跳过项计入 `ruleGapSkippedCount`，原 `pendingCount` 仍只统计原始 CSV 行。
-
-ruleComparisonPendingCount只统计映射或阶段未定条目，不混入文件数量；规则包或官网来源变化另以ruleComparisonSourceStale=true及gaps表达，不因条目计数为零而认定比对仍有效。
-
-补充完成不修改规则包本身的覆盖事实。官网/规则包来源变化后重新准备并评估，旧记录保留但不继承成功；相关输入或方案变化后重新核对，更新真实当前依据后再发布。U07同时检查补充修改的实际差异、异常处理、批准与剩余事项，全部结论以最终构建及实际验证范围为准。
+报告在「变更扫描」表中展示本工程入选条目的依据、位置和结论。inspect --rule-gaps 的 ruleGapAssessedCount 与 ruleGapPendingCount 只统计候选，原始 CSV 的 pendingCount 不变。

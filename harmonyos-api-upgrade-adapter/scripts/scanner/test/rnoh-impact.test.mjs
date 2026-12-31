@@ -71,7 +71,7 @@ test('RNOH scan lists only RN business JS rows and keeps framework source as rea
   assert.equal(rule('page-exit-about-to-disappear').status, 'FRAMEWORK_ONLY');
   assert.equal(rule('shadow-blur-radius-zero').status, 'FRAMEWORK_NOT_AFFECTED');
   assert.equal(rule('scroll-back-to-top-default').status, 'FRAMEWORK_NOT_AFFECTED');
-  // 无规则条目带上 Kit 和类别，供 U04a 按 Kit 成组过滤；已绑定 RNOH 规则的条目不在其中。
+  // 无规则条目带上 Kit 和类别，供第 4.1 节按 Kit 成组过滤；已绑定 RNOH 规则的条目不在其中。
   assert.ok(result.summary.uncoveredEntries.length > 0);
   assert.ok(result.summary.uncoveredEntries.every(entry => entry.title && entry.kit && entry.category && entry.sourceReference));
   assert.ok(!result.summary.uncoveredEntries.some(entry => entry.title === rule('image-auto-resize-default').title));

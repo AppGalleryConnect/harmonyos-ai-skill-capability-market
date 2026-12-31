@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, readFile, writeFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { archivePackage, freezeRun, verifyRun } from '../../runtime/runs.mjs';
@@ -110,4 +110,36 @@ test('复验新建run，保留before和原始预期，共享行分支展开，�
   assert.equal((await readdir(result.runDirectory)).includes('execution.json'), false);
   assert.equal(await readFile(path.join(root, 'old-evidence', 'screen.jpeg'), 'utf8'), 'old');
   await assert.rejects(prepareRegression(root, { ...f.config, caseIds: ['missing'] }, f.dir), /未知/);
+});
+
+test('未配置 target 的 before 从实测主包取得 API，保持源码配置不变', async t => {
+  const { captureInputBasis } = await import('../platform/input-basis.mjs');
+  const { fingerprint } = await import('../../runtime/io.mjs');
+  const f = await setup(t);
+  const profile = path.join(f.dir, 'build-profile.json5');
+  const receipt = path.join(f.dir, 'receipt.json');
+  const artifact = f.info.artifacts[0].path;
+  await writeFile(artifact, hap(260001026, { 'pack.info': JSON.stringify({ summary: { modules: [
+    { distro: { moduleName: 'entry' }, apiVersion: { target: 26, compatible: 22 } }] } }) }));
+  f.info.inputs.push(profile);
+  f.info.build.receipt = receipt;
+  f.info.target = 'FROM_PACKAGE';
+  for (const targetSdkVersion of ['22', undefined]) {
+    await writeFile(profile, JSON.stringify({ app: { products: [{ name: 'default', targetSdkVersion }] } }));
+    const inputBasis = await captureInputBasis(f.info.inputs, path.join(f.dir, 'snapshots', targetSdkVersion ?? 'implicit'));
+    await writeFile(receipt, JSON.stringify({ cwd: f.dir, status: 'BUILD_SUCCEEDED', inputBasis, install: { status: 'SKIPPED' },
+      build: { status: 'SUCCEEDED', exitCode: 0 }, artifacts: [{ file: await realpath(artifact), hash: await fingerprint(artifact) }] }));
+    const archive = archivePackage(f.packagesDirectory, 'before', f.info);
+    if (targetSdkVersion) await assert.rejects(archive, /未显式配置/);
+    else {
+      const pkg = await archive;
+      assert.equal(pkg.target, '26');
+      assert.equal(pkg.targetSource, 'pack.info');
+      assert.equal(pkg.rawIdentity.target, 260001026);
+      const after = { ...f.info, phase: 'after', original: false };
+      await assert.rejects(archivePackage(f.packagesDirectory, 'after', { ...after, target: '26.0.0' }), /包内完整 target/);
+      const patched = await archivePackage(f.packagesDirectory, 'after', { ...after, target: '26.0.1' });
+      assert.equal(patched.rawIdentity.target, pkg.rawIdentity.target);
+    }
+  }
 });

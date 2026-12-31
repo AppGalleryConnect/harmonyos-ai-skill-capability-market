@@ -4,11 +4,11 @@
 
 本目录是扫描引擎的唯一开发源码，随 `harmonyos-api-upgrade-adapter` 一起维护、测试和发布。它保留独立 CLI 能力，但不再从其他仓库或目录同步代码，也不作为独立外部产品发布。
 
-配套 Adapter 的 `--mode upgrade` 仅扫描 DevEco 插件的四类非废弃变更，保留逐位置与列信息；单独报告官方文档的规则缺失、无变更版本及工程相关性。两个模式均使用实际编译 SDK 声明，允许 compile SDK 高于 target；deprecated 保留既有报告与范围协议。
+配套 Adapter 的 `--mode upgrade` 仅扫描 DevEco 插件的四类非废弃变更，保留逐位置与列信息；规则包全量比对仅存入扫描证据，扫描回执和 inspect-rules 不列缺规则数量或清单。两个模式均使用实际编译 SDK 声明，允许 compile SDK 高于 target；deprecated 保留既有报告与范围协议。
 
 行为扫描从所选安装的 API Change Assistant JAR 读取 `apiChangeRule/apiChangeRule.json`。任一组有条目时，合并 `ruleRecommend` 和 `ruleOptional`，按规则 ID 与精确 SDK 版本匹配本轮区间内的候选规则，并应用工程适用性过滤。两组均无条目或清单缺失时沿用原范围，读取失败或清单损坏时同时给出警告。扫描 JSON 和 coverage 的 `devecoRuleScope` 以 `LISTED` 记录清单范围和 `includedGroups`，同时保留来源哈希与排除明细。完整规则包及确认身份的推荐、可选清单条目参与官网覆盖比对。
 
-版本变更查询和 `upgrade` 使用 `references/changelogs/` 中的官方正文和 `changelogs-index.json`。索引登记相对路径、正文哈希和官方总览条目。自定义行为资料通过 `--references` 指定，索引与正文一起放在该目录内。
+版本查询与 `upgrade` 通过 MCP 核对官方索引，下载差异正文。更新完成后替换共享目录，各任务后续读取最新资料。离线时按更新时间合并缓存与内置资料，更新中途失败时保留原缓存。`scan` 与 `import-csv` 在 `officialReferences` 返回本任务的资料目录和来源，未使用在线索引时另带 `diagnostic` 供核对，不作为提示输出。显式指定 `--references` 可直接使用包含索引和正文的目录，同一任务内沿用首次选择。
 
 `deprecated` 的规则检查、扫描和复扫从目标 SDK 与 DevEco 废弃规则包取证。ArkTS 命中保留 SDK 声明和可关联的公开 API 参考页，C/C++ 命中记录规则包来源。废弃命中逐位置进入主 CSV，Title 为纯文本。
 
@@ -16,7 +16,7 @@
 
 - Node.js 20 或更高版本。
 - 不低于目标 SDK 平台版本的 DevEco Studio，并已安装不低于目标的编译 SDK 和 API Change Assistant 组件。目标 API 26 要求 IDE 26.0.0+，目标 API 24／6.1.1(24) 要求 IDE 6.1.1+。
-- 原生模块需要构建时，每次真实重建前，扫描器都会调用发现的 `ohpm` 执行 `ohpm install`（即使 `oh_modules` 已存在）（10 分钟超时）；`ohpm` 不可用时以 `OHPM_UNAVAILABLE` 失败。
+- `--native-build auto`（默认）独立于前置完整构建。原生模块需要补建时，先执行 `ohpm install`（即使 `oh_modules` 已存在，10 分钟超时），再执行模块级 `compileNative`。`--native-build off` 仅复用有效上下文。
 - 显式 `--to` 时要求编译 SDK ≥ 该目标；省略 `--to` 时使用所选 SDK `sdk-pkg.json` 的版本。SDK26/target20 报告 compileSdk=26、targetSdk=20，声明来源与哈希均属于真实 SDK26；废弃项过滤上限为目标 API20。
 
 `inspect-environment [--sdk <SDK>] [--deveco-home <IDE>] [--project <工程>] [--to <版本>] [--output <环境JSON>]` 为只读环境入口：显式参数优先于对应的 DEVECO_SDK_HOME 或 DEVECO_HOME。只给一项时按安装布局推导另一项。两项都缺失时仅 macOS 检查 `/Applications/DevEco-Studio.app`，该目录不存在或 Windows 缺路径时以退出码 1 返回 SDK_PATH_REQUIRED，stderr 的 error.details 含宿主 ask 使用的 question 和 options。SDK 接受根或 default，IDE 接受 macOS .app/Contents 或 Windows 安装根；一次返回元数据、覆盖状态、工具路径及版本探测结果，sdkRoot/sdkDefaultRoot/sdkPackagePath分别给出SDK根、default目录和元数据文件，后续直接复用，不手动拼层级。Node/Java/ohpm/Hvigor 并行查询，每项10秒超时，返回独立缺失/失败/超时，不扫描源码、不读取规则、不安装依赖。--output自动创建父目录并保存与stdout兼容的完整JSON，空版本保留null；Windows受控探测不分离启动，进程诊断区分退出与管道关闭。显式 IDE 无效时不切换到其他安装；未传 IDE 时使用 DEVECO_HOME 或 SDK 所属安装。
@@ -75,9 +75,13 @@ Windows 的 `.cmd`/`.bat`、超时进程树和含空格或中文的路径由共�
 
 行为／UX 变更区间为 `(from, to]`，但 API 12 固定作为已适配基线，其规则不进入扫描后端并在 `coverage.json` 中记录排除原因。官方正文在哈希校验前将 CRLF／CR 统一为 LF。SDK 声明索引与 ArkTS compiler host 使用相同的平台文件身份，兼容 Windows 的分隔符和大小写差异。`index` 后端保留所选模块解析上下文；限定范围时使用 `--scanFilePaths`，按模块分组并按命令行长度分批。当 DevEco 入口请求缺失的 `ApiScan.worker.ts` 时，仅在子进程内将它定向同目录已安装的 `worker.js`。API 定义变更仍按 `(from, to]`；废弃 API 按目标 SDK 全量状态检测。可重复传入 `--scan-module <根配置模块名>` 或 `--scan-dir <目录>`。同类选择取并集，两类同时指定取交集；已注册的工程外模块受支持。模块扫描使用所选模块路径，目录扫描使用所选文件集合，不支持准确范围时返回 `SCAN_SCOPE_UNSUPPORTED`，不扩大到整个工程。目录内未被当前构建引用的源码也会报告；最终报告再次校验实际文件集合；`oh_modules`、`node_modules`、构建目录、`.hvigor`、测试目录及 Hvigor 构建脚本不作为应用扫描源码；依赖声明仅供类型解析。
 
-`--third-party-libs auto|off` 默认为 `auto`。行为扫描从 ohpm 锁文件采集工程各模块直接声明的三方库。主锁缺失时从模块声明和模块锁取得可核实的解析版本。废弃扫描附带各库的 `module.json` 与版本覆盖事实。清单写入扫描 JSON 的 `thirdPartyLibs`。系统库 `@ohos/hypium` 由系统侧保证，不进清单也不读取，只在 `systemLibraryCount` 记数。
+仅行为升级支持三方库清单和交叉校验。废弃 API 初扫和复扫忽略 `--third-party-libs` 与 `--third-party-check`，不执行 `ohpm list`。构建所需的依赖安装仍按构建配置执行。
 
-SDK 声明无法解析、系统模块／接口未解析，或源码、构建配置、已分析依赖、SDK／解析器在发布前发生变化时，严格扫描失败。失败原因保存到 diagnostics／完整扫描 JSON，不得声称 `COMPLETE`。无关非系统模块的缺失导出记录为显式类型证据警告；不会按工程名绕过。C++ 超时仍为非阻断异常，明确标记结果可能不完整并允许后续流程继续。
+行为升级的 `--third-party-libs auto|off` 默认为 `auto`。按安装锁从工程及注册模块遍历可达依赖，核验安装包身份并保留多版本和引入关系。`--third-party-check auto|always` 默认 auto，出现缺口或覆盖配置时交叉核对 OHPM 输出，always 每次尝试核对。主锁缺失时从模块声明和模块锁取得可核实的解析版本。行为升级在首次扫描时读取直接及间接依赖各安装实例的 `src/main/module.json`，记录读取状态、原始 API 声明及规范化级别。安装声明缺失时可从本地 HAR 核验。升级扫描不遍历三方库实现源码。清单写入扫描 JSON 的 `thirdPartyLibs`。系统库 `@ohos/hypium` 由系统侧保证，不进清单，只在 `systemLibraryCount` 记数。
+
+行为扫描保留本地 Compose 桥接 HAR，`composeBridgeEvidence` 可记录主锁中两条包内原生类型路径匹配（`NATIVE_PATHS`），或缺少安装记录时包名精确匹配（`PACKAGE_NAME`）。识别无需额外读取安装目录。仅 KMP 行为升级报告按[三方库展示规则](../../references/common/third-party-libs.md)隐藏桥接包。
+
+SDK 声明无法解析、系统模块／接口未解析，或源码、构建配置、已分析依赖、SDK／解析器在发布前发生变化时，严格扫描失败。失败原因保存到 diagnostics／完整扫描 JSON，不得声称 `COMPLETE`。无关非系统模块的缺失导出记录为显式类型证据警告；不会按工程名绕过。单个模块的 Native 准备失败、C++ 执行失败或超时保留其他模块与 ArkTS 结果。扫描 JSON 的 `scanCoverage.nativePasses` 标明覆盖缺口，诊断的 `nativeBuildFailures` 记录准备失败原因和命令证据。
 
 C/C++ 增强扫描按三档启用，`diagnostics.warnings` 写明当前构建所处的档位：
 
@@ -99,12 +103,12 @@ Windows C/C++ 扫描明确遇到系统内存提交错误 1455，且调用环境�
 
 默认保持工程根目录扫描，自动剪枝 .opencode、.claude、.agents、.codex 等工具目录并保护注册模块；不按备份后缀、old、copy或日期猜测排除。scan可重复传入 --exclude-dir "<目录>"，相对路径基于工程根，按物理目录排除且不支持glob。排除集合写入范围证据；复扫沿用基线策略，不允许改变排除目录缩小范围。排除涉及模块内部时必须使用后端准确文件范围，不支持则失败，不撤销排除扩大扫描。
 
-行为扫描复用版本变更查询，按冻结的精确(from,to]与原始规则包条目比对，扫描JSON附加officialComparison。规则包中有条目但无affected APIs不等于缺规则。主 CSV 只读评估结束后、展示方案前，用户决定是否对确认未覆盖项进行[补充评估](../../references/upgrade/rule-gap-review.md)。
+行为扫描复用版本变更查询，按冻结的精确(from,to]与原始规则包条目比对，扫描JSON附加officialComparison。规则包中有条目但无affected APIs不等于缺规则。仅对同区间内确认未覆盖的 SD2025020721034、328、SD2026032368425 进行[自动补评](../../references/upgrade/rule-gap-review.md)。
 
 SDK 内部缺失导出会按工程实际使用的声明和公开导出分析影响；证明无关时记为 `UNUSED_SDK_IMPORT_NOT_RESOLVED` 并保留证明，相关缺失仍阻断。不按模块名硬编码豁免。API Level 简写如 `--from 13` 由与 Adapter 共用的版本入口解析。
 废弃分析从 SDK 的 ets-loader 配置继承 lib、types、typeRoots 和 noLib，使用 SDK 自带解析器转换，避免意外加载 DOM 声明；配置及继承来源纳入 SDK 快照。缺少明确的标准库选择、配置非法或指定库不可读时返回 SDK_COMPILER_OPTIONS_INVALID，不静默使用 TypeScript 默认库。路径匹配按工程快照建立规范路径索引和物理身份缓存，避免每条命中遍历全部源文件；报告仍保留原登记路径及全部行身份。
 
-原生上下文跟随后端实际选用的 Ninja。已核实的 integrated 后端采用递归首个匹配，记录选中路径、哈希、buildMode、ABI 和未使用候选；多候选但选择策略不明时停止。仅对实际上下文核对 CMake 生成依赖和构建配置，普通源码更新不要求 build.ninja 更新时间；其他变体不作为过期门禁，也不代表其他 ABI 已扫描。自动重建先安装依赖，每模块本轮最多一次；需要重建但无法确认 buildMode 时保留缺口，不猜测。扫描前和发布前复核上下文，变化时拒绝发布可信成功结果。
+原生上下文跟随后端实际选用的 Ninja。已核实的 integrated 后端采用递归首个匹配，记录选中路径、哈希、buildMode、ABI 和未使用候选；多候选但选择策略不明时跳过该模块的 C/C++ 扫描。仅对实际上下文核对 CMake 生成依赖和构建配置，普通源码更新不要求 build.ninja 更新时间；其他变体不作为过期门禁，也不代表其他 ABI 已扫描。自动重建先安装依赖，每模块本轮最多一次；需要重建但无法确认 buildMode 时保留缺口，不猜测。扫描前和发布前复核上下文，变化时拒绝发布可信成功结果。
 废弃符号的目录键由同一原始 SDK AST 节点的 SourceFile 和起始位置组成；Windows 上的类型检查器克隆节点不会因另一种路径分隔符而脱离废弃目录。
 目录另建平台规范化位置索引，在原始文件名仍为反斜杠时也能与正斜杠索引条目对齐。
 
@@ -149,7 +153,19 @@ SDK 内部缺失导出会按工程实际使用的声明和公开导出分析影�
 
 废弃 API 的 `Replacement API` 提供替代提示，准确的 `Replacement Source` 和目标 SDK `@useinstead` 证据从完整 JSON 读取，供后续 skill 完成代码迁移和验证。
 
-可使用 `inspect-rules` 在不扫描应用工程的情况下校验规则覆盖情况。
+`inspect-rules --mode upgrade` 和 `scan --mode upgrade` 共用清单筛选逻辑。前者不读取工程，`coverage.devecoRuleScope` 列出候选数、筛选后规则数、清单来源及排除明细。旧版 IDE 无清单时，`LEGACY` 保留候选范围并记录原因。
+
+工程扫描回执的 `scanStatistics.deveco` 按以下口径统计。扫描 JSON 和 coverage 在 `devecoRuleScope` 中保留相同统计、适用性过滤后的数量及清单证据。
+
+| 字段 | 统计口径 |
+| --- | --- |
+| candidateRuleCount | 版本区间内编译出的候选规则 |
+| selectedRuleCount | 合并推荐与可选清单后选中的规则 |
+| submittedRuleCount | 工程过滤后实际提交给 DevEco 后端的规则，按规则 ID 和版本去重，跨模块、批次及重试只计一次 |
+| hitRuleCount | DevEco 返回结果回映到的不同规则数 |
+| hitRowCount | DevEco 回映并去重后的源码命中行数。RNOH 和 Kotlin 补扫行另计，全部 CSV 行见 `scanStatistics.raw` |
+
+第 3 步依据 v2 索引关联变更和比对覆盖范围，保留正文预期哈希。第 4 步按组核验引用的本地章节，发布校验仍逐篇验证正文。旧版索引沿用原文解析流程。
 
 跨平台比较前必须核对 `diagnostics.json` 的 `sourceSnapshot`、目标 SDK 版本和 `deprecationCatalog.sdkSnapshot`。废弃 API 依据目标 SDK 声明全量状态检测，因此 Beta 与 Release 快照的行数差异不是平台差异。输入快照一致时，应读取完整 JSON，按 `API Symbol ID + Code Location + Column` 比较并归一化主机绝对路径。
 

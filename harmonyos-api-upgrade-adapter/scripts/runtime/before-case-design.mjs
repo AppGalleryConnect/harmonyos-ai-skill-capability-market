@@ -3,6 +3,8 @@ import { access } from 'node:fs/promises';
 import { inside, readJson } from './io.mjs';
 import { requireValue } from './contracts.mjs';
 
+export const startupLayoutSamples = ['startup-1.json', 'startup-2.json'];
+
 export async function beforeCaseDesign(packagesDirectory) {
   let file, before;
   try {

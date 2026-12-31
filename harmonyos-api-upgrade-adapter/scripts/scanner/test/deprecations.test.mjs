@@ -9,6 +9,7 @@ import { buildSdkCatalog, catalogEntry, indexSdkFile, readSdkCompilerConfigurati
 import { compilerPathIdentity, createArkTsProgram, projectModuleForFile, scanArkTsDeprecations } from '../deprecated/arkts-deprecations.mjs';
 import { loadProject } from '../core/project.mjs';
 import { parseVersion } from '../../shared/platform/version.mjs';
+import { relativePathInside } from '../../shared/platform/paths.mjs';
 
 const parserPath = process.env.HARMONYOS_TYPESCRIPT || '/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/ets/build-tools/ets-loader/node_modules/typescript/lib/typescript.js';
 const available = existsSync(parserPath);
@@ -56,7 +57,9 @@ test('SDK standard libraries keep Canvas calls bound to SDK declarations without
   const { program, checker } = createArkTsProgram({ root, modules: [], sourceFiles: [file] }, catalog);
   assert.equal(program.getSourceFiles().some(source => path.basename(source.fileName) === 'lib.dom.d.ts'), false);
   const call = program.getSourceFile(file).statements[1].expression;
-  assert.equal(checker.getResolvedSignature(call)?.declaration.getSourceFile().fileName, sdkFile);
+  const resolved = checker.getResolvedSignature(call)?.declaration.getSourceFile().fileName;
+  assert.ok(resolved);
+  assert.equal(compilerPathIdentity(resolved), compilerPathIdentity(sdkFile));
 });
 
 test('compiler path identity treats Windows parser and filesystem separators as the same file', () => {
@@ -211,7 +214,7 @@ test('unrelated missing SDK exports warn, but a project use of that export block
   assert.equal(unrelated.coverage.status, 'COMPLETE');
   assert.ok(unrelated.resolutionWarnings.some(item => item.module === './missing-in-sdk'
     && item.reason === 'UNUSED_SDK_IMPORT_NOT_RESOLVED'));
-  await writeFile(project.sourceFiles.find(file => file.endsWith('/A.ets')),
+  await writeFile(project.sourceFiles.find(file => path.basename(file) === 'A.ets'),
     'import { Missing } from "@ohos.test"; let value: Missing; oldGlobal(1);');
   const used = await scanArkTsDeprecations({ project, catalog: updated });
   assert.equal(used.coverage.status, 'INCOMPLETE');
@@ -318,6 +321,6 @@ test('a newer compile SDK keeps its real snapshot and filters deprecations by re
   assert.equal(older.coverage.compileSdk,'26.0.0(26) Release');
   assert.equal(older.coverage.targetSdk,'6.0.0(20) Release');
   assert.ok(older.deprecatedEntries.every(entry=>entry.deprecatedSince<=20));
-  assert.ok(older.declarations.every(entry=>entry.file.startsWith(older.toolchain.sdkRoot)));
+  assert.ok(older.declarations.every(entry => relativePathInside(older.toolchain.sdkRoot, entry.file) !== null));
   await assert.rejects(buildSdkCatalog({...toolchain,sdkVersion:parseVersion('19')},parseVersion('20')),{code:'SDK_TARGET_NOT_COVERED'});
 });

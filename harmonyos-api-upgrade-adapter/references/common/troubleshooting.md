@@ -11,6 +11,8 @@
 | 行为原包归档受阻 | 保存构建、签名或归档原因及原源码/配置，暂停相关修改并等待补齐或明确改变验证方式 |
 | 原包已归档但设备/用例受阻 | 保留有效 before 包和具体测试缺口，可继续获批修复，不声称已经取得 before 实测证据 |
 | SDK/IDE不足或路径无效 | 保存真实元数据与已检查路径，不默换SDK或把Beta当Release；不满足目标时按[工具链不满足目标时的提问](verification.md#工具链不满足目标时的提问)处理 |
+| Native 模块准备失败 | 从 `nativeBuildFailures` 区分 Ninja 缺失、配置依赖缺失、缓存或配置更新时间、安装和补建失败。按[原生扫描边界](native-adaptation.md#扫描与输入边界)保留缺口，继续其他范围 |
+| TASK_PROJECT_AMBIGUOUS | 按[工程键](task-output.md#启动根目录与一次任务)核对扫描回执与候选范围，用 `--project-key` 指定，不删除失败记录 |
 | 扫描超时/INCOMPLETE | 保留JSON、coverage、diagnostics与可信部分，不用grep冒充扫描 |
 | 代码/ArkTS错误 | 阅读真实 build error、准确声明及依赖，按[案例索引](../upgrade/scanner-missed-cases.md#按错误或异常检索)查找可能原因，核实后只修必要范围；行为变更流程逐条用[构建错误分析登记](../../templates/assessment-results.md#构建错误分析登记)写明报错位置对应的原因与解决方案 |
 | 依赖/签名/安装/进程/超时 | 保存实际退出码、日志尾部及连接/签名状态；仅阻断条件变化后重试 |
@@ -20,6 +22,8 @@
 | 验证后SDK/配置/源码变化 | 保留原证据，核对新身份及影响范围，相关旧成功标待复核 |
 
 每个实际错误及受影响的源码/依赖范围独立记录尝试。最多三种实质源码失败方案；同一失败输入不原样重试，第三种失败或连续三次无实质源码进展就停止该修复，继续独立组或交付可信部分。格式、空语句、日志文字、扩大范围或改错误消息不算新方案；另一个错误消失不重置仍失败错误的次数。
+
+正式设备验证受阻时，先按运行摘要或测试报告中的阶段、用例、分支、步骤和断言查找原始回执。关闭提示失败时使用 `startup.lastLayout` 或分支阻断现场核对覆盖状态。断言值不符时先对照冻结预期和双方实测，确认原因后再选择复验路径。
 
 环境、依赖、网络、签名、工具崩溃和超时不消耗源码方案次数，但不能在相同确定性阻断下空重试。不设隐性总体时间上限；遇到可验证新条件再继续。记录失败方案、真实原因和下一步，不需要事务账本或自动预算状态机。
 
@@ -39,6 +43,8 @@
 4. 旧版本的manifest、model-store、source-state和报告只作只读来源；不解析继承旧账本、不迁移其凭据、不把旧Fixed/编译PASS当当前成功。需要处理时从原始扫描及当前工程重新评估。
 5. 保留用户改过的报告、源码和历史证据。未知来源的签名/配置变化先说明，不刷新原事实来消除冲突。
 
+前后对比中断后先用 `csv validate --task <taskFile> --mode upgrade --project <工程> --summary` 读取运行准备目录、阶段包目录和已登记回执状态。final 回执为 STALE 时，优先按返回的 `changedInputs` 核对当前源码。用准备目录中的语义基线和已归档包确认已完成的步骤。只有 before 和基线时先核对 `ready-before`。存在有效的 before、after 和基线时，从未完成的冻结或采证步骤继续。新批准的独立验证批次只引用原 before，after 在本批次构建后归档。
+
 无法证明原输入或修改归属时，明确缺口并交付可信部分。行为缺原包时保留基线缺口，不回退工程制造before；废弃仅核对当前包，不产生before门槛。
 
 ## 安全撤销
@@ -55,4 +61,4 @@
 
 ## 待处理计数的只读定位
 
-已有任务出现pendingCount时，先读csv validate返回的pendingGroups，再用同一task/project/mode的validate --details --output保存明细。按pendingFields核对实际outcome、next或待分类状态；不依赖grep "PENDING"、不解释为缓存、不用临时Python推测JSON结构。工具读取当前文件且不改写判断，后续业务处理仍回当前主流程。
+已有任务出现pendingCount时，先读csv validate返回的pendingGroups，再用同一task/project/mode的validate --details --output保存明细。按pendingFields核对实际outcome、next或评估待定（`category: "待分类"`）状态；不依赖grep "PENDING"、不解释为缓存、不用临时Python推测JSON结构。工具读取当前文件且不改写判断，后续业务处理仍回当前主流程。

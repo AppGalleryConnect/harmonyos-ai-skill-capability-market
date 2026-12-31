@@ -67,7 +67,7 @@ export async function correctedRegressionSource(previous, verified, options = {}
       isDeepStrictEqual(original.device, manifest.device) && samePackages(original.packages, manifest.packages) &&
       isDeepStrictEqual(plan.sources, verified.plan.sources), '复验后继与原范围、基线、设备或阶段包不一致');
     current = directory;
-    if (receipt.status === 'FINISHED' && !receipt.failedAssertions && !receipt.blockedBranches &&
+    if (receipt.status === 'FINISHED' && !receipt.failedAssertions && !receipt.blockedBranches && !receipt.retryFrom.deferred?.length &&
         receipt.completedBranches > 0 && receipt.completedBranches === receipt.retryFrom.branches.length * 2) {
       const audit = await auditRun(directory, { ...options, persist: false });
       if (!audit.globalProblems.length && !branchesNeedingRetry(plan, audit, receipt).length) source = directory;

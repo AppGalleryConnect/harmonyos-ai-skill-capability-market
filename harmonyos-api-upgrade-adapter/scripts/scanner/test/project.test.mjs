@@ -1,14 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { temporaryDirectory } from '../../shared/test/helpers/temp-dir.mjs';
 import fs from 'node:fs';
-import { mkdtemp, mkdir, writeFile, symlink, realpath, rm } from 'node:fs/promises';
-import os from 'node:os';
+import { mkdir, writeFile, symlink, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { canonicalSourceFile, loadProject, locationInsideScanDirs } from '../core/project.mjs';
 
 test('tool directories are pruned while backups and business sources remain unless explicitly excluded', async t => {
-  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'source-exclusions-')));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await realpath(await temporaryDirectory(t, 'source-exclusions-'));
   await writeFile(path.join(root, 'build-profile.json5'), '{app:{products:[{name:"default"}]},modules:[{name:"entry",srcPath:"entry"},{name:"registered",srcPath:".agents/registered"}]}');
   for (const module of ['entry', path.join('.agents', 'registered')]) {
     await mkdir(path.join(root, module, 'src', 'main'), { recursive: true });
@@ -29,8 +28,7 @@ test('tool directories are pruned while backups and business sources remain unle
 });
 
 test('repeated source aliases use bounded physical lookups and preserve Windows path identity', async t => {
-  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'source-path-index-')));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const root = await realpath(await temporaryDirectory(t, 'source-path-index-'));
   const sources = path.join(root, 'sources'), alias = path.join(root, 'alias');
   await mkdir(sources);
   const files = Array.from({ length: 1000 }, (_, i) => path.join(sources, `A${i}.ts`));
@@ -48,8 +46,8 @@ test('repeated source aliases use bounded physical lookups and preserve Windows 
   assert.equal(canonicalSourceFile(windows, windowsFile.split(path.win32.sep).join('/'), 'win32'), windowsFile);
 });
 
-test('loads full module context but restricts emitted locations to scan dirs', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'harmony-scan-project-'));
+test('loads full module context but restricts emitted locations to scan dirs', async t => {
+  const root = await temporaryDirectory(t, 'harmony-scan-project-');
   await writeFile(path.join(root, 'build-profile.json5'), `{
     app: { products: [{ name: 'default', compatibleSdkVersion: '12' }] },
     modules: [{ name: 'entry', srcPath: './entry' }, { name: 'feature', srcPath: './feature' }],
@@ -67,8 +65,8 @@ test('loads full module context but restricts emitted locations to scan dirs', a
   assert.equal(locationInsideScanDirs(project, 'entry/src/main/ets/Missing.ets:1'), false);
 });
 
-test('dependency, build and test directories never enter source discovery or result scope', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'harmony-excluded-source-'));
+test('dependency, build and test directories never enter source discovery or result scope', async t => {
+  const root = await temporaryDirectory(t, 'harmony-excluded-source-');
   await writeFile(path.join(root, 'build-profile.json5'), '{app:{products:[{name:"default"}]},modules:[{name:"entry",srcPath:"entry"}]}');
   await mkdir(path.join(root, 'entry/src/main'), { recursive: true });
   await writeFile(path.join(root, 'entry/src/main/module.json5'), '{module:{type:"entry"}}');
@@ -83,8 +81,8 @@ test('dependency, build and test directories never enter source discovery or res
   assert.equal(locationInsideScanDirs(project, 'entry/build/A.ets:1'), false);
 });
 
-test('module build profiles identify the missing project root without widening scope', async () => {
-  const module = await mkdtemp(path.join(os.tmpdir(), 'module-only-'));
+test('module build profiles identify the missing project root without widening scope', async t => {
+  const module = await temporaryDirectory(t, 'module-only-');
   await writeFile(path.join(module, 'build-profile.json5'), '{apiType:"stageMode",targets:[{name:"default"}]}');
   await assert.rejects(loadProject(module, 'default'), error => {
     assert.equal(error.code, 'PROJECT_ROOT_INVALID');

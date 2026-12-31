@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { temporaryDirectory } from '../../shared/test/helpers/temp-dir.mjs';
+import { writeFile } from 'node:fs/promises';
 import { runProcess } from '../../shared/platform/process.mjs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEPRECATED_HEADERS, stringifyCsv, UPGRADE_HEADERS, hyperlink, titleText } from '../../shared/format/csv.mjs';
@@ -14,8 +14,8 @@ async function run(command, args) {
   return { ...result, code: result.exitCode };
 }
 
-test('counts documented no-adaptation rows as covered through scan JSON', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'scanner-golden-audit-'));
+test('counts documented no-adaptation rows as covered through scan JSON', async t => {
+  const root = await temporaryDirectory(t, 'scanner-golden-audit-');
   const golden = path.join(root, 'golden.csv');
   const actual = path.join(root, 'actual.csv');
   const scanJson = path.join(root, 'apiChange.scan.json');
@@ -47,8 +47,7 @@ test('counts documented no-adaptation rows as covered through scan JSON', async 
 
 for (const mode of ['upgrade', 'deprecated']) {
   test(`${mode} golden comparison checks reduced CSV multiplicity and uses complete JSON identities`, async t => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'reduced-golden-中文 '));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    const root = await temporaryDirectory(t, 'reduced-golden-中文 ');
     const golden = path.join(root, 'golden.csv'), actual = path.join(root, 'actual.csv'), scanJson = path.join(root, 'scan.json');
     const headers = mode === 'upgrade' ? UPGRADE_HEADERS : DEPRECATED_HEADERS;
     const findings = [1, 8].map(Column => ({
@@ -94,8 +93,8 @@ for (const mode of ['upgrade', 'deprecated']) {
   });
 }
 
-test('golden comparison strips a native absolute project root and preserves line and column',async()=>{
-  const root=await mkdtemp(path.join(os.tmpdir(),'golden spaces 中文-'));
+test('golden comparison strips a native absolute project root and preserves line and column', async t => {
+  const root=await temporaryDirectory(t, 'golden spaces 中文-');
   const golden=path.join(root,'golden.csv'),actual=path.join(root,'actual.csv');
   const row={'Api Definition':'api(): void',Language:'ArkTS','Changed in SDK':'26',Title:'变更','Code Location':'entry/A.ets:12:4','Change Type':'API Behavior Change'};
   const absolute=path.join(root,'entry/A.ets')+':12:4';

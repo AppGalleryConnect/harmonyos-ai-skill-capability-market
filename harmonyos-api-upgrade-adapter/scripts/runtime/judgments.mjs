@@ -32,6 +32,7 @@ export function judgmentTemplate(manifest, plan, audit) {
       if (perImage && cp.branchId && !audit.phases[phase][c.id].branches?.[cp.branchId]?.valid) continue;
       result.reviews.push({ phase, caseId: c.id, captureId: cp.captureId,
       screenshot: cp.screenshot, layoutTree: cp.layoutTree, screenshotSha256: cp.screenshotSha256, layoutSha256: cp.layoutSha256,
+      ...(manifest.layoutWitnessRequired ? { layoutWitness: { attribute: '', value: '', bounds: '' } } : {}),
       status: 'UNVERIFIED', reviewedAt: null, imageObservation: '', layoutObservation: '',
       ...(perImage && c.capturePoints.find(p => p.id === cp.captureId)?.region === 'target' ? { targetFullyVisible: false } : {}) });
     }
@@ -72,7 +73,7 @@ export function pairedReviewInputs(template, plan) {
 }
 
 const observationGroups = [
-  ['reviews', ['phase', 'caseId', 'captureId'], ['imageObservation', 'layoutObservation', 'targetFullyVisible']],
+  ['reviews', ['phase', 'caseId', 'captureId'], ['imageObservation', 'layoutObservation', 'layoutWitness', 'targetFullyVisible']],
   ['checks', ['phase', 'caseId', 'assertionId'], ['status', 'difference', 'reason', 'allowedDifferenceIds']],
   ['pageChecks', ['caseId', 'branchId'], ['difference', 'reasonCode', 'reason', 'stageExpectationsMet', 'allowedDifferenceIds']]
 ];
@@ -184,6 +185,10 @@ export async function submitJudgments(root, source, options = {}) {
   }
   const audit = await auditRun(root, { ...options, judgmentsInput: submitted, persist: false });
   const errors = [];
+  if (manifest.layoutWitnessRequired) for (const review of submitted.reviews.filter(r => r.status === 'REVIEWED')) {
+    const capture = audit.phases[review.phase]?.[review.caseId]?.captures.find(cp => cp.captureId === review.captureId);
+    if (!capture?.layoutWitnessVerified) errors.push(`${review.phase}/${review.caseId}/${review.captureId}: layoutWitness 与本张布局的节点属性/bounds 不匹配`);
+  }
   for (const check of submitted.pageChecks.filter(c => c.difference !== 'UNVERIFIED')) {
     const match = audit.pageComparisons.find(item => item.caseId === check.caseId && item.branchId === check.branchId);
     if (match?.difference !== check.difference || check.stageExpectationsMet && !match.stageExpectationsMet)

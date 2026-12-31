@@ -6,6 +6,7 @@ import { preflight } from './preflight.mjs';
 import { installAndVerify, requireCommandSuccess } from './install.mjs';
 import { workerArgs, toolWorkingDirectory } from './runs.mjs';
 import { runProcess } from '../shared/platform/process.mjs';
+import { startupLayoutSamples } from './before-case-design.mjs';
 
 export async function observeBefore(config, evidenceDirectory, { invoke = runProcess } = {}) {
   requireValue(config?.mode === 'COMPARE' && textValue(config.packagesDirectory) && textValue(config.device?.instance),
@@ -40,13 +41,22 @@ export async function observeBefore(config, evidenceDirectory, { invoke = runPro
     const request = path.join(output, 'request.json');
     await writeJson(request, { output, device: config.device, hdc: config.hdc, package: pkg }, true);
     requireCommandSuccess(await command(result.preflight.python, workerArgs('observe-before', request)), '观察原包页面');
-    const layout = await readJson(path.join(output, 'layout.json'));
-    requireValue(layout && typeof layout === 'object' && !Array.isArray(layout), '原包布局树无效');
     result.evidence = {};
-    for (const name of ['layout.json', 'screen.jpeg']) result.evidence[name] = await fingerprint(path.join(output, name));
+    for (const name of [...startupLayoutSamples, 'layout.json']) {
+      try {
+        const file = await inside(output, name), layout = await readJson(file);
+        requireValue(layout && typeof layout === 'object' && !Array.isArray(layout), '原包布局树无效');
+        result.evidence[name] = await fingerprint(file);
+      } catch (error) {
+        if (error.code !== 'ENOENT' || name === 'layout.json') throw error;
+      }
+    }
+    result.evidence['screen.jpeg'] = await fingerprint(await inside(output, 'screen.jpeg'));
     result.status = 'OBSERVED';
   } catch (error) {
     result.status = 'BLOCKED'; result.reason = error.message;
+    if (/10106102|screen is locked|unlock screen failed|设备.*锁屏/i.test(error.message))
+      result.reasonCode = 'DEVICE_LOCKED';
   }
   await writeJson(file, result);
   return { ...result, file };

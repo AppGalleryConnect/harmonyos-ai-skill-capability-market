@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { matchesLayoutWitness, requireCaptureReview } from '../../runtime/visual-review.mjs';
 import { assertionInputs } from '../../runtime/assertion-inputs.mjs';
 import { pairedReviewInputs } from '../../runtime/judgments.mjs';
 
@@ -36,4 +37,19 @@ test('存在性比较在冻结时核对两阶段和嵌套实际值，不猜测�
   assert.throws(() => assertionInputs(c, program), /c.*a.*after.*opened.*布尔/);
   assertion.afterExpected.opened = true;
   assert.equal(assertionInputs(c, program).length, 1);
+});
+
+test('新版逐图观察以同一个布局节点的真实属性和位置为依据', () => {
+  const layout = { children: [{ attributes: { text: '已保存', bounds: '[5,5][95,55]' } },
+    { attributes: { text: '取消', bounds: '[5,95][95,145]' } }] };
+  const witness = { attribute: 'text', value: '已保存', bounds: '[5,5][95,55]' };
+  assert.equal(matchesLayoutWitness(layout, witness), true);
+  assert.equal(matchesLayoutWitness(layout, { ...witness, bounds: '[5,95][95,145]' }), false);
+  assert.equal(matchesLayoutWitness(layout, undefined), false);
+  const review = { phase: 'after', caseId: 'save', captureId: 'target', status: 'REVIEWED', screenshotSha256: 'image',
+    layoutSha256: 'tree', reviewedAt: new Date().toISOString(), imageObservation: '已保存', layoutObservation: '保存结果可见' };
+  const judgments = { reviewer: 'tester', reviews: [review] };
+  const capture = { captureId: 'target', screenshotSha256: 'image', layoutSha256: 'tree', time: 1, layoutWitnessVerified: false };
+  assert.throws(() => requireCaptureReview(judgments, 'after', 'save', capture), /节点属性/);
+  assert.equal(requireCaptureReview(judgments, 'after', 'save', { ...capture, layoutWitnessVerified: true }), review);
 });

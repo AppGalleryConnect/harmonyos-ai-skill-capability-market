@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { bundledScanVersions, resolveScanVersion } from '../platform/scan-versions.mjs';
-import { compareConfigurationVersions, compareHarmonyVersions } from '../platform/version.mjs';
+import { bundledScanVersions, publishedScanVersions, resolveScanVersion } from '../platform/scan-versions.mjs';
+import { compareConfigurationVersions } from '../platform/version.mjs';
 
-test('version guide lists exactly the thirty supported API13+ versions in chronological order', async () => {
+test('version guide lists 32 published SDK stages with continuous numbering and sorted versions', async () => {
   const guide = await readFile(new URL('../../../references/common/sdk-versions.md', import.meta.url), 'utf8');
-  const listed = [...guide.matchAll(/^\| \d+ \| `([^`]+)` \|/gm)].map(match => match[1]);
-  assert.deepEqual(listed, [...bundledScanVersions].sort(compareHarmonyVersions));
-  assert.equal(listed.length, 30);
+  const rows = [...guide.matchAll(/^\| (\d+) \| `([^`]+)` \|/gm)];
+  const expected = publishedScanVersions;
+  assert.deepEqual(rows.map(([, , version]) => version), expected);
+  assert.deepEqual(rows.map(([, number]) => Number(number)), Array.from({ length: 32 }, (_, index) => index + 1));
   assert.doesNotMatch(guide, /API\s*12|5\.0\.0\(12\)/i);
 });
 

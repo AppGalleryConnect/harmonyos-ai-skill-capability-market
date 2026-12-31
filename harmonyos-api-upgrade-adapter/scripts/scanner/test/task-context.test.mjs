@@ -30,12 +30,15 @@ test('one initialized task retains two failed scans and both engineering deliver
   const task=await execute(['init-task','--task-root',root,'--project',projects[0],'--project',projects[1]]);
   const fixtureRoot=new URL('./fixtures/delivery/',import.meta.url);
   const sample=JSON.parse(await readFile(new URL('passwordinput-task.json',fixtureRoot),'utf8'));
+  // 原始 CSV 与 shared runtime 夹具同源，只保留一份；字节哈希校验保持不变。
+  const sourceCsvBytes={'passwordinput-app.csv':await readFile(new URL('../../shared/test/fixtures/runtime/scan-app.csv',import.meta.url)),
+    'passwordinput-har.csv':await readFile(new URL('../../shared/test/fixtures/runtime/scan-library.csv',import.meta.url))};
   for(const config of sample.projects) await assert.rejects(execute(['scan','--mode','upgrade','--task',task.taskFile,
     '--project',path.join(root,config.projectKey),'--project-type',config.projectType,'--scan-module',config.module,
     '--sdk',path.join(root,'missing-sdk'),'--from','22','--to','26']),{code:'SDK_ROOT_INVALID'});
   const originals=[];
   for(const config of sample.projects) {
-    const project=path.join(root,config.projectKey),bytes=await readFile(new URL(config.sourceCsv,fixtureRoot));
+    const project=path.join(root,config.projectKey),bytes=sourceCsvBytes[config.sourceCsv];
     assert.equal(sha256(bytes),config.sha256);
     assert.equal(parseCsv(bytes.toString('utf8').replace(/^\ufeff/, '')).rows.length,config.records);
     const csv=path.join(root,config.sourceCsv);await writeFile(csv,bytes);

@@ -1,3 +1,5 @@
+import { parseJson5 } from '../shared/format/json5.mjs';
+import { comparisonBasis } from '../shared/platform/comparison-basis.mjs';
 import { assertionInputs } from './assertion-inputs.mjs';
 import { copyFile, mkdir, readFile, mkdtemp, rename, rm, lstat, realpath, writeFile } from 'node:fs/promises';
 import { runtimeLocations } from './source-location.mjs';
@@ -12,9 +14,10 @@ import { verifyPageScope } from './page-scope.mjs';
 import { verifySmokeScope } from './smoke-scope.mjs';
 import { verifyInputBasis } from '../shared/platform/input-basis.mjs';
 import { semanticHash, verifySemanticBaseline } from './semantic-baseline.mjs';
-import { samePath, portablePath } from '../shared/platform/paths.mjs';
+import { samePath } from '../shared/platform/paths.mjs';
 import { storeTrialDiagnostic } from './trial-diagnostics.mjs';
 
+export { comparisonBasis };
 export const CASE_FORMAT = 'operations-v1';
 export const caseFile = (id, format) => path.join('scripts', id + (format === CASE_FORMAT ? '.json' : '.py'));
 const installedWorker = fileURLToPath(new URL('./python/worker.py', import.meta.url));
@@ -22,18 +25,7 @@ const physicalOrDeclared = async file => realpath(file).catch(error=>{ if(error.
 export const toolWorkingDirectory = path.dirname(installedWorker);
 export const workerArgs = (...args) => ['-I', '-B', installedWorker, ...args];
 
-export function comparisonBasis(packages, mode) {
-  if (mode !== 'COMPARE' || !packages.before || !packages.after) return null;
-  const before = packages.before.rawIdentity, after = packages.after.rawIdentity;
-  const sameTarget = before.target === after.target;
-  return { kind: sameTarget ? 'SAME_TARGET_REPAIR' : 'TARGET_CHANGE',
-    beforeTarget: before.target, afterTarget: after.target,
-    beforeCompatible: before.compatible, afterCompatible: after.compatible,
-    reason: sameTarget ? '两个真实阶段包的target相同；本次证明源码/配置修复前后效果，不证明target升级效果。'
-      : '两个真实阶段包的target不同；结果只适用于本次设备系统及已触发的行为条件。' };
-}
-
-// 调用时机由U06控制；归档副本只写一次，不负责构建或签名。
+// 调用时机由第 6 步控制；归档副本只写一次，不负责构建或签名。
 export async function archivePackage(directory, phase, { trialDiagnostics = [], ...input }) {
   requireValue(['before', 'after'].includes(phase), '未知阶段');
   requireValue(input.phase === phase && input.build?.exitCode === 0 && textValue(input.build.command) &&
@@ -63,6 +55,8 @@ export async function archivePackage(directory, phase, { trialDiagnostics = [], 
     const bytes = await readFile(input.build.receipt), receipt = JSON.parse(bytes.toString('utf8'));
     const succeeded = stage => stage?.status === 'SUCCEEDED' && stage.exitCode === 0 && !stage.error && !stage.signal && !stage.timedOut;
     const installReady = receipt.install?.status === 'SKIPPED' || succeeded(receipt.install);
+    if (receipt.gradle) requireValue(succeeded(receipt.gradle) && receipt.kmp?.status === 'VERIFIED' &&
+      receipt.kmp.product === input.product, '阶段包与 Kotlin/Native 构建或 product 不一致');
     requireValue(receipt.status === 'BUILD_SUCCEEDED' && succeeded(receipt.build) && installReady &&
       samePath(await realpath(receipt.cwd), await realpath(input.build.cwd)), '阶段包构建回执不成功或工程不一致');
     const basis = await verifyInputBasis(receipt.inputBasis);
@@ -71,7 +65,7 @@ export async function archivePackage(directory, phase, { trialDiagnostics = [], 
       requireValue(baseline.schemaVersion === 1 && baseline.sha256 === semanticHash(baseline.units) &&
         Date.parse(baseline.createdAt) <= Date.parse(receipt.build.startedAt), '测试语义基线必须在阶段构建前冻结');
       if (phase === 'before') for (const file of baseline.sourceFiles) requireValue(basis.some(item => samePath(item.file, file.path) && item.hash === file.sha256), '语义冻结后原始调用源码已变化或未纳入before构建');
-      await import('node:fs/promises').then(fs => fs.writeFile(path.join(staging, 'semantic-baseline.json'), bytes, { flag: 'wx' }));
+      await import('node:fs/promises').then(fs => fs.writeFile(path.join(staging, 'semantic-baseline.json'), bytes, { flag: 'wx', mode: 0o600 }));
       semanticBaseline = { path: path.join(phase, 'semantic-baseline.json'), sha256: sha256(bytes) };
     }
 
@@ -81,13 +75,13 @@ export async function archivePackage(directory, phase, { trialDiagnostics = [], 
       const hash = await fingerprint(artifact.path), physical = await realpath(artifact.path);
       requireValue(receipt.artifacts.some(item => samePath(item.file, physical) && item.hash === hash), '阶段包与本次构建产物不一致');
     }
-    await import('node:fs/promises').then(fs => fs.writeFile(path.join(staging, 'build-receipt.json'), bytes, { flag: 'wx' }));
+    await import('node:fs/promises').then(fs => fs.writeFile(path.join(staging, 'build-receipt.json'), bytes, { flag: 'wx', mode: 0o600 }));
     buildBinding = { receipt: path.join(phase, 'build-receipt.json'), sha256: sha256(bytes),
       files: basis.map(item => ({ file: item.file, hash: item.hash })), artifacts: receipt.artifacts };
   }
   for (const [index, entry] of physicalInputs.entries()) {
     const bytes = await readFile(entry), name = path.join('inputs', `${index}-${path.basename(entry)}`);
-    await import('node:fs/promises').then(fs => fs.writeFile(path.join(staging, name), bytes, { flag: 'wx' }));
+    await import('node:fs/promises').then(fs => fs.writeFile(path.join(staging, name), bytes, { flag: 'wx', mode: 0o600 }));
     inputs.push({ path: entry, sha256: sha256(bytes), snapshot: path.join(phase, name) });
   }
   const files = [];
@@ -103,6 +97,18 @@ export async function archivePackage(directory, phase, { trialDiagnostics = [], 
     files.push({ path: path.join(phase, name), sha256: sha256(source), signed: artifact.signed === true });
   }
   requireValue(rawIdentity?.bundle === input.package && rawIdentity.ability === input.ability, '归档主包身份与声明不一致');
+  if (input.target === 'FROM_PACKAGE') {
+    requireValue(phase === 'before' && input.original && buildBinding && rawIdentity.targetApi,
+      'FROM_PACKAGE 仅用于有构建回执且 pack.info 提供 target API 的原始 before 包');
+    const profile = await realpath(path.join(input.build.cwd, 'build-profile.json5'));
+    const snapshot = inputs.find(item => samePath(item.path, profile));
+    requireValue(snapshot, '实测原包需要绑定根 build-profile.json5');
+    const { app } = parseJson5(await readFile(path.join(staging, path.relative(phase, snapshot.snapshot)), 'utf8'));
+    const products = app?.products?.filter(item => item.name === input.product);
+    requireValue(products?.length === 1 && products[0].targetSdkVersion == null && app.targetSdkVersion == null,
+      'FROM_PACKAGE 需要唯一且未显式配置 target 的原始 product');
+    input = { ...input, target: String(rawIdentity.targetApi), targetSource: 'pack.info' };
+  }
   checkDeclaration(rawIdentity, input);
   const buildLog = await readFile(input.build.log);
   if (buildBinding) {
@@ -115,7 +121,7 @@ export async function archivePackage(directory, phase, { trialDiagnostics = [], 
     beforeTrialDiagnostics.push(await storeTrialDiagnostic(diagnostic, path.join(phase, 'before-trial-diagnostics'), async (name, bytes) => {
       const dest = await inside(staging, path.relative(phase, name));
       await mkdir(path.dirname(dest), { recursive: true });
-      await writeFile(dest, bytes, { flag: 'wx' });
+      await writeFile(dest, bytes, { flag: 'wx', mode: 0o600 });
     }));
   }
   const result = { ...input, ...(beforeTrialDiagnostics.length ? { beforeTrialDiagnostics } : {}),
@@ -134,15 +140,24 @@ export async function freezeRun(directory, plan, { scripts, packagesDirectory, m
   requireValue(['COMPARE', 'AFTER_ONLY'].includes(mode), '测试方式必须明确');
   if (plan.routeMap.pageComparison) requireValue(mode === 'COMPARE', '页面前后对比只支持COMPARE');
   await verifyPageScope(plan);
-  await verifySmokeScope(plan);
+  const omitted = await verifySmokeScope(plan, { requireModified: true });
+  const bindings = plan.spec.smoke?.bindings ?? [];
+  requireValue(regression || !bindings.some(b=>b.regressionSubset), '复验子集须通过定点复验入口生成');
+  requireValue(!bindings.length || bindings.some(b=>b.rowIds.length), '没有计划执行行，跳过设备运行');
+  function checkBaseline(bytes) {
+    requireValue(bindings.every(b=>!b.baselineSha256 || b.baselineSha256===sha256(bytes)), '执行子集必须沿用原始语义基线');
+    const baseline=JSON.parse(bytes);
+    for (const key of omitted) requireValue(Object.hasOwn(baseline.units,key),`原基线缺少授权行 ${key}`);
+    verifySemanticBaseline(baseline,plan,omitted);
+  }
   if (plan.spec.smoke) requireValue(mode === plan.spec.smoke.mode, '执行方式与冒烟授权不一致');
   requireValue(device && textValue(device.serial) && textValue(device.api) && textValue(device.instance) &&
     ['emulator', 'physical'].includes(device.kind) && textValue(python) && textValue(hdc), '缺少明确设备/运行环境');
   const independentBytes = semanticBaselineFile ? await readFile(semanticBaselineFile) : null;
   const independent = independentBytes && JSON.parse(independentBytes);
   if (independent) {
-    requireValue(mode === 'COMPARE' && independent.schemaVersion === 2, '独立业务判据只用于新前后对比');
-    verifySemanticBaseline(independent, plan);
+    requireValue(mode === 'COMPARE' && [2, 3].includes(independent.schemaVersion), '独立业务判据只用于新前后对比');
+    checkBaseline(independentBytes);
     if (independent.before.observationSha256) requireValue(['serial', 'api', 'kind', 'instance'].every(key => independent.before.device[key] === device[key]),
       '执行设备与原包观察实例不一致');
   }
@@ -161,7 +176,10 @@ export async function freezeRun(directory, plan, { scripts, packagesDirectory, m
   await mkdir(root, { recursive: false });
   const hashes = {}, packages = {}, packageIssues = [];
   const locations = new Map();
-  for (const binding of plan.spec.smoke?.bindings ?? []) locations.set(binding.sourceId, await runtimeLocations(binding.projectPath));
+  for (const binding of plan.spec.smoke?.bindings ?? []) {
+    const source = plan.sources.find(item => item.sourceId === binding.sourceId);
+    locations.set(binding.sourceId, await runtimeLocations(binding.projectPath, { taskFile: binding.taskFile, projectKey: binding.projectKey, source, allowMissing: true }));
+  }
   const bindingFor = (route, sourceId) => {
     const bindings=plan.spec.smoke.bindings.filter(binding=>route.rowRefs.some(ref=>ref.sourceId===binding.sourceId));
     const binding=sourceId ? bindings.find(binding=>binding.sourceId===sourceId) : bindings[0];
@@ -170,7 +188,7 @@ export async function freezeRun(directory, plan, { scripts, packagesDirectory, m
   };
   async function save(name, bytes) {
     const file = await inside(root, name); await mkdir(path.dirname(file), { recursive: true });
-    await import('node:fs/promises').then(fs => fs.writeFile(file, bytes, { flag: 'wx' })); hashes[name] = sha256(bytes);
+    await import('node:fs/promises').then(fs => fs.writeFile(file, bytes, { flag: 'wx', mode: 0o600 })); hashes[name] = sha256(bytes);
   }
   await save('inputs/plan.json', Buffer.from(JSON.stringify(plan, null, 2) + '\n'));
   if (independent) await save(path.join('inputs', 'semantic-baseline.json'), independentBytes);
@@ -184,6 +202,7 @@ export async function freezeRun(directory, plan, { scripts, packagesDirectory, m
     try { pkg = await readJson(path.join(packagesDirectory, phase, 'package.json')); }
     catch (error) {
       if (error.code !== 'ENOENT') throw error;
+      if (omitted.size && bindings.some(b=>b.authorizedRowIds)) throw new Error(`${phase}: 缩小范围缺少已归档的阶段包`);
       packageIssues.push(`${phase}: 缺少已归档的真实阶段包，禁止执行/补造`); continue;
     }
     requireValue(pkg.phase === phase && (phase !== 'before' || pkg.original === true), '阶段包身份错误');
@@ -210,12 +229,12 @@ export async function freezeRun(directory, plan, { scripts, packagesDirectory, m
     if (semanticBaseline) {
       const bytes = await readFile(await inside(packagesDirectory, semanticBaseline.path));
       requireValue(sha256(bytes) === semanticBaseline.sha256, '测试语义基线附件已变化');
-      verifySemanticBaseline(JSON.parse(bytes), plan);
+      checkBaseline(bytes);
       const name = path.join('packages', phase, 'semantic-baseline.json'); await save(name, bytes);
       semanticBaseline = { ...semanticBaseline, path: name };
     }
     if (!independent && plan.spec.smoke?.semanticBaselineRequired && (phase === 'before' || mode === 'AFTER_ONLY'))
-      requireValue(semanticBaseline, '缺少修改前测试语义基线，不能用U08预期替代');
+      requireValue(semanticBaseline, '缺少修改前测试语义基线，不能用第 8 步预期替代');
     let buildBinding = pkg.buildBinding;
     if (buildBinding) {
       const bytes = await readFile(await inside(packagesDirectory, buildBinding.receipt));
@@ -247,6 +266,7 @@ export async function freezeRun(directory, plan, { scripts, packagesDirectory, m
     packages[phase] = { ...pkg, ...(pkg.beforeTrialDiagnostics ? { beforeTrialDiagnostics } : {}),
       ...(semanticBaseline ? { semanticBaseline } : {}), rawIdentity, inputs, artifacts: items, ...(buildBinding ? { buildBinding } : {}), build: { ...pkg.build, log: logName } };
     } catch (error) {
+      if (omitted.size && bindings.some(b=>b.authorizedRowIds)) throw error;
       packageIssues.push(`${phase}: 阶段包附件/身份无效: ${error.message}`);
     }
   }
@@ -254,7 +274,7 @@ export async function freezeRun(directory, plan, { scripts, packagesDirectory, m
     requireValue(packages.before.inputs.length === packages.after.inputs.length && packages.before.inputs.every(item => packages.after.inputs.some(other => samePath(item.path, other.path))), '冒烟前后构建输入集合不对称');
     for (const route of plan.routeMap.routes) for (const evidence of route.sourceEvidence) {
       const binding = bindingFor(route,evidence.sourceId);
-      const file = await physicalOrDeclared(path.resolve(binding.projectPath, portablePath(evidence.path)));
+      const { absolutePath: file } = await locations.get(binding.sourceId)({ path: evidence.path });
       const input = packages.before.inputs.find(item => samePath(item.path, file));
       requireValue(input, '原始白盒源码未纳入before构建输入');
       if (evidence.fileSha256) requireValue(input.sha256===evidence.fileSha256, '原始白盒文件哈希与before不一致');
@@ -264,36 +284,42 @@ export async function freezeRun(directory, plan, { scripts, packagesDirectory, m
   }
   if (plan.spec.smoke) for (const pkg of Object.values(packages)) for (const route of plan.routeMap.routes.filter(r=>!r.blockedReason)) {
     requireValue(route.steps[0].target === pkg.ability || route.steps[0].target === [pkg.module,pkg.ability].join('/'), '冒烟启动目标与真实阶段包Ability不一致');
-    const paths=[...route.sourceEvidence.map(e=>({file:e.path,sourceId:e.sourceId})),...(route.codeAnchors ?? []).flatMap(anchor=>
-      [{ file: anchor.path, location: anchor.path + ':' + anchor.line, sourceId: anchor.sourceId },
-       ...anchor.componentChain.filter(c=>c && typeof c==='object').map(c=>({file:c.path,sourceId:anchor.sourceId}))]),
-      ...(route.targetPage?[{file:route.targetPage,sourceId:route.pageSourceId}]:[])];
-    for(const item of paths) {
-      const binding=bindingFor(route,item.sourceId);
-      const file=await physicalOrDeclared(item.location ? locations.get(binding.sourceId)(item.location).absolutePath : path.resolve(binding.projectPath,portablePath(item.file)));
-      requireValue(pkg.inputs.some(input=>samePath(input.path,file)), '冒烟调用链/页面源码未纳入阶段构建输入');
+    const paths = [...route.sourceEvidence.map(e => ({ path: e.path, sourceId: e.sourceId })),
+      ...(route.codeAnchors ?? []).flatMap(anchor => [
+        { location: anchor.path + ':' + anchor.line, sourceId: anchor.sourceId, rowId: anchor.rowId },
+        ...anchor.componentChain.filter(c => c && typeof c === 'object').map(c => ({ path: c.path, sourceId: anchor.sourceId })),
+      ]),
+      ...(route.targetPage ? [{ path: route.targetPage, sourceId: route.pageSourceId, page: true }] : [])];
+    for (const item of paths) {
+      const binding = bindingFor(route, item.sourceId);
+      const { absolutePath } = await locations.get(binding.sourceId)(item);
+      requireValue(pkg.inputs.some(input => samePath(input.path, absolutePath)), '冒烟调用链/页面源码未纳入阶段构建输入');
     }
   }
   if (plan.spec.smoke) for (const binding of plan.spec.smoke.bindings) {
-    const source=plan.sources.find(source=>source.sourceId===binding.sourceId);
-    const files=[path.join(binding.projectPath,'build-profile.json5'),...source.rows.filter(row=>row.selected &&
-      plan.cases.cases.some(c=>c.assertions.some(a=>a.kind==='functional' && a.rowRefs.some(ref=>ref.sourceId===binding.sourceId && ref.rowId===row.rowId))))
-      .map(row=>locations.get(binding.sourceId)(row.codeLocation).absolutePath)];
-    for(const file of files) {
-      const physical=await physicalOrDeclared(file);
-      for(const pkg of Object.values(packages)) requireValue(pkg.inputs.some(input=>samePath(input.path,physical)), '冒烟阶段构建未包含选中功能行或根配置');
+    const source = plan.sources.find(source => source.sourceId === binding.sourceId);
+    const files = new Set([await physicalOrDeclared(path.join(binding.projectPath, 'build-profile.json5'))]);
+    for (const row of source.rows.filter(row => row.selected &&
+      plan.cases.cases.some(c => c.assertions.some(a => a.kind === 'functional' &&
+        a.rowRefs.some(ref => ref.sourceId === binding.sourceId && ref.rowId === row.rowId))))) {
+      const { absolutePath } = await locations.get(binding.sourceId)({ location: row.codeLocation, rowId: row.rowId });
+      files.add(absolutePath);
+    }
+    for (const physical of files) {
+      for (const pkg of Object.values(packages)) requireValue(pkg.inputs.some(input => samePath(input.path, physical)), '冒烟阶段构建未包含选中功能行或根配置');
     }
   }
   const direct = independent && (!packages.after || packages.after.beforeQualification?.status === 'BASELINE_VERIFIED');
   const manifest = { schemaVersion: 1, ...(direct ? { directExecution: true, ...(mode === 'COMPARE' ? { formalOnly: true } : {}) } :
     mode === 'COMPARE' && plan.spec.smoke ? { requirePairedTrial: true } : {}), caseFormat: CASE_FORMAT, visualReviewVersion: 1, pointBindingVersion: 1, runId, mode, device, python, hdc, packages, packageIssues,
+    ...(independent && plan.spec.smoke.bindings.some(b => b.testContract >= 3) ? { layoutWitnessRequired: true } : {}),
     ...(independent ? { independentBaseline: path.join('inputs', 'semantic-baseline.json'), scenarioAdmissionVersion: 1 } : {}),
     comparisonBasis: comparisonBasis(packages, mode), hashes, createdAt: new Date().toISOString() };
   await writeJson(path.join(root, 'manifest.json'), manifest, true);
   await writeJson(path.join(root, 'manifest-digest.json'), { sha256: await fingerprint(path.join(root, 'manifest.json')) }, true);
   return root;
 }
-export async function verifyRun(root) {
+export async function readSealedRunManifest(root) {
   const seal = await readJson(await inside(root, 'manifest-digest.json'));
   const manifestFile = await inside(root, 'manifest.json');
   const source = await readFile(manifestFile);
@@ -301,8 +327,13 @@ export async function verifyRun(root) {
   const manifest = JSON.parse(source);
   requireValue(manifest.schemaVersion === 1, '运行版本错误');
   requireValue(manifest.caseFormat === undefined || manifest.caseFormat === CASE_FORMAT, '未知冻结用例格式');
+  return manifest;
+}
+
+export async function verifyRun(root) {
+  const manifest = await readSealedRunManifest(root);
   for (const [name, hash] of Object.entries(manifest.hashes)) requireValue(await fingerprint(await inside(root, name)) === hash, `冻结输入发生变化: ${name}`);
   const plan = await readJson(await inside(root, 'inputs/plan.json'));
-  validatePlan(plan, { checkPointBindings: manifest.pointBindingVersion === 1 });
+  validatePlan(plan, { checkPointBindings: manifest.pointBindingVersion === 1, checkNavigation: false });
   return { manifest, plan };
 }

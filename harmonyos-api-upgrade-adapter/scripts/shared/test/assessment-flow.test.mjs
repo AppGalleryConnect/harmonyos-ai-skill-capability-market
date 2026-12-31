@@ -2,15 +2,17 @@ import { prepareRegression } from '../../runtime/regression.mjs';
 import { caseSnapshot } from './fixtures/runtime/plan.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, mkdir, readdir, readFile, writeFile, rm, symlink } from 'node:fs/promises';
+import { element, elements, labeledRows, sectionBody, texts } from './helpers/report-html.mjs';
+import { cp, mkdtemp, mkdir, readdir, readFile, realpath, writeFile, rm, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { main as csv } from '../../csv/cli.mjs';
 import { initTask, importTaskCsv } from '../platform/task-context.mjs';
 import { UPGRADE_HEADERS, stringifyCsv, parseCsv } from '../format/csv.mjs';
-import { singleLineUpgradeDescription } from '../format/upgrade-results.mjs';
+import { formatUpgradeResults, singleLineUpgradeDescription } from '../format/upgrade-results.mjs';
 import { sha256 } from '../io/fs-utils.mjs';
 import { prepareReport } from '../../report/prepare.mjs';
+import { scanScript } from '../../report/scan-controls.mjs';
 import { renderReport } from '../../report/render.mjs';
 import { importAssessment, recordApproval } from '../../csv/assessment.mjs';
 import { withReceiptOutput } from '../../csv/storage.mjs';
@@ -20,21 +22,28 @@ import { taskProject } from '../platform/group-results.mjs';
 import { renderSpec } from '../platform/spec-source.mjs';
 import { fixture as runtimePlan } from './fixtures/runtime/plan.mjs';
 import { createSource } from '../../runtime/contracts.mjs';
-import { taskPageBinding, preparePageScope, verifyPageScope } from '../../runtime/page-scope.mjs';
-import { prepareSmokeScope, verifySmokeScope, taskSmokeBinding } from '../../runtime/smoke-scope.mjs';
+import { taskPageBinding, preparePageScope } from '../../runtime/page-scope.mjs';
+import { prepareSmokeScope, verifySmokeScope } from '../../runtime/smoke-scope.mjs';
 import { observeBefore } from '../../runtime/before-observation.mjs';
+import { checkRecoverySources } from '../../runtime/recovery-preflight.mjs';
 import { archiveFromReceipt, checkBeforeTrials } from '../../runtime/phase-archive.mjs';
-import { renderTestReport } from '../../runtime/report-html.mjs';
+import { renderTestReport, reportResourceUrl } from '../../runtime/report-html.mjs';
 import { auditRun } from '../../runtime/report.mjs';
 import { executeRun } from '../../runtime/execute.mjs';
-import { sealTestSpec } from '../../runtime/semantic-baseline.mjs';
+import { beforeBuildInputs, sealTestSpec, semanticHash, semanticUnits } from '../../runtime/semantic-baseline.mjs';
 import { runBuild } from '../../toolchain/build.mjs';
 import { hap } from './fixtures/runtime/hap.mjs';
 import { generateCaseTemplate } from '../../runtime/generate.mjs';
 import { archivePackage, verifyRun, freezeRun } from '../../runtime/runs.mjs';
 import { taskForOutput, writeTaskRuntimeCsv } from '../../runtime/task-csv.mjs';
+import { main as runtimeCli } from '../../runtime/cli.mjs';
 
 const json = async file => JSON.parse(await readFile(file, 'utf8'));
+const inspectSpec = f => csv(['inspect','--spec',...f.args]);
+const writeDecision = async (f, file, decision) => {
+  const { proposalSha256, reviewSha256 } = await inspectSpec(f);
+  await writeFile(file,JSON.stringify({ proposalSha256, reviewSha256, ...decision }));
+};
 async function fixture(t, { legacy = false, rowCount = 116, toastCount = 14, task: jointTask, projectName = 'app' } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), '评估接收 中文 &-'));
   t.after(() => rm(root, { recursive:true, force:true }));
@@ -54,13 +63,18 @@ async function fixture(t, { legacy = false, rowCount = 116, toastCount = 14, tas
   const input = path.join(root,'input.csv'); await writeFile(input,stringifyCsv(headers,rows));
   const task = jointTask ?? await initTask(root,{projects:[project]});
   const {outputLayout:layout} = await importTaskCsv(task.taskFile,{projectPath:project,mode:'upgrade',inputCsv:input});
+  // This fixture exercises continuation of archived tasks predating the prefilter contract.
+  const legacyTask=JSON.parse(await readFile(task.taskFile,'utf8'));
+  for (const participant of legacyTask.participants) delete participant.assessmentContract;
+  await writeFile(task.taskFile,JSON.stringify(legacyTask));
   const args = ['--task',task.taskFile,'--project',project,'--mode','upgrade'];
   const prepared = await csv(['prepare',...args]);
   if (!prepared.groups.length) return {root,project,task,layout,args,ids:[],draft:{items:[]}};
   const groupId = prepared.groups[0].id, groupFile = path.join(layout.deliveryDirectory,prepared.groups[0].record);
   const draftFile = path.join(root,'assessment.json');
   await csv(['draft-assessment',...args,'--group',groupId,'--output',draftFile]);
-  const draft = await json(draftFile), ids = draft.items[0].rowIds;
+  // 草稿簇骨架按 API 定义聚簇，测试按完整 rowId（从分组文件取）覆写 items。
+  const draft = await json(draftFile), ids = (await json(groupFile)).rowResults.map(row => row.rowId);
   const value = (rowIds,category,outcome,reason) => ({rowIds,category,outcome,reason,compatibility:'target26',evidence:['源码和官方章节已读'],changes:[],next:''});
   draft.items = [value(ids.slice(0,101),'无需适配','NO_CHANGE','普通Text未启用选择菜单'),
     value(ids.slice(101,toastEnd),'可选适配','DECISION_REQUIRED','Toast无背景覆盖，新材质有视觉变化，\n保留原体验或接受新行为'),
@@ -84,7 +98,7 @@ async function approval(f, rowIds=f.ids.slice(101,115), id='accept-toast') {
   const item={id,groupId:f.groupId,rowIds,action:'ACCEPT_NEW_BEHAVIOR',assessmentSha256:f.received.assessmentSha256};
   const plan=await proposal(f,[{...item,description:'12处Toast对应14条原始行，接受其新材质。'}]);
   const file=path.join(f.root,'approval.json');
-  await writeFile(file,JSON.stringify({plan,answer:'Toast接受新材质',source:'conversation:reply-1',approvedItems:[item]}));
+  await writeDecision(f,file,{plan,answer:'Toast接受新材质',source:'conversation:reply-1',approvedItems:[item]});
   await csv(['record-approval',...f.args,'--input',file]);
 }
 async function resolution(f, changes={}) {
@@ -136,6 +150,464 @@ test('legacy spec rendering retains the original draft and approved bytes', () =
   const repair = {approvedItems:[{id:'toast',proposalSha256:hash,answer:'同意接受',source:'reply-1'}]};
   assert.equal(sha256(renderSpec(proposal,{},hash)),'fd56ee04ff8ed63dd98888b495f5f71e25e812f15892bba0844c215159768083');
   assert.equal(sha256(renderSpec(proposal,repair,hash)),'89baed241423b9dbec6146296e64884ffabb4f5dbe82b22b8811cd818e4d0ac6');
+  const version2 = {...proposal,formatVersion:2,assessmentOverview:'\n## 当前评估\n历史逐行依据\n'};
+  assert.equal(sha256(renderSpec(version2,{},hash)),'1be887346a8df7750a46101e35ef70f0e4d115c053b5ebee86c3364258b86a87');
+  assert.equal(sha256(renderSpec(version2,repair,hash)),'cc17f732c7d34d4c63595f35427fd6e59ee1861084f904ae89f99eba38770455');
+  const version3 = {...proposal,formatVersion:3};
+  assert.equal(sha256(renderSpec(version3,{},hash)),'8cf7e2576865acd2836b8fdc4b4dddc2ce84d867626f17b2afeeede1781b40b9');
+  assert.equal(sha256(renderSpec(version3,repair,hash)),'f01014cfab7fc3639df5e934733e2b9ba3fe9f04c26d888a0964fb0fec1366ed');
+  const version4 = {formatVersion:4,context:{project:'app'},summary:'升级提示',items:[
+    {id:'old',changeTitle:'材质变化',changeId:'174',impact:'背景变化',description:'更新背景',
+      action:'APPLY_APPROVED_CHANGE',rowIds:['r'],locationCount:1,expected:'文字完整',acceptance:'无截断'},
+  ],sharedItems:[]};
+  assert.equal(sha256(renderSpec(version4,{})),'c31dbd0a778daff60f37d9d933340162762b9ac23b3a678228d5bd0273a932f2');
+  assert.equal(sha256(renderSpec(version4,{approvedItems:[{id:'old'}]})),'9d07143407fed1040b1bfb4d7ad675d43b5ebbdae318d68572486c9798489342');
+  const version5 = {...version4,formatVersion:5};
+  assert.equal(sha256(renderSpec(version5,{})),'5a381515e0975dd110b2dc71c6e2fb34d4243fc015593fbdb5b2f63b6a97c4ed');
+  assert.equal(sha256(renderSpec(version5,{approvedItems:[{id:'old'}]})),'5bd68d7d0d3142045a87987d6e8a3e07f1ea747c43fdab4024b9e90738ff4b0d');
+});
+
+test('五章规格将单项配置并入做法，部分决定后仅交付所选内容，补充确认另存展示快照', async t => {
+  const f = await imported(t);
+  const versions = path.join(f.root,'versions.json');
+  await writeFile(versions,JSON.stringify({oldTarget:'未显式配置',target:'26.0.0',compatible:'5.1.1(19)',scanFromSource:'compatible'}));
+  await csv(['record-versions',...f.args,'--input',versions]);
+  const plan = path.join(f.layout.deliveryDirectory,'spec.md');
+  const source = path.join(f.root,'plan.json');
+  const input = {
+    summary:'升级食谱应用，保持提示文案完整。',
+    constraints:'覆盖登录页和支付页。', acceptance:'完整构建成功，无新增告警。',
+    items:[{id:'material-keep-app',groupId:f.groupId,rowIds:f.ids.slice(101,115),assessmentSha256:f.received.assessmentSha256,
+      impact:'提示背景随系统版本变化。',description:'关闭应用级材质。',expected:'提示保留旧背景。',
+      acceptance:'深色模式下背景与原设计一致。',action:'APPLY_APPROVED_CHANGE',requiresSharedItems:['metadata'],
+      alternative:{id:'material-accept',action:'ACCEPT_NEW_BEHAVIOR',description:'沿用系统默认材质。',
+        expected:'提示背景使用系统材质。',acceptance:'文字可读，回调只触发一次。'}}],
+    sharedItems:[{id:'metadata',title:'应用级材质开关',description:'在 entry 模块关闭沉浸式材质。'}],
+  };
+  for (const invalid of [
+    {...input,summary:'说明\n\n## 已知缺口\n\n范围外条目'},
+    {...input,items:[{...input.items[0],acceptance:''}]},
+    {...input,items:[{...input.items[0],alternative:{...input.items[0].alternative,expected:' '}}]},
+  ]) {
+    await writeFile(source,JSON.stringify(invalid));
+    await assert.rejects(csv(['prepare-spec',...f.args,'--input',source,'--output',plan]),/summary|acceptance|expected/);
+  }
+  await writeFile(source,JSON.stringify(input));
+  const first = await csv(['prepare-spec',...f.args,'--input',source,'--output',plan]);
+  const draft = await readFile(plan,'utf8');
+  const chapters = ['1 需求概述','2 升级范围与约束','3 适配方案','4 工程验收标准','5 测试建议'];
+  assert.deepEqual([...draft.matchAll(/^## (.+)$/gm)].map(match=>match[1]),chapters);
+  assert.ok(draft.endsWith(first.decisionSummary));
+  assert.ok(draft.indexOf(input.summary)<draft.indexOf('## 2 升级范围与约束'));
+  assert.match(draft,/原配置.*未显式配置/);
+  assert.match(draft,/原包.*待核实/);
+  assert.match(draft,/### 3\.1 材质变化（CHM）[\s\S]*提示背景随系统版本变化/);
+  assert.doesNotMatch(draft,/### 3\.\d 应用级材质开关/);
+  assert.equal(first.decisionOptions.sharedItems[0].section,first.decisionOptions.items[0].section);
+  assert.equal(first.reviewSha256,sha256(draft));
+  assert.match(draft,/应用级材质开关/);
+  assert.match(draft,/提示保留旧背景[\s\S]*提示背景使用系统材质/);
+  assert.doesNotMatch(draft,/material-keep-app|material-accept|APPLY_APPROVED_CHANGE|ACCEPT_NEW_BEHAVIOR|已知缺口|方案预期|待决定事项/);
+  assert.equal(first.decisionOptions.items[0].changeTitle,'材质变化');
+  assert.equal(first.decisionOptions.items[0].alternative.id,'material-accept');
+  assert.equal(first.decisionOptions.items[0].alternative.expected,input.items[0].alternative.expected);
+  const approval = path.join(f.root,'answer.json');
+  await writeDecision(f,approval,{plan,answer:'接受新行为，暂缓开关',source:'reply:1',approvedItemIds:['material-accept']});
+  await csv(['record-approval',...f.args,'--input',approval]);
+  const selected = await inspectSpec(f);
+  const baseline = await readFile(plan,'utf8');
+  assert.match(baseline,/接受新行为/);
+  assert.doesNotMatch(baseline,/已批准|待确认|未实施|应用级材质开关|深色模式下背景|提示保留旧背景/);
+  assert.match(baseline,/文字可读，回调只触发一次/);
+  assert.match(selected.decisionSummary,/待确认/);
+  assert.doesNotMatch(selected.decisionSummary,/深色模式下背景|提示保留旧背景|文字可读，回调只触发一次|reply:1|推荐做法|备选做法/);
+  assert.equal(await readFile(selected.decisions.approvedItems[0].plan,'utf8'),draft);
+  assert.equal(selected.decisionOptions.items.length,0);
+  assert.equal(selected.decisionOptions.sharedItems.length,1);
+  const detail = await csv(['inspect','--spec','--item','material-accept',...f.args]);
+  assert.equal(detail.item.acceptance,input.items[0].alternative.acceptance);
+  assert.deepEqual(detail.item.rowIds,input.items[0].rowIds);
+  assert.equal(detail.approval.id,'material-accept');
+  await writeDecision(f,approval,{plan,answer:'不实施材质开关',source:'reply:2',declinedSharedItems:['metadata']});
+  await csv(['record-decision',...f.args,'--input',approval]);
+  const final = await inspectSpec(f);
+  assert.doesNotMatch(final.decisionSummary,/待确认|在 entry 模块关闭沉浸式材质/);
+  assert.doesNotMatch(final.decisionSummary,/应用级材质开关|已批准|未实施/);
+  assert.equal(await readFile(final.decisions.declinedSharedItems[0].plan,'utf8'),selected.decisionSummary);
+  assert.equal(final.decisions.declinedSharedItems[0].specSha256,selected.reviewSha256);
+  assert.deepEqual(final.decisionOptions,{items:[],sharedItems:[]});
+  assert.ok((await readFile(plan,'utf8')).endsWith(final.decisionSummary));
+  const legacyInput = {narrative:'## 已知缺口\n\n范围外说明。\n\n## 验收标准\n\n请确认设备测试范围。',items:[]};
+  await writeFile(source,JSON.stringify(legacyInput));
+  const migrated = await csv(['prepare-spec',...f.args,'--input',source,'--output',path.join(f.layout.deliveryDirectory,'legacy-input.md')]);
+  assert.doesNotMatch(migrated.decisionSummary,/范围外说明|请确认设备测试范围/);
+});
+
+test('同一业务决定只批准一次，按实现范围施工，局部换版保留其余实现', async t => {
+  const f = await imported(t,{rowCount:122,toastCount:20});
+  const rowIds = f.ids.slice(101,121);
+  const implementations = [
+    {title:'常规尺寸',description:'在属性链中指定类型。',rowIds:rowIds.slice(0,13)},
+    {title:'小尺寸',description:'在选项中指定类型并保留 SMALL。',rowIds:rowIds.slice(13)},
+  ];
+  const item = {id:'keep',action:'APPLY_APPROVED_CHANGE',groupId:f.groupId,assessmentSha256:f.received.assessmentSha256,
+    rowIds,implementations,impact:'默认形状改变。',description:'显式设置胶囊形。',expected:'保留原形状。',
+    acceptanceTitle:'按钮外观与交互',acceptance:'文字完整，点击响应正常。'};
+  const input = {summary:'升级后保持原有体验。',acceptance:'完整构建成功。',items:[item],
+    sharedItems:[{id:'sdk',title:'目标版本配置',description:'设置目标版本。',acceptance:'回读目标为 API 20。'}]};
+  const source = path.join(f.root,'input.json');
+  const plan = path.join(f.layout.deliveryDirectory,'spec.md');
+  const prepare = async (data,output=plan) => {
+    await writeFile(source,JSON.stringify(data));
+    return csv(['prepare-spec',...f.args,'--input',source,'--output',output]);
+  };
+  const [normal,small] = implementations;
+  for (const parts of [[],[normal],[normal,normal],[normal,{...small,rowIds:[]}],
+    [normal,{...small,rowIds:[...small.rowIds,rowIds[0]]}],
+    [normal,{...small,rowIds:[...small.rowIds,f.ids[0]]}]]) {
+    await assert.rejects(prepare({...input,items:[{...item,implementations:parts}]}),/implementations/);
+  }
+  await assert.rejects(prepare({...input,items:[{...item,action:'ACCEPT_NEW_BEHAVIOR'}]}),/implementations/);
+  await assert.rejects(prepare({...input,constraints:'本轮验证方式为仅编译构建，按用户决定跳过补充评估。'}),/constraints/);
+  await assert.rejects(prepare({...input,acceptance:input.acceptance+item.acceptance}),/工程级/);
+  const shown = await prepare(input);
+  const draft = await readFile(plan,'utf8');
+  assert.equal(shown.itemCount,1);
+  assert.equal(shown.rowCount,20);
+  assert.equal(shown.decisionOptions.items.length,1);
+  assert.equal(shown.decisionOptions.sharedItems[0].section,'3.1');
+  assert.equal(shown.decisionOptions.items[0].section,'3.2');
+  assert.deepEqual(shown.decisionOptions.items[0].recommended.implementations.map(i=>i.rowCount),[13,7]);
+  assert.match(draft,/### 3\.1 目标版本配置.*待确认/);
+  assert.match(draft,/常规尺寸（13 条）[\s\S]*小尺寸（7 条）/);
+  assert.match(draft,/### 5\.1 按钮外观与交互（对应 3\.2）/);
+  assert.equal(draft.split(item.acceptance).length,2);
+  assert.ok(!draft.includes(rowIds[0]));
+  const decision = {plan,answer:'只批准按钮',source:'reply:button',proposalSha256:shown.proposalSha256};
+  const {groupId,assessmentSha256,action,id} = item;
+  await writeFile(source,JSON.stringify({...decision,approvedItems:[{id,groupId,assessmentSha256,action,rowIds:normal.rowIds}]}));
+  await assert.rejects(csv(['record-approval',...f.args,'--input',source]),/批准范围/);
+  await writeFile(source,JSON.stringify({...decision,approvedItemIds:[id]}));
+  const result = await csv(['record-approval',...f.args,'--input',source]);
+  assert.deepEqual([result.approvedItems,result.approvedSharedItems,result.rowCount],[1,0,20]);
+  const inspect = () => csv(['inspect','--spec','--item',id,...f.args]);
+  const detail = await inspect();
+  assert.deepEqual(detail.item.implementations,implementations);
+  assert.deepEqual(detail.approval.rowIds,rowIds);
+  assert.equal(await readFile(detail.approval.plan,'utf8'),draft);
+  const changed = {...item,implementations:[normal,{...small,description:'换用新样式。'}]};
+  const next = path.join(f.layout.deliveryDirectory,'spec-v2.md');
+  await assert.rejects(prepare({...input,items:[changed]},next),/新.*ID/);
+  await prepare({...input,items:[{...item,id:'next',rowIds:normal.rowIds,implementations:[normal]}]},next);
+  const kept = await inspect();
+  assert.deepEqual(kept.item.implementations,[small]);
+  assert.deepEqual(kept.approval.rowIds,small.rowIds);
+});
+
+test('同一变更的独立业务场景共用标题，单独决定并引用各自验收',async t=>{
+  const f = await unifiedFixture(t);
+  const items = f.items.map(item=>({...item,impact:'背景变化',expected:'信息完整',acceptance:'文字可读'}));
+  const file = path.join(f.root,'scopes.json');
+  const plan = path.join(f.layout.deliveryDirectory,'scopes.md');
+  const prepare = async () => {
+    await writeFile(file,JSON.stringify({summary:'调整提示',acceptance:'构建通过',items}));
+    return csv(['prepare-spec',...f.args,'--input',file,'--output',plan]);
+  };
+  await assert.rejects(prepare(),/implementations.*decisionScope/);
+  items[0].decisionScope='支付结果必须清晰';
+  items[1].decisionScope='登录提示允许使用系统材质';
+  items[1].alternative={id:'accept',action:'ACCEPT_NEW_BEHAVIOR',description:'使用系统材质',expected:'允许背景变化',acceptance:'提示可读'};
+  const shown = await prepare();
+  assert.equal(shown.decisionSummary.match(/^### 3\.1 材质变化/gm).length,1);
+  assert.match(shown.decisionSummary,/#### 3\.1\.1 支付结果必须清晰/);
+  assert.match(shown.decisionSummary,/#### 3\.1\.2 登录提示允许使用系统材质/);
+  assert.deepEqual(shown.decisionOptions.items.map(i=>i.decisionScope),items.map(i=>i.decisionScope));
+  await writeDecision(f,file,{plan,answer:'接受登录提示',source:'reply:login',approvedItemIds:['accept']});
+  await csv(['record-approval',...f.args,'--input',file]);
+  const partial = await inspectSpec(f);
+  assert.deepEqual(partial.decisionOptions.items.map(i=>i.id),[items[0].id]);
+  assert.equal(partial.decisionOptions.items[0].section,'3.1');
+  assert.match(partial.decisionSummary,/支付结果必须清晰/);
+  assert.doesNotMatch(partial.decisionSummary,/登录提示允许使用系统材质|提示可读/);
+  const baseline = await readFile(plan,'utf8');
+  assert.match(baseline,/对应 3\.1）[\s\S]*提示可读/);
+  assert.doesNotMatch(baseline,/支付结果必须清晰|已批准|待确认/);
+  assert.deepEqual(partial.decisions.approvedItems[0].rowIds,items[1].rowIds);
+});
+
+test('拒绝依赖项后仅展示可选做法及其验收标准，换版不能复用已决定的 ID', async t => {
+  const f = await unifiedFixture(t);
+  const shared = {id:'metadata',title:'应用级开关',description:'关闭材质'};
+  const item = {...f.items[1], requiresSharedItems:['metadata'],acceptance:'保持旧外观',
+    alternative:{id:'accept',description:'沿用系统材质',action:'ACCEPT_NEW_BEHAVIOR',acceptance:'新外观下文字清晰'}};
+  const plan = await proposal(f,[item],[shared],'choices.md');
+  const input = path.join(f.root,'choices.json');
+  await writeDecision(f,input,{plan,answer:'不开启共享配置',source:'reply:shared',declinedSharedItems:['metadata']});
+  await csv(['record-decision',...f.args,'--input',input]);
+  const pending = await inspectSpec(f);
+  assert.doesNotMatch(pending.decisionSummary,/保持旧外观|修复调用 1|推荐做法/);
+  assert.match(pending.decisionSummary,/新外观下文字清晰/);
+  assert.equal(pending.decisionOptions.items[0].recommended,undefined);
+  assert.equal(pending.decisionOptions.items[0].alternative.id,'accept');
+  await assert.rejects(proposal(f,[item],[{...shared,title:'局部开关'}],'changed.md'),/新.*ID/);
+  await writeDecision(f,input,{plan,answer:'沿用新材质',source:'reply:accept',approvedItemIds:['accept']});
+  await csv(['record-approval',...f.args,'--input',input]);
+  await assert.rejects(proposal(f,[{...item,alternative:{...item.alternative,acceptance:'扩大验收范围'}}],[shared],'reused.md'),/新.*ID/);
+});
+
+test('局部换版拒绝新项后，其余已批准范围仍可开发验收', async t => {
+  const f = await unifiedFixture(t);
+  const input = path.join(f.root,'partial.json');
+  const shared = {id:'metadata',title:'应用级材质配置',description:'保留原材质'};
+  const plan = await proposal(f,[{...f.items[0],id:'both',rowIds:f.ids.slice(0,2),requiresSharedItems:[shared.id]}],[shared]);
+  await writeDecision(f,input,{plan,answer:'修复两处并保留材质',source:'reply:both',approvedItemIds:['both'],approvedSharedItems:[shared.id]});
+  await csv(['record-approval',...f.args,'--input',input]);
+  const nextPlan = await proposal(f,[{...f.items[0],id:'new'}],[shared]);
+  await writeDecision(f,input,{plan:nextPlan,answer:'暂不实施第一处',source:'reply:first',declinedItems:['new']});
+  await csv(['record-decision',...f.args,'--input',input]);
+  const revised = await inspectSpec(f);
+  assert.deepEqual(revised.decisions.approvedItems[0].rowIds,[f.ids[1]]);
+  assert.doesNotMatch(revised.decisionSummary,/已明确不实施，本次交付评估结果/);
+  assert.match(revised.decisionSummary,/实施修改/);
+  assert.doesNotMatch(revised.decisionSummary,/已批准|待确认|未实施/);
+  assert.match(revised.decisionSummary,/配置.*应用级材质配置/);
+  const retained = await csv(['inspect','--spec','--item','both',...f.args]);
+  assert.deepEqual(retained.item.rowIds,[f.ids[1]]);
+  assert.deepEqual(retained.item.requiresSharedItems,[shared.id]);
+  assert.deepEqual(retained.approval.rowIds,retained.item.rowIds);
+});
+
+test('缺少评估证据的旧任务行不能成为修复选项', async t => {
+  const f = await fixture(t);
+  f.draft.items[1].outcome='EVIDENCE_GAP';
+  await writeFile(f.draftFile,JSON.stringify(f.draft));
+  const received=await csv(['import-assessment',...f.args,'--group',f.groupId,'--input',f.draftFile]);
+  const item={id:'unresolved',description:'缺少运行时证据',action:'APPLY_APPROVED_CHANGE',
+    rowIds:f.draft.items[1].rowIds,groupId:f.groupId,assessmentSha256:received.assessmentSha256};
+  await assert.rejects(proposal(f,[item]),/批准范围/);
+});
+
+test('legacy proposals continue to accept decisions without a displayed proposal hash', async t => {
+  const f = await unifiedFixture(t);
+  const progress = await json(f.layout.progressPath);
+  const repair = progress.decisions.repair;
+  const current = await json(path.join(f.layout.deliveryDirectory,repair.proposal.record));
+  const {formatVersion,...legacy} = current;
+  const bytes = JSON.stringify(legacy,null,2)+'\n', hash = sha256(bytes);
+  const record = path.join(path.dirname(repair.proposal.record),`proposal-${hash}.json`);
+  Object.assign(repair.proposal,{record,sha256:hash});
+  await writeFile(path.join(f.layout.deliveryDirectory,record),bytes);
+  const original = renderSpec(legacy,repair,hash);
+  await writeFile(f.plan,original);
+  await writeFile(f.layout.progressPath,JSON.stringify(progress));
+  const input = path.join(f.root,'legacy-approval.json');
+  await writeFile(input,JSON.stringify({plan:f.plan,answer:'同意旧方案',source:'reply:legacy',approvedItemIds:['item-0']}));
+  const approved = await csv(['record-approval',...f.args,'--input',input]);
+  assert.equal(approved.approvedItems,1);
+  const inspected = await inspectSpec(f);
+  assert.equal(inspected.proposalSha256,hash);
+  assert.match(await readFile(f.plan,'utf8'),/## 用户确认/);
+  assert.equal(await readFile(inspected.decisions.approvedItems[0].plan,'utf8'),original);
+});
+
+test('历史 v5 继续按原稿分次批准，报告不混入未关联改动的进度建议',async t=>{
+  const f = await unifiedFixture(t);
+  const progress = await json(f.layout.progressPath);
+  const repair = progress.decisions.repair;
+  const v5 = await json(path.join(f.layout.deliveryDirectory,repair.proposal.record));
+  v5.formatVersion=5;
+  v5.items[0].acceptance='旧版行为要求只在规格中列出';
+  const bytes = JSON.stringify(v5,null,2)+'\n';
+  const hash=sha256(bytes);
+  const record=path.join(path.dirname(repair.proposal.record),`proposal-${hash}.json`);
+  Object.assign(repair.proposal,{record,sha256:hash});
+  progress.testSuggestions=['旧任务的进度建议'];
+  await writeFile(path.join(f.layout.deliveryDirectory,record),bytes);
+  await writeFile(f.plan,renderSpec(v5,repair,hash));
+  await writeFile(f.layout.progressPath,JSON.stringify(progress));
+  const input=path.join(f.root,'v5-input.json');
+  for (const item of f.items) {
+    const before = await readFile(f.plan,'utf8');
+    await writeFile(input,JSON.stringify({plan:f.plan,proposalSha256:hash,approvedItemIds:[item.id],
+      answer:'同意修改',source:'reply:'+item.id}));
+    await csv(['record-approval',...f.args,'--input',input]);
+    const state=await inspectSpec(f);
+    assert.equal(state.reviewSha256,undefined);
+    assert.equal(await readFile(state.decisions.approvedItems.at(-1).plan,'utf8'),before);
+    assert.match(state.decisionSummary,/已批准实施修改/);
+  }
+  await f.render();
+  const followUp=sectionBody((await assertUnified(f)).html, 'follow-up-title');
+  assert.doesNotMatch(followUp,/旧任务的进度建议/);
+  assert.doesNotMatch(followUp,/旧版行为要求只在规格中列出/);
+});
+
+test('the displayed spec binds approval, recovery and changed versions to their exact scope', async t => {
+  const f = await unifiedFixture(t);
+  const [first,second] = f.items;
+  const shared = {id:'target',description:'default product 目标升到 26，最低兼容保持原值'};
+  const plan = path.join(f.layout.deliveryDirectory,'spec.md');
+  const source = path.join(f.root,'show-plan.json');
+  await writeFile(source,JSON.stringify({narrative:'仅编译构建。',items:f.items,sharedItems:[shared]}));
+  const prepared = await csv(['prepare-spec',...f.args,'--input',source,'--output',plan]);
+  const shown = await inspectSpec(f);
+  const original = await readFile(plan,'utf8');
+  const heading = '# app 行为变更适配方案\n\n';
+  assert.equal(shown.output,plan);
+  assert.equal(shown.proposalSha256,prepared.proposalSha256);
+  assert.equal(shown.decisionSummary,prepared.decisionSummary);
+  assert.equal(original,heading+shown.decisionSummary);
+  assert.match(shown.decisionSummary,/2 项变更方案和 1 项共享修改，覆盖 2 条扫描记录/);
+  assert.match(shown.decisionSummary,/## 2 升级范围与约束/);
+  assert.doesNotMatch(shown.decisionSummary,/仅编译构建/);
+  assert.doesNotMatch(original,/## 当前评估|## 方案项与原始行范围/);
+  assert.equal(original.split(first.description).length,2);
+  assert.deepEqual(shown.decisions,{approvedItems:[],approvedSharedItems:[],declinedItems:[],declinedSharedItems:[]});
+  await assert.rejects(csv(['inspect','--spec','--group',f.groupId,...f.args]),/--spec 仅用于/);
+  await assert.rejects(csv(['inspect','--spec','--mode','upgrade','--project',f.project]),/--task/);
+  const draft = id => csv(['draft-resolution',...f.args,'--group',f.groupId,'--approval',id,
+    '--output',path.join(f.root,`${id}.json`)]);
+  await assert.rejects(draft(first.id),/当前批准/);
+
+  const input = path.join(f.root,'approved.json');
+  const choice = {plan,answer:'同意第一项和配置升级',source:'reply:partial',approvedItemIds:[first.id],approvedSharedItems:[shared.id]};
+  const request = value => writeFile(input,JSON.stringify(value));
+  const approve = () => csv(['record-approval',...f.args,'--input',input]);
+  const prior = await readFile(f.layout.progressPath);
+  for (const proposalSha256 of [undefined,'0'.repeat(64)]) {
+    await request({...choice,proposalSha256});
+    await assert.rejects(approve(),/proposalSha256/);
+  }
+  assert.deepEqual(await readFile(f.layout.progressPath),prior);
+  await request({...choice,proposalSha256:shown.proposalSha256});
+  const options = {taskFile:f.task.taskFile,projectPath:f.project,mode:'upgrade',input};
+  await assert.rejects(recordApproval(options,{afterProgress:()=>{throw new Error('fixture 中断');}}),/中断/);
+  await assert.rejects(inspectSpec(f),/未同步/);
+  await assert.rejects(draft(first.id),/未同步/);
+  const reply = {plan,proposalSha256:shown.proposalSha256,answer:'也同意第二项',source:'reply:second',approvedItemIds:[second.id]};
+  const secondInput = path.join(f.root,'second-approval.json');
+  await writeFile(secondInput,JSON.stringify(reply));
+  await assert.rejects(csv(['record-approval',...f.args,'--input',secondInput]),/原批准输入/);
+  assert.equal((await approve()).approvedSharedItems,1);
+  const partial = await inspectSpec(f);
+  assert.deepEqual(partial.decisions.approvedItems.map(item=>item.id),[first.id]);
+  assert.deepEqual(partial.decisions.approvedSharedItems.map(item=>item.id),[shared.id]);
+  assert.equal(await readFile(partial.decisions.approvedItems[0].plan,'utf8'),original);
+  assert.match(partial.decisionSummary,/待确认/);
+  assert.ok(partial.followUp);
+  assert.ok(!partial.decisionSummary.includes(first.description));
+  assert.ok(!(await readFile(plan,'utf8')).includes(second.description));
+  await draft(first.id);
+  await assert.rejects(draft(second.id),/当前批准/);
+  await assert.rejects(csv(['record-approval',...f.args,'--input',secondInput]),/reviewSha256/);
+  await writeFile(secondInput,JSON.stringify({...reply,reviewSha256:shown.reviewSha256}));
+  await assert.rejects(csv(['record-approval',...f.args,'--input',secondInput]),/reviewSha256/);
+  await writeFile(secondInput,JSON.stringify({...reply,reviewSha256:partial.reviewSha256}));
+  await assert.rejects(recordApproval({...options,input:secondInput},{afterProgress:()=>{throw new Error('二次中断');}}),/二次中断/);
+  await assert.rejects(inspectSpec(f),/未同步/);
+  await assert.rejects(approve(),/原批准输入/);
+  assert.equal((await csv(['record-approval',...f.args,'--input',secondInput])).approvedItems,1);
+  const complete = await inspectSpec(f);
+  assert.equal(await readFile(complete.decisions.approvedItems[1].plan,'utf8'),partial.decisionSummary);
+  const completedBytes = await readFile(f.layout.progressPath);
+  await approve();
+  assert.deepEqual(await readFile(f.layout.progressPath),completedBytes);
+  assert.deepEqual(complete.decisions.approvedItems.map(item=>item.id),[first.id,second.id]);
+  assert.equal(complete.proposalSha256,shown.proposalSha256);
+  assert.doesNotMatch(complete.decisionSummary,/待确认/);
+
+  const replacement = {...second,id:'item-1-v2',description:'对第二项换用经核对的做法'};
+  const nextPlan = await proposal(f,[first,replacement],[shared],'spec-v2.md');
+  const next = await inspectSpec(f);
+  assert.notEqual(next.proposalSha256,shown.proposalSha256);
+  assert.deepEqual(next.decisions.approvedItems.map(item=>item.id),[first.id]);
+  assert.deepEqual(next.decisions.approvedSharedItems.map(item=>item.id),[shared.id]);
+  assert.match(next.decisionSummary,/对第二项换用经核对的做法[\s\S]*待确认/);
+  assert.doesNotMatch(await readFile(nextPlan,'utf8'),/待确认|对第二项换用经核对的做法/);
+  assert.deepEqual(next.decisionOptions.items.map(item=>item.id),[replacement.id]);
+  const beforeStaleReply = await readFile(f.layout.progressPath);
+  await assert.rejects(csv(['record-approval',...f.args,'--input',secondInput]),/先用prepare-spec/);
+  await request({...reply,plan:nextPlan,approvedItemIds:[replacement.id]});
+  await assert.rejects(approve(),/proposalSha256/);
+  assert.deepEqual(await readFile(f.layout.progressPath),beforeStaleReply);
+  await request({...reply,plan:nextPlan,proposalSha256:next.proposalSha256,reviewSha256:next.reviewSha256,approvedItemIds:[replacement.id]});
+  await approve();
+  await f.render();
+  await assertUnified(f);
+  assert.deepEqual((await inspectSpec(f)).decisions.approvedSharedItems,next.decisions.approvedSharedItems);
+});
+
+test('shared requirements and a new minimum API are checked against the active specification', async t => {
+  const f = await unifiedFixture(t);
+  const [independent,material] = f.items;
+  const appearance = {id:'material',description:'关闭应用级系统材质'};
+  const config = {id:'sdk',description:'default product 升级到 API 26，最低兼容保留 API 12'};
+  const choice = {...material,requiresSharedItems:[appearance.id],
+    alternative:{id:'new-material',action:'ACCEPT_NEW_BEHAVIOR',description:'接受新材质'}};
+  const items = [independent,choice], sharedItems = [appearance,config];
+  for (const requiresSharedItems of [['unknown'],[appearance.id,appearance.id]]) {
+    await assert.rejects(proposal(f,[{...choice,requiresSharedItems}],sharedItems),/requiresSharedItems.*重复或未知/);
+  }
+  const plan = await proposal(f,items,sharedItems,'spec.md');
+  const shown = await inspectSpec(f);
+  const materials = shown.decisionOptions.items.find(item=>item.id===material.id);
+  assert.deepEqual(materials.recommended.requiresSharedItems,[appearance.id]);
+  assert.equal(materials.alternative.requiresSharedItems,undefined);
+  assert.match(shown.decisionSummary,/需同时授权的配置.*共享修改 1/);
+  const input = path.join(f.root,'decision.json');
+  const approve = async (requested, flags={}) => {
+    await writeFile(input,JSON.stringify({plan,proposalSha256:shown.proposalSha256,reviewSha256:(await inspectSpec(f)).reviewSha256,
+      answer:'批准所选',source:'reply:shared',...requested}));
+    return csv([flags.command ?? 'record-approval',...f.args,'--input',input]);
+  };
+  const before = await readFile(f.layout.progressPath);
+  await assert.rejects(approve({approvedItemIds:[material.id],approvedSharedItems:[config.id]}),/缺少共享项批准.*material/);
+  await assert.rejects(approve({approvedItemIds:[material.id],declinedSharedItems:[appearance.id]},{command:'record-decision'}),/缺少共享项批准/);
+  assert.deepEqual(await readFile(f.layout.progressPath),before);
+  await approve({approvedSharedItems:[appearance.id]});
+  const configOnly = await readFile(plan,'utf8');
+  assert.match(configOnly,/关闭应用级系统材质/);
+  assert.doesNotMatch(configOnly,/修复调用|已批准|待确认|接受新材质/);
+  assert.equal((await inspectSpec(f)).decisions.approvedItems.length,0);
+  const remaining = await inspectSpec(f);
+  assert.match(remaining.decisionSummary,/共享依赖.*已生效/);
+  assert.doesNotMatch(remaining.decisionSummary,/需同时授权的配置/);
+  await approve({approvedItemIds:items.map(item=>item.id),approvedSharedItems:[config.id]});
+  const approved = await inspectSpec(f);
+  const snapshot = await readFile(approved.decisions.approvedSharedItems.find(item=>item.id===config.id).plan);
+  const profile = path.join(f.project,'build-profile.json5');
+  const originalProfile = await readFile(profile);
+
+  const upgraded = {id:'sdk-v2',description:'最低兼容 API 12 → API 13，API 12 设备无法安装'};
+  const updatedPlan = await proposal(f,items,[appearance,upgraded],'spec-v2.md');
+  const next = await inspectSpec(f);
+  assert.deepEqual(next.decisions.approvedItems,approved.decisions.approvedItems);
+  assert.deepEqual(next.decisions.approvedSharedItems.map(item=>item.id),[appearance.id]);
+  assert.match(next.decisionSummary,/共享修改 2 · 待确认[\s\S]*API 12 设备无法安装/);
+  await assert.rejects(approve({plan:updatedPlan,approvedSharedItems:[upgraded.id]}),/proposalSha256/);
+  assert.deepEqual(await readFile(profile),originalProfile);
+  const receipt = path.join(f.root,'approval-receipt.json');
+  await writeDecision(f,input,{plan:updatedPlan,answer:'批准升到 API 13',source:'reply:api13',approvedSharedItems:[upgraded.id]});
+  await csv(['record-approval',...f.args,'--input',input,'--receipt-output',receipt]);
+  assert.equal((await json(receipt)).result.approvedSharedItems,1);
+  await writeFile(profile,'{app:{products:[{name:"default",targetSdkVersion:"26.0.0",compatibleSdkVersion:"5.0.1(13)"}]},modules:[{name:"entry",srcPath:"entry"}]}');
+  const versions = path.join(f.root,'versions.json');
+  await writeFile(versions,JSON.stringify({target:'26.0.0',compatible:'5.0.1(13)',oldCompatible:'5.0.0(12)',
+    configurationImplementation:'按新版规格将最低兼容提高到 API 13'}));
+  await csv(['record-versions',...f.args,'--input',versions]);
+  assert.deepEqual(await readFile(approved.decisions.approvedSharedItems.find(item=>item.id===config.id).plan),snapshot);
+  await f.render();
+  const {html} = await assertUnified(f);
+  assert.match(html,/href="[^"]*spec-v2\.md"[^>]*>方案 spec/);
+  assert.deepEqual((await inspectSpec(f)).decisions.approvedSharedItems.map(item=>item.id),[appearance.id,upgraded.id]);
+
+  const changedAppearance = {id:'material-v3',description:'改用新确认的应用级材质开关'};
+  const changedChoice = {...choice,id:'keep-material-v3',requiresSharedItems:[changedAppearance.id],
+    alternative:{...choice.alternative,id:'new-material-v3'}};
+  await proposal(f,[independent,changedChoice],[changedAppearance,upgraded],'spec-v3.md');
+  const latest = await inspectSpec(f);
+  assert.deepEqual(latest.decisions.approvedItems.map(item=>item.id),[independent.id]);
+  assert.deepEqual(latest.decisions.approvedSharedItems.map(item=>item.id),[upgraded.id]);
 });
 
 test('33 Toast rows can approve either choice or decline in one spec with auditable evidence', async t => {
@@ -146,16 +618,26 @@ test('33 Toast rows can approve either choice or decline in one spec with audita
     const alternative = {id:'toast-accept',action:'ACCEPT_NEW_BEHAVIOR',description:'接受新材质'};
     const plan = await proposal(f,[{...scope,...primary,alternative}],[],'spec.md');
     const original = await readFile(plan,'utf8');
-    assert.match(original,/toast-keep.*保留旧材质[\s\S]*toast-accept.*接受新材质/);
-    assert.match(original,/原始行 33 条/);
-    const details = original.split('## 方案项与原始行范围')[1].split('## 共享修改')[0];
-    for (const id of rowIds) assert.equal(details.split(id).length,2);
+    assert.match(original,/推荐做法.*保留旧材质[\s\S]*备选做法.*接受新材质/);
+    assert.match(original,/原始行 33 条，独立代码位置 31 个/);
+    assert.doesNotMatch(original,/完整 rowId|## 当前评估/);
+    const inspectItem = id => csv(['inspect','--spec','--item',id,...f.args]);
+    for (const option of [primary,alternative]) {
+      const details = await inspectItem(option.id);
+      assert.deepEqual(details.item.rowIds,rowIds);
+      assert.deepEqual(details.item.rows.map(row=>row.rowId),rowIds);
+      assert.ok(details.item.rows.every(row=>row.physicalFile && row.apiDefinition.includes('showToast')));
+      assert.equal(details.item.assessmentSha256,scope.assessmentSha256);
+      assert.equal(details.item.action,option.action);
+      assert.equal(details.approval,null);
+    }
+    await assert.rejects(inspectItem('unknown'),/未知行方案做法/);
     assert.equal((await csv(['validate',...f.args])).pendingCount,33);
 
     const input = path.join(f.root,'decision.json');
     const request = {plan,answer:`选择 ${choice}`,source:'conversation:toast-choice'};
     const submit = async (fields, command='record-approval') => {
-      await writeFile(input,JSON.stringify({...request,...fields}));
+      await writeDecision(f,input,{...request,...fields});
       return csv([command,...f.args,'--input',input]);
     };
     const before = await readFile(f.layout.progressPath);
@@ -182,9 +664,16 @@ test('33 Toast rows can approve either choice or decline in one spec with audita
     assert.deepEqual(saved.rowIds,rowIds);
     assert.equal(saved.specSha256,sha256(Buffer.from(original)));
     assert.equal(await readFile(saved.plan,'utf8'),original);
-    const confirmed = (await readFile(plan,'utf8')).split('## 用户确认')[1];
-    assert.match(confirmed,new RegExp(`- ${saved.id} ${choice==='decline' ? '未实施' : '已批准'}`));
-    assert.doesNotMatch(confirmed,/待确认/);
+    assert.deepEqual((await inspectItem(saved.id)).approval,choice==='decline'?null:saved);
+    const confirmed = (await inspectSpec(f)).decisionSummary;
+    if (choice==='decline') {
+      assert.match(confirmed,/仅交付评估结果/);
+      assert.doesNotMatch(confirmed,/保留旧材质|接受新材质/);
+    } else {
+      assert.match(confirmed,choice===primary.id ? /实施修改.*保留旧材质/ : /接受新行为.*接受新材质/);
+      assert.ok(!confirmed.includes(choice===primary.id ? alternative.description : primary.description));
+    }
+    assert.doesNotMatch(confirmed,/待确认|已批准|未实施/);
     assert.deepEqual((await readdir(f.layout.deliveryDirectory)).filter(name=>/^spec.*\.md$/.test(name)),['spec.md']);
 
     const progress = await readFile(f.layout.progressPath);
@@ -202,9 +691,9 @@ test('33 Toast rows can approve either choice or decline in one spec with audita
     assert.equal(verified.reportSourceStatus,'MATCH');
     assert.equal(verified.acceptedNewBehaviorCount,choice===alternative.id ? 33 : 0);
     assert.equal(verified.pendingCount,0);
-    const metric = choice===primary.id ? '获批修复' : '接受新行为';
-    if (choice==='decline') assert.match(html,/明确不实施 33 行/);
-    else assert.match(html,new RegExp(`metric-decisions">${metric} 33 行`));
+    const metric = choice===primary.id ? '已批准实施' : '已批准接受新行为';
+    if (choice==='decline') assert.match(html,/明确不实施 33 处/);
+    else assert.ok(html.includes(metric + ' 33 处'));
     assert.doesNotMatch(html,/无法核对用户决定的方案来源/);
 
     if (choice===alternative.id) {
@@ -214,7 +703,7 @@ test('33 Toast rows can approve either choice or decline in one spec with audita
       assert.equal(updated.plan,replacement);
       assert.equal((await submit({plan:replacement,approvedItemIds:['toast-keep-v2'],answer:'改为保留旧材质'})).rowCount,33);
       assert.equal(await readFile(saved.plan,'utf8'),original);
-      assert.match(await readFile(plan,'utf8'),/toast-accept 已批准/);
+      assert.match(await readFile(plan,'utf8'),/接受新行为.*接受新材质/);
     }
   });
 });
@@ -256,10 +745,9 @@ test('116 rows retain original assessments while 14 rows of 12 Toast calls accep
   assert.equal(verified.acceptedNewBehaviorCount, 14);
   const rows = parseCsv(await readFile(f.layout.adaptedCsv,'utf8')).rows;
   assert.equal(rows.length,116);
-  assert.equal(rows[101]['评估结论'], '可选适配');
-  assert.equal(rows[101]['处理结论'], '无需适配');
-  assert.match(rows[101]['处理说明'],/Toast无背景覆盖[\s\S]*用户明确接受/);
-  assert.match(await readFile(delivered.output,'utf8'),/可选适配<span class="metric-decisions">接受新行为 14 行<\/span><\/dt><dd>14/);
+  assert.ok(rows.slice(0,14).every(row=>row['评估结论']==='可选适配' && row['处理结论']==='无需适配'));
+  assert.match(rows[0]['处理说明'],/Toast无背景覆盖[\s\S]*用户明确接受/);
+  assert.match(await readFile(delivered.output,'utf8'),/已批准接受新行为 14 处/);
 });
 
 test('an assessment with a UTF-8 BOM remains readable from its exact archived bytes', async t => {
@@ -277,7 +765,7 @@ test('resolution drafts enforce the selected approval or review scope', async t 
     action: 'APPLY_APPROVED_CHANGE', assessmentSha256: f.received.assessmentSha256 };
   const plan = await proposal(f, [{ ...item, description: '仅修改两个获批调用' }]);
   const approvalFile = path.join(f.root, 'approval.json');
-  await writeFile(approvalFile, JSON.stringify({ plan, answer: '批准这两个调用', source: 'reply', approvedItems: [item] }));
+  await writeDecision(f, approvalFile, { plan, answer: '批准这两个调用', source: 'reply', approvedItems: [item] });
   await csv(['record-approval', ...f.args, '--input', approvalFile]);
   const output = path.join(f.root, 'apply-draft.json');
   const args = ['draft-resolution', ...f.args, '--group', f.groupId, '--output', output];
@@ -413,19 +901,24 @@ test('delivery verification parses embedded commas/newlines and detects changed 
   const f = await imported(t, { legacy: true }); const rendered = await report(f);
   assert.equal((await csv(['verify',...f.args])).rowCount,116);
   const original = await readFile(f.layout.adaptedCsv), parsed = parseCsv(original.toString());
-  const source = parseCsv(await readFile(f.layout.rawCsv, 'utf8'));
+  const scanBytes = await readFile(f.layout.rawCsv), source = parseCsv(scanBytes.toString('utf8'));
   assert.ok(source.headers.includes('Fixed'));
   assert.ok(!parsed.headers.includes('Fixed'));
   parsed.rows[0]['评估结论'] = '必须适配';
   await writeFile(f.layout.adaptedCsv, stringifyCsv(parsed.headers, parsed.rows));
   await assert.rejects(csv(['verify',...f.args]), /评估结论/);
-  parsed.rows[0]['评估结论'] = '无需适配';
+  parsed.rows[0]['评估结论'] = '可选适配';
   parsed.rows[0]['处理说明']='被更改'; await writeFile(f.layout.adaptedCsv,stringifyCsv(parsed.headers,parsed.rows));
   await assert.rejects(csv(['verify',...f.args]),/CSV|结果表/);
-  await writeFile(f.layout.adaptedCsv,original);
+  const {participant} = await taskProject({taskFile:f.task.taskFile,projectPath:f.project,mode:'upgrade'});
+  const view = await readTaskView(participant,'upgrade',{strict:true});
+  const unsorted = formatUpgradeResults(scanBytes,view.projectedRows);
+  await writeFile(f.layout.adaptedCsv,unsorted);
+  await assert.rejects(csv(['verify',...f.args]), /报告来源结果表路径或字节已变化/);
   const savedProgress=await readFile(f.layout.progressPath), legacy=JSON.parse(savedProgress);
   delete legacy.delivery.reportInputs; await writeFile(f.layout.progressPath,JSON.stringify(legacy));
-  const legacyRows = parseCsv(original.toString()).rows.map((row, index) => ({ ...row, Fixed: source.rows[index].Fixed }));
+  assert.equal((await csv(['verify',...f.args])).reportSourceStatus,'LEGACY_UNVERIFIED');
+  const legacyRows = parseCsv(unsorted).rows.map((row, index) => ({ ...row, Fixed: source.rows[index].Fixed }));
   const legacyHeaders = [...source.headers, '处理结论', '处理说明', '后续事项'];
   await writeFile(f.layout.adaptedCsv, stringifyCsv(legacyHeaders, legacyRows));
   assert.equal((await csv(['verify', ...f.args])).rowCount, 116);
@@ -462,9 +955,9 @@ test('MODIFIED needs an explicit related difference and never spreads to other r
   const item={id:'apply-one',groupId:f.groupId,rowIds:[f.ids[101]],action:'APPLY_APPROVED_CHANGE',assessmentSha256:f.received.assessmentSha256};
   const plan=await proposal(f,[{...item,description:'对一个明确调用实施获批修复'}]);
   const approvalFile=path.join(f.root,'apply-approval.json');
-  await writeFile(approvalFile,JSON.stringify({plan,answer:'批准这个调用',source:'reply:2',approvedItems:[{
+  await writeDecision(f,approvalFile,{plan,answer:'批准这个调用',source:'reply:2',approvedItems:[{
     id:'apply-one',groupId:f.groupId,rowIds:[f.ids[101]],action:'APPLY_APPROVED_CHANGE',assessmentSha256:f.received.assessmentSha256,
-  }]}));
+  }]});
   await csv(['record-approval',...f.args,'--input',approvalFile]);
   const bad=await resolution(f,{rowIds:[f.ids[101]],approvalId:'apply-one',outcome:'MODIFIED',changes:[]});
   await assert.rejects(csv(['update-resolution',...f.args,'--group',f.groupId,'--input',bad]),/实际差异/);
@@ -550,9 +1043,9 @@ test('156 pending rows require explicit closeout; scoped-out records remain inde
   assert.equal(diagnostic.pendingCount,0); assert.equal(diagnostic.nextCount,0);
   await csv(['write',...f.args]);
   const rows=parseCsv(await readFile(f.layout.adaptedCsv,'utf8')).rows;
-  assert.equal(rows[43]['评估结论'],'无需适配'); assert.equal(rows[43]['处理结论'],'无需适配');
+  assert.equal(rows[129]['评估结论'],'无需适配'); assert.equal(rows[129]['处理结论'],'无需适配');
   assert.equal((await json(f.groupFile)).rowResults[43].category, '范围外');
-  assert.ok(rows.slice(70).every(row=>row['评估结论']==='可选适配'));
+  assert.ok(rows.slice(0,86).every(row=>row['评估结论']==='可选适配'));
 });
 
 test('review-only closeout needs evidence and cannot modify a decision or protected assessment', async t => {
@@ -574,25 +1067,28 @@ test('review-only closeout needs evidence and cannot modify a decision or protec
   assert.equal((await csv(['validate',...f.args])).reviewCount,115);
 });
 
-test('a generated spec shows full IDs, rejects approval expansion and keeps approved snapshots', async t => {
+test('a generated spec binds full IDs in the archive, rejects approval expansion and keeps approved snapshots', async t => {
   const f=await imported(t);
   const item={id:'toast',groupId:f.groupId,rowIds:f.ids.slice(101,113),action:'ACCEPT_NEW_BEHAVIOR',assessmentSha256:f.received.assessmentSha256};
   const plan=await proposal(f,[{...item,description:'仅接受这十二条原始行'}]);
   const file=path.join(f.root,'approval-exact.json');
   const request={plan,answer:'批准toast',source:'conversation:actual',approvedItems:[{...item,rowIds:f.ids.slice(101,115)}]};
-  await writeFile(file,JSON.stringify(request));
+  await writeDecision(f,file,request);
   const before=await readFile(f.layout.progressPath);
   await assert.rejects(csv(['record-approval',...f.args,'--input',file]),/范围|明细/);
   assert.deepEqual(await readFile(f.layout.progressPath),before);
-  request.approvedItems=[item]; await writeFile(file,JSON.stringify(request));
+  request.approvedItems=[item]; await writeDecision(f,file,request);
   await csv(['record-approval',...f.args,'--input',file]);
   const approved=(await json(f.layout.progressPath)).decisions.repair.approvedItems[0];
   assert.notEqual(approved.plan,plan);
   const snapshot=await readFile(approved.plan);
   assert.equal(sha256(snapshot),approved.specSha256);
   const text=await readFile(plan,'utf8');
-  assert.match(text,/全部批准/); assert.match(text,/conversation:actual/);
-  for (const id of item.rowIds) assert.ok(text.includes(id));
+  assert.match(text,/接受新行为.*仅接受这十二条原始行/);
+  assert.doesNotMatch(text,/conversation:actual|完整 rowId/);
+  const details = await csv(['inspect','--spec','--item','toast',...f.args]);
+  assert.deepEqual(details.item.rowIds,item.rowIds);
+  assert.equal(details.approval.source,'conversation:actual');
   await csv(['record-approval',...f.args,'--input',file]);
   assert.deepEqual(await readFile(approved.plan),snapshot);
   await writeFile(plan,text+'业务方案被修改');
@@ -602,14 +1098,16 @@ test('a generated spec shows full IDs, rejects approval expansion and keeps appr
 test('an empty scan supports target-only approval, confirmation recovery and build evidence', async t => {
   const f=await fixture(t,{rowCount:0}), plan=await proposal(f,[],[{id:'target',description:'default target 13 → 26，compatible 保持 13'}]);
   const file=path.join(f.root,'config-approval.json');
-  await writeFile(file,JSON.stringify({plan,answer:'批准target',source:'reply-config',approvedItems:[],approvedSharedItems:['target']}));
+  await writeDecision(f,file,{plan,answer:'批准target',source:'reply-config',approvedItems:[],approvedSharedItems:['target']});
   const options={taskFile:f.task.taskFile,projectPath:f.project,mode:'upgrade',input:file};
   await assert.rejects(recordApproval(options,{afterProgress:()=>{throw new Error('fixture确认写入中断');}}),/中断/);
   await assert.rejects(csv(['write',...f.args]),/未同步/);
   await csv(['record-approval',...f.args,'--input',file]);
-  assert.match(await readFile(plan,'utf8'),/全部批准/);
+  assert.match(await readFile(plan,'utf8'),/### 3\.1 共享修改 1\n/);
   assert.equal((await json(f.layout.progressPath)).decisions.repair.approvedSharedItems.length,1);
   await csv(['write',...f.args]);
+  const updatedPlan = await proposal(f,[],[{id:'target',description:'default target 13 → 26，compatible 保持 13'}],'spec-v2.md');
+  assert.match(await readFile(updatedPlan,'utf8'),/### 3\.1 共享修改 1\n/);
   const profile = path.join(f.project,'build-profile.json5');
   await writeFile(profile, JSON.stringify({app:{products:[{name:'default',targetSdkVersion:'26.0.0',compatibleSdkVersion:'5.0.1(13)'}]},
     modules:[{name:'entry',srcPath:'entry'}]}));
@@ -622,7 +1120,9 @@ test('an empty scan supports target-only approval, confirmation recovery and bui
     evidenceDirectory:f.layout.evidenceDirectory,args:['assembleApp'],inputFiles:[profile]}, {run:async()=>({exitCode:0})});
   const proof = path.join(f.root,'verification.json');
   await writeFile(proof,JSON.stringify({kind:'build',record:build.receiptPath,rowIds:[]}));
-  const recorded = await csv(['record-verification',...f.args,'--input',proof]);
+  const receipt = path.join(f.root,'verification-receipt.json');
+  const recorded = await csv(['record-verification',...f.args,'--input',proof,'--receipt-output',receipt]);
+  assert.equal(JSON.parse(await readFile(receipt,'utf8')).result.status, recorded.status);
   assert.deepEqual([recorded.status,recorded.rowCount],['PASS',0]);
   const delivered = await reportCli(['render','--task',f.task.taskFile,'--mode','upgrade']);
   assert.match(await readFile(delivered.output,'utf8'), /已实施 target 升级/);
@@ -636,7 +1136,7 @@ test('spec approval accepts physical path aliases and reordered IDs without losi
   const alias=path.join(f.root,'方案 中文别名');
   await symlink(path.dirname(plan),alias,process.platform==='win32'?'junction':'dir');
   const file=path.join(f.root,'alias-approval.json');
-  await writeFile(file,JSON.stringify({plan:path.join(alias,path.basename(plan)),answer:'批准',source:'alias-reply',approvedItems:[{...item,rowIds:[...item.rowIds].reverse()}]}));
+  await writeDecision(f,file,{plan:path.join(alias,path.basename(plan)),answer:'批准',source:'alias-reply',approvedItems:[{...item,rowIds:[...item.rowIds].reverse()}]});
   await csv(['record-approval',...f.args,'--input',file]);
   const repair=(await json(f.layout.progressPath)).decisions.repair;
   assert.deepEqual(repair.approvedItems[0].rowIds,item.rowIds);
@@ -647,7 +1147,7 @@ test('spec approval accepts physical path aliases and reordered IDs without losi
 test('approval publication preserves an external spec edit after progress has been saved', async t => {
   const f=await imported(t), plan=await proposal(f,[],[{id:'target',description:'target配置修改'}]);
   const file=path.join(f.root,'config-edit.json');
-  await writeFile(file,JSON.stringify({plan,answer:'批准',source:'reply',approvedItems:[],approvedSharedItems:['target']}));
+  await writeDecision(f,file,{plan,answer:'批准',source:'reply',approvedItems:[],approvedSharedItems:['target']});
   const edited='用户在批准写入期间编辑了方案';
   await assert.rejects(recordApproval({taskFile:f.task.taskFile,projectPath:f.project,mode:'upgrade',input:file},
     {afterProgress:()=>writeFile(plan,edited)}),/变化/);
@@ -680,13 +1180,15 @@ async function unifiedFixture(t,{allNoChange=false,rowCount=3,...options}={}) {
   return f;
 }
 const escapeHtml=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-async function assertUnified(f) {
+async function assertUnified(f, scanOrder = f.ids.map((_, index) => index)) {
   const progress=await json(f.layout.progressPath), rows=parseCsv(await readFile(progress.delivery.adaptedCsv,'utf8')).rows;
   const html=await readFile(progress.delivery.report,'utf8');
   const {participant}=await taskProject({taskFile:f.task.taskFile,projectPath:f.project,mode:'upgrade'});
   const view=await readTaskView(participant,'upgrade',{strict:true});
-  for (const [index,row] of rows.entries()) {
-    const table=html.match(new RegExp(`<tr data-source="app" data-row-id="${f.ids[index]}"[^>]*>([\\s\\S]*?)</tr>`))?.[1];
+  assert.equal(rows.length, scanOrder.length);
+  for (const [position,index] of scanOrder.entries()) {
+    const row = rows[position];
+    const table = element(html, 'tr', { 'data-source': 'app', 'data-row-id': f.ids[index] }).body;
     assert.ok(table,`missing row ${index}`);
     const description=view.projectedRows[index]['处理说明'];
     assert.equal(row['处理说明'],singleLineUpgradeDescription(description));
@@ -697,18 +1199,75 @@ async function assertUnified(f) {
   return {progress,rows,html};
 }
 
+test('mixed assessments use the same row order in task CSV, runtime CSV and unified delivery', async t => {
+  const f = await fixture(t,{rowCount:8});
+  const categories = ['无需适配','可选适配','待分类','必须适配','范围外','必须适配','可选适配','待分类'];
+  const outcomes = ['NO_CHANGE','DECISION_REQUIRED','EVIDENCE_GAP','DECISION_REQUIRED','OUT_OF_SCOPE','DECISION_REQUIRED','DECISION_REQUIRED','EVIDENCE_GAP'];
+  const sourceBytes = await readFile(f.layout.rawCsv);
+  f.draft.items = f.ids.map((id,index)=>({
+    ...f.draft.items[0],rowIds:[id],category:categories[index],outcome:outcomes[index],reason:`第 ${index + 1} 行的完整评估`,
+  }));
+  await writeFile(f.draftFile,JSON.stringify(f.draft));
+  await csv(['import-assessment',...f.args,'--group',f.groupId,'--input',f.draftFile]);
+  const order = [3,5,2,7,1,6,0,4], sourceRows = parseCsv(sourceBytes.toString('utf8')).rows;
+  const locations = order.map(index=>sourceRows[index]['Code Location']);
+  const written = await csv(['write',...f.args]);
+  const taskRows = parseCsv(await readFile(written.output,'utf8')).rows;
+  assert.deepEqual(taskRows.map(row=>row['Code Location']),locations);
+  assert.deepEqual(taskRows.map(row=>row['处理说明']),order.map(index=>`第 ${index + 1} 行的完整评估`));
+
+  const plan = runtimePlan();
+  const source = createSource(sourceBytes,'app','all');
+  const refs = source.rows.map(row=>({sourceId:'app',rowId:row.rowId}));
+  plan.sources = [source];
+  for (const items of [plan.routeMap.routes,plan.spec.points,plan.cases.cases[0].assertions]) for (const item of items) item.rowRefs = refs;
+  plan.spec.classifications = [{category:'必须适配',rowRefs:refs}];
+  const runDirectory = await freezeRun(path.join(f.root,'runtime'),plan,{packagesDirectory:path.join(f.root,'missing-packages'),mode:'AFTER_ONLY',scripts:{C1:caseSnapshot},
+    device:{serial:'SERIAL',api:'26',kind:'emulator',instance:'fixture'},python:'python3',runId:'no-packages'});
+  const runtime = await writeTaskRuntimeCsv({taskFile:f.task.taskFile,projectPath:f.project,runDirectory,sourceId:source.sourceId});
+  const deviceCsv = parseCsv(await readFile(runtime.output,'utf8'));
+  assert.equal(deviceCsv.headers.at(-1),'测试截图');
+  assert.deepEqual(deviceCsv.rows.map(row=>row['Code Location']),locations);
+
+  await renderReport({taskFile:f.task.taskFile,mode:'upgrade'});
+  const {rows} = await assertUnified(f,order);
+  assert.deepEqual(rows,deviceCsv.rows);
+  assert.equal(rows[4]['评估结论'],'可选适配');
+  assert.equal(rows[4]['处理结论'],'待决策');
+  assert.deepEqual(await readFile(f.layout.rawCsv),sourceBytes);
+});
+
+test('评估待定在交付中使用新标签，在分组及校验回执中保留内部枚举', async t => {
+  const f = await fixture(t, {rowCount:2});
+  const next = '补齐动态 Toast 文本样本';
+  f.draft.items = [{ ...f.draft.items[0], category:'待分类', outcome:'EVIDENCE_GAP', reason:'运行时输入尚未确认', next }];
+  await writeFile(f.draftFile, JSON.stringify(f.draft));
+  await csv(['import-assessment', ...f.args, '--group', f.groupId, '--input', f.draftFile]);
+  f.plan = await proposal(f, []);
+  assert.doesNotMatch(await readFile(f.plan, 'utf8'), /运行时输入尚未确认/);
+  await renderReport({taskFile:f.task.taskFile, mode:'upgrade'});
+  const {html, rows} = await assertUnified(f);
+  assert.match(html, /评估待定 2 处/);
+  assert.deepEqual(rows.map(row => [row['评估结论'], row['处理结论'], row['后续事项']]),
+    [['评估待定', '待决策', next], ['评估待定', '待决策', next]]);
+  const verify = await csv(['verify', ...f.args]);
+  assert.deepEqual(verify.categoryCounts, {待分类:2});
+  assert.deepEqual(verify.categoryOutcomeCounts, {待分类:{EVIDENCE_GAP:2}});
+  assert.deepEqual((await json(f.groupFile)).rowResults.map(row=>row.category), ['待分类', '待分类']);
+});
+
 test('explicit no-implementation delivers spec, CSV and HTML from one source without touching project files',async t=>{
   const f=await unifiedFixture(t), source=path.join(f.project,'entry','src','A.ets'), config=path.join(f.project,'build-profile.json5');
   const before=await Promise.all([source,config,f.layout.rawCsv].map(file=>readFile(file)));
   const decision=path.join(f.root,'decline.json');
-  await writeFile(decision,JSON.stringify({plan:f.plan,answer:'只看评估方案，全部不实施',source:'conversation:no-implementation',declinedItems:f.items.map(item=>item.id)}));
+  await writeDecision(f,decision,{plan:f.plan,answer:'只看评估方案，全部不实施',source:'conversation:no-implementation',declinedItems:f.items.map(item=>item.id)});
   await csv(['record-decision',...f.args,'--input',decision]);
   await csv(['record-decision',...f.args,'--input',decision]);
   await f.render(); const {rows,html}=await assertUnified(f);
   assert.deepEqual(rows.map(row=>row['处理结论']),['未实施','未实施','无需适配']);
   assert.deepEqual(rows.map(row=>row['评估结论']),['必须适配','可选适配','无需适配']);
-  assert.match(html,/明确不实施 2 行/); assert.match(html,/无需修复批准 1 行/);
-  assert.match(await readFile(f.plan,'utf8'),/不实施方案/); assert.match(html,/NOT_RUN/);
+  assert.match(html,/明确不实施 2 处/); assert.match(html,/无需修复批准 1 处/);
+  assert.match(await readFile(f.plan,'utf8'),/仅交付评估结果/); assert.match(html,/NOT_RUN/);
   assert.ok(html.includes(f.draft.changeSummary.proposal));
   assert.deepEqual(await Promise.all([source,config,f.layout.rawCsv].map(file=>readFile(file))),before);
   assert.equal((await csv(['validate',...f.args])).pendingCount,0);
@@ -723,19 +1282,19 @@ test('record-versions registers version facts; validate lists versionPending unt
   await assert.rejects(csv(['record-versions',...f.args,'--input',await write({unknown:'x'})]),/字段不允许/);
   await assert.rejects(csv(['record-versions',...f.args,'--input',await write({target:'  '})]),/target 必须为非空字符串/);
   await assert.rejects(csv(['record-versions',...f.args,'--input',await write({})]),/至少登记一个字段/);
-  // U03：评估阶段即可登记已核实字段；目标未确认时留待后续补记。
+  // 第 3 步：评估阶段即可登记已核实字段；目标未确认时留待后续补记。
   await csv(['record-versions',...f.args,'--input',await write({oldTarget:'未配置（由 compatible 兜底）',compatible:'5.0.4(16)',oldCompatible:'5.0.4(16)'})]);
   assert.equal((await json(f.layout.progressPath)).versions.compatible,'5.0.4(16)');
   const mid=await csv(['validate',...f.args]);
   assert.deepEqual(mid.versionPending,['目标 target']);
   const decision=path.join(f.root,'decline.json');
-  await writeFile(decision,JSON.stringify({plan:f.plan,answer:'本轮仅扫描评估，全部不实施',source:'conversation:round-4',declinedItems:f.items.map(item=>item.id)}));
+  await writeDecision(f,decision,{plan:f.plan,answer:'本轮仅扫描评估，全部不实施',source:'conversation:round-4',declinedItems:f.items.map(item=>item.id)});
   await csv(['record-decision',...f.args,'--input',decision]);
   await f.render();
   const html=await readFile((await json(f.layout.progressPath)).delivery.report,'utf8');
-  assert.match(html,/target 未配置（由 compatible 兜底） → 未知/);
-  assert.match(html,/最低兼容 5\.0\.4\(16\)/);
-  assert.equal((html.match(/配置记录待补齐/g)??[]).length,2);
+  assert.match(html,/data-label="target升级">未配置（由 compatible 兜底） → 未知/);
+  assert.match(html,/data-label="最低兼容版本">5\.0\.4\(16\)/);
+  assert.equal((html.match(/配置记录待补齐/g)??[]).length,1);
   await csv(['record-versions',...f.args,'--input',await write({target:'26.0.0(26)',configurationImplementation:'仅扫描评估，配置保持原状'})]);
   const {participant}=await taskProject({taskFile:f.task.taskFile,projectPath:f.project,mode:'upgrade'});
   const view=await readTaskView(participant,'upgrade',{strict:true});
@@ -744,35 +1303,83 @@ test('record-versions registers version facts; validate lists versionPending unt
   assert.equal((await csv(['validate',...f.args])).versionPending,undefined);
 });
 
+test('部分换版只替换重叠行，原批准摘要和其他行继续有效',async t=>{
+  const f=await unifiedFixture(t), file=path.join(f.root,'change.json');
+  const first=await proposal(f,[{...f.items[0],id:'both',rowIds:f.ids.slice(0,2)}]);
+  await writeDecision(f,file,{plan:first,answer:'两行暂不实施',source:'reply:1',declinedItems:['both']});
+  await csv(['record-decision',...f.args,'--input',file]);
+  const plan=await proposal(f,[{...f.items[0],id:'replace'}]);
+  await writeDecision(f,file,{plan,answer:'第一行改为实施',source:'reply:2',approvedItemIds:['replace']});
+  for (let n=0;n<2;n++) await csv(['record-approval',...f.args,'--input',file]);
+  const view=await csv(['inspect','--spec',...f.args]);
+  assert.deepEqual(view.decisions.declinedItems[0].rowIds,[f.ids[1]]);
+  assert.deepEqual(view.recommendedTestScope.rowIds,[f.ids[0]]);
+  assert.equal((await json(f.groupFile)).resolutionHistory.length,1);
+});
+
+test('多处调用共用一段配置时只展示一次实际差异，保留逐行结论', async t=>{
+  const f=await unifiedFixture(t), decision=path.join(f.root,'decision.json');
+  await writeDecision(f,decision,{plan:f.plan,answer:'批准配置适配',source:'reply:approval',approvedItemIds:f.items.map(item=>item.id)});
+  await csv(['record-decision',...f.args,'--input',decision]);
+  const file='entry/src/main/module.json5';
+  const descriptions = [
+    ':3-6：+ 新增条目 { "name": "ohos.arkui.UIMaterial.state", "value": "disable" }',
+    ':4-7：+ {\n+ "name": "ohos.arkui.UIMaterial.state",\n+ "value": "disable"\n+ }',
+  ];
+  for (const [index,{id,rowIds}] of f.items.entries()) {
+    const changes=[file+descriptions[index]];
+    const input=await resolution(f,{rowIds,approvalId:id,outcome:'MODIFIED',changes,next:'待验证'});
+    await csv(['update-resolution',...f.args,'--group',f.groupId,'--input',input]);
+  }
+  await writeFile(path.join(f.layout.deliveryDirectory,'upgrade-changes.diff'),[
+    'diff --git a/'+file+' b/'+file,'--- a/'+file,'+++ b/'+file,'@@ -1,4 +1,8 @@',
+    ' {','   "metadata": [','+    {','+      "name": "ohos.arkui.UIMaterial.state",','+      "value": "disable"','+    }','   ]',' }',''
+  ].join('\n'));
+  await f.render();
+  const {html,rows}=await assertUnified(f);
+  assert.equal(rows.filter(row=>row['处理结论']==='已适配').length,2);
+  const section=sectionBody(html,'changes-title');
+  assert.match(section,/1 处配置改动/);
+  const fold=element(section,'details',{class:'code-fold'});
+  assert.ok(element(fold.body,'summary').text.includes(file));
+  assert.equal((fold.body.match(/ohos\.arkui\.UIMaterial\.state/g) ?? []).length,1);
+  assert.ok(texts(fold.body,'code').includes('&quot;value&quot;: &quot;disable&quot;'));
+  assert.deepEqual(texts(fold.body,'span',{class:'ln'}), ['1','2','3','4','5','6','7','8']);
+  assert.deepEqual(texts(fold.body,'span',{class:'mk'}), ['','','+','+','+','+','','']);
+});
+
 test('partial implementation, declined items and pending answers retain independent row states',async t=>{
   const f=await unifiedFixture(t), file=path.join(f.root,'mixed.json');
-  await writeFile(file,JSON.stringify({plan:f.plan,answer:'修第一项，第二项不实施',source:'reply:mixed',approvedItemIds:['item-0'],declinedItems:['item-1']}));
+  await writeDecision(f,file,{plan:f.plan,answer:'修第一项，第二项不实施',source:'reply:mixed',approvedItemIds:['item-0'],declinedItems:['item-1']});
   const receiptFile = path.join(f.root, '决定回执.json');
   const decision = await csv(['record-decision',...f.args,'--input',file,'--receipt-output',receiptFile]);
   assert.deepEqual(await json(receiptFile), { ok: true, result: decision });
   await csv(['update-resolution',...f.args,'--group',f.groupId,'--input',await resolution(f,{rowIds:[f.ids[0]],approvalId:'item-0',outcome:'MODIFIED',changes:['本行显式修复'],reportSummary:'已按方案保留原体验',next:'待真实构建'})]);
   await f.render(); const {rows,html}=await assertUnified(f);
-  assert.match(html,/已批准实施 1 行/); assert.match(html,/明确不实施 1 行/); assert.match(html,/无需修复批准 1 行/);
-  assert.match(html,/必须适配<span class="metric-decisions">获批修复 1 行<\/span><\/dt><dd>1/);
-  assert.match(html,/可选适配<\/dt><dd>1/);
-  const card = html.match(/<section class="panel" aria-labelledby="key-decisions-title">([\s\S]*?)<\/section>/)[1];
-  assert.match(card,/关键决策点 <span class="caption">· 1 项/);
-  assert.match(card,/item-0 · 修复调用 0[\s\S]*item-1 · 修复调用 1[\s\S]*item-0 · 已批准实施 1 行[\s\S]*item-1 · 明确不实施 1 行/);
-  assert.match(card,/reply:mixed/);
+  assert.match(html,/已批准实施 1 处/); assert.match(html,/明确不实施 1 处/); assert.match(html,/无需修复批准 1 处/);
+  assert.match(html,/必须适配 1 处/);
+  assert.match(html,/可选适配 1 处/);
+  // 条数写在「用户确认记录」章节说明里，内层标题仅供读屏与章节定位。
+  const decisionPanel = sectionBody(html, 'decisions-title');
+  assert.match(element(decisionPanel, 'span', { class: 'caption' }).text, /共 2 项$/);
+  const card = sectionBody(html, 'key-decisions-title');
+  assert.match(card,/item-0：修复调用 0[\s\S]*已实施 1 处[\s\S]*item-1：明确不实施[\s\S]*未实施 1 处/);
+  assert.doesNotMatch(html,/reply:mixed|决定答复与来源/);
   assert.doesNotMatch(card,/明确选择是否保留旧体验|无需修复批准/);
-  assert.match(html, /实际改动 · 1 项<\/h3>[\s\S]*?已适配 1 行<p class="caption">已按方案保留原体验/);
-  assert.match(html, /待处理原始行 1 条 · 遗留事项/);
+  assert.match(sectionBody(html, 'changes-title'), /1 处代码改动[\s\S]*已按方案保留原体验/);
+  assert.match(sectionBody(html, 'scan-title'), /待真实构建/);
+  assert.doesNotMatch(sectionBody(html, 'follow-up-title'), /待真实构建/);
   assert.doesNotMatch(html, /本工程本次命中的评估与修复结果|各项可能重叠/);
   assert.deepEqual(rows.map(row=>row['处理结论']),['已适配','未实施','无需适配']);
   assert.equal(rows[0]['后续事项'],'待真实构建'); assert.equal(rows[1]['后续事项'],'');
   const g=await unifiedFixture(t), pending=path.join(g.root,'partial.json');
-  await writeFile(pending,JSON.stringify({plan:g.plan,answer:'第一项不实施，第二项暂未决定',source:'reply:partial',declinedItems:['item-0']}));
+  await writeDecision(g,pending,{plan:g.plan,answer:'第一项不实施，第二项暂未决定',source:'reply:partial',declinedItems:['item-0']});
   await csv(['record-decision',...g.args,'--input',pending]); await g.render();
   const pendingReport=await assertUnified(g);
   assert.deepEqual(pendingReport.rows.map(row=>row['处理结论']),['未实施','待决策','无需适配']);
-  assert.match(pendingReport.html,/待批准：1 行未取得明确批准/);
-  const pendingCard = pendingReport.html.match(/aria-labelledby="key-decisions-title">([\s\S]*?)<\/section>/)[1];
-  assert.match(pendingCard,/item-0 · 明确不实施 1 行/);
+  assert.match(pendingReport.html,/待批准：1 处未取得明确批准/);
+  const pendingCard = sectionBody(pendingReport.html, 'key-decisions-title');
+  assert.match(pendingCard,/item-0：明确不实施[\s\S]*未实施 1 处/);
   assert.doesNotMatch(pendingCard,/item-1|待批准/);
 });
 
@@ -783,16 +1390,17 @@ test('相同变更与 rowId 在联合报告按工程核对用户答复', async t
   const item = { ...f.items[0], id:'approved-change', description:'修复 <样式> & 保留视觉' };
   const plan = await proposal(f, [item, f.items[1]], [{id:'sdk', description:'共享配置修改'}]);
   const answer = path.join(f.root, 'decision.json');
-  await writeFile(answer, JSON.stringify({plan, answer:'同意', source:'reply:app', approvedItemIds:[item.id], approvedSharedItems:['sdk']}));
+  await writeDecision(f, answer, {plan, answer:'同意', source:'reply:app', approvedItemIds:[item.id], approvedSharedItems:['sdk']});
   await csv(['record-decision', ...f.args, '--input', answer]);
   await csv(['record-decision', ...f.args, '--input', answer]);
   await f.render();
   const {html} = await assertUnified(f);
-  const card = html.match(/aria-labelledby="key-decisions-title">([\s\S]*?)<\/section>/)[1];
-  assert.match(card, /关键决策点 <span class="caption">· 1 项[\s\S]*修复 &lt;样式&gt; &amp; 保留视觉[\s\S]*reply:app/);
-  assert.doesNotMatch(card, /other|item-1|共享配置修改/);
-  assert.match(html, /必须适配<span class="metric-decisions">获批修复 1 行<\/span><\/dt><dd>2/);
-  assert.match(html, /可选适配<\/dt><dd>2/);
+  const card = sectionBody(html, 'key-decisions-title');
+  assert.match(element(sectionBody(html, 'decisions-title'), 'span', { class: 'caption' }).text, /共 2 项$/);
+  assert.match(card, /修复 &lt;样式&gt; &amp; 保留视觉[\s\S]*共享配置修改/);
+  assert.doesNotMatch(card, /other|item-1|reply:app/);
+  assert.match(html, /已批准实施 1 处/);
+  assert.equal((html.match(/可选适配 1 处/g) ?? []).length,2);
 });
 
 test('UTF-8 receipts carry 75 imported rows and 42 approved updates through delivery', async t => {
@@ -819,7 +1427,7 @@ test('UTF-8 receipts carry 75 imported rows and 42 approved updates through deli
     action: 'APPLY_APPROVED_CHANGE', assessmentSha256: imported.assessmentSha256 }));
   const plan = await proposal(f, items);
   const approvalFile = path.join(f.root, '批准.json');
-  await writeFile(approvalFile, JSON.stringify({ plan, answer: '批准两项', source: 'reply:42', approvedItemIds: items.map(item => item.id) }));
+  await writeDecision(f, approvalFile, { plan, answer: '批准两项', source: 'reply:42', approvedItemIds: items.map(item => item.id) });
   const approved = await run(['record-approval', ...f.args, '--input', approvalFile], '批准.json');
   assert.equal(approved.rowCount, 42);
   const progress = await json(f.layout.progressPath);
@@ -839,17 +1447,20 @@ test('UTF-8 receipts carry 75 imported rows and 42 approved updates through deli
 test('receipt preflight protects existing evidence and a post-commit collision preserves both results', async t => {
   const f = await fixture(t), args = ['import-assessment', ...f.args, '--group', f.groupId, '--input', f.draftFile];
   const before = await readFile(f.groupFile);
+  await assert.rejects(csv([...args,'--child-session-id','bad-id']),/子会话 ID/);
+  const register = id => [...args,'--child-session-id',id];
   const alias = path.join(f.root, '分组别名');
   await symlink(path.dirname(f.groupFile), alias, process.platform === 'win32' ? 'junction' : 'dir');
   for (const existing of [f.task.taskFile, f.draftFile, f.layout.rawCsv, path.join(alias, path.basename(f.groupFile))]) {
     const bytes = await readFile(existing);
-    await assert.rejects(csv([...args, '--receipt-output', existing]), /回执输出已存在/);
+    await assert.rejects(csv([...register('ses_skipped'), '--receipt-output', existing]), /回执输出已存在/);
     assert.deepEqual(await readFile(existing), bytes);
   }
   assert.deepEqual(await readFile(f.groupFile), before);
+  assert.equal((await json(f.task.taskFile)).openCodeChildSessionId,undefined);
   const output = path.join(f.root, '回执.json');
   await assert.rejects(withReceiptOutput('import-assessment', output, async () => {
-    const result = await csv(args);
+    const result = await csv(register('ses_first'));
     await writeFile(output, '其他写入者的数据');
     return result;
   }), error => {
@@ -861,12 +1472,16 @@ test('receipt preflight protects existing evidence and a post-commit collision p
   });
   assert.equal(await readFile(output, 'utf8'), '其他写入者的数据');
   assert.ok((await json(f.groupFile)).assessmentSource);
+  assert.equal((await json(f.task.taskFile)).openCodeChildSessionId,'ses_first');
+  assert.equal((await csv(register('ses_other'))).usageSource,'openCodeChildSessionId');
+  assert.equal((await json(f.task.taskFile)).openCodeChildSessionId,'ses_first');
 });
 
 test('approval IDs reject ambiguous, unknown, duplicate, conflicting and stale selections', async t => {
   const f = await unifiedFixture(t), input = path.join(f.root, '批准选择.json');
+  const {proposalSha256} = await inspectSpec(f);
   const submit = async selection => {
-    await writeFile(input, JSON.stringify({ plan: f.plan, answer: '实际答复', source: 'reply:ids', ...selection }));
+    await writeFile(input, JSON.stringify({ plan: f.plan, proposalSha256, answer: '实际答复', source: 'reply:ids', ...selection }));
     return csv(['record-decision', ...f.args, '--input', input]);
   };
   const before = await readFile(f.layout.progressPath);
@@ -879,15 +1494,94 @@ test('approval IDs reject ambiguous, unknown, duplicate, conflicting and stale s
   await submit({ declinedItems: ['item-0'] });
   await assert.rejects(submit({ approvedItemIds: ['item-0'] }), /相反决定/);
   await reassess(f, draft => { draft.items[1].reason = '新证据改变评估依据'; });
+  await assert.rejects(inspectSpec(f), /原始评估已更新/);
   await assert.rejects(submit({ approvedItemIds: ['item-1'] }), /当前原始评估来源/);
 });
 
 test('analysis-only and zero-row tasks generate pure assessment specs without invented modifications',async t=>{
   for (const rowCount of [3,0]) {
     const f=await unifiedFixture(t,{allNoChange:true,rowCount});
-    assert.match(await readFile(f.plan,'utf8'),/无需实施批准/);
+    assert.match(await readFile(f.plan,'utf8'),/仅交付评估结果/);
     await f.render(); assert.equal((await assertUnified(f)).rows.length,rowCount);
   }
+});
+
+test('测试建议只对应已实施改动，补充、换版和评估过期均不污染规格', async t=>{
+  const f = await unifiedFixture(t);
+  const source = path.join(f.root,'review-input.json');
+  const input = path.join(f.root,'review-answer.json');
+  const note = 'API 26 手机打开支付确认框，检查 <文字> & 按钮可读。';
+  const other = 'API 26 手机拒绝登录，检查提示时长。';
+  const shared = {id:'switch',title:'应用级开关',description:'关闭系统材质并保留 client_id。',acceptance:'回读元数据开关。'};
+  const [first,second] = f.items.map((item,i)=>({...item,decisionScope:i?'登录提示':'支付弹窗',
+    impact:'背景改变',expected:'文字可读',testSuggestions:[i?other:note],requiresSharedItems:[shared.id]}));
+  second.alternative={id:'accept',action:'ACCEPT_NEW_BEHAVIOR',description:'允许新外观',expected:'提示清晰',
+    testSuggestions:['登录提示使用新材质时文字完整。']};
+  const propose = async (items,name,config=shared)=>{
+    const plan=path.join(f.layout.deliveryDirectory,name);
+    await writeFile(source,JSON.stringify({summary:'调整支付弹窗和登录提示。',constraints:'登录提示在所有页面可见。',
+      acceptance:'完整构建成功。',items,sharedItems:[config]}));
+    return csv(['prepare-spec',...f.args,'--input',source,'--output',plan]);
+  };
+  for (const invalid of [[], '建议', [' '], ['## 标题'], [123]]) {
+    await assert.rejects(propose([{...first,testSuggestions:invalid}],'bad.md'),/testSuggestions/);
+  }
+  const shown = await propose([first,second],'shared.md');
+  assert.match(shown.decisionSummary,/### 3\.1 应用级开关/);
+  assert.equal(shown.decisionSummary.split(shared.description).length,2);
+  assert.deepEqual(shown.decisionOptions.items[0].recommended.testSuggestions,[note]);
+  const followUp = async () => {
+    await f.render();
+    return sectionBody((await assertUnified(f)).html, 'follow-up-title');
+  };
+  assert.match(await followUp(),/测试建议 · 0 条/);
+  await writeDecision(f,input,{plan:shown.output,answer:'支付与开关',source:'reply:pay',
+    approvedItemIds:[first.id],approvedSharedItems:[shared.id]});
+  await csv(['record-approval',...f.args,'--input',input]);
+  const partial = await inspectSpec(f);
+  const baseline = await readFile(shown.output,'utf8');
+  const snapshot = await readFile(partial.decisions.approvedItems[0].plan);
+  assert.match(baseline,/### 3\.1 应用级开关[\s\S]*见 3\.1/);
+  assert.doesNotMatch(baseline,/登录|待确认|已批准|未实施|推荐做法/);
+  assert.match(baseline,/### 5\.1 支付弹窗（对应 3\.2）/);
+  assert.ok(baseline.includes(note));
+  assert.ok(!baseline.split('## 5')[0].includes(note));
+  assert.ok(partial.decisionSummary.includes(other));
+  assert.ok(!partial.decisionSummary.includes(note));
+  assert.equal(partial.decisionOptions.sharedItems.length,0);
+  assert.doesNotMatch(await followUp(), /按钮可读/);
+  await csv(['update-resolution',...f.args,'--group',f.groupId,'--input',await resolution(f,{
+    rowIds:first.rowIds,approvalId:first.id,outcome:'MODIFIED',changes:['修改支付弹窗'],reportSummary:'保持文字可读'})]);
+  const html = await followUp();
+  assert.match(html,/测试建议 · 1 条/);
+  assert.match(html,/&lt;文字&gt; &amp; 按钮可读/);
+  assert.doesNotMatch(html,/检查提示时长|登录提示使用新材质/);
+  const progress = await json(f.layout.progressPath);
+  progress.testSuggestions = ['  '+note+'  ','补充检查低版本主题。'];
+  await writeFile(f.layout.progressPath,JSON.stringify(progress));
+  await assert.rejects(csv(['verify',...f.args]),/测试建议已变化/);
+  const merged = await followUp();
+  assert.match(merged,/测试建议 · 1 条/);
+  assert.doesNotMatch(merged,/补充检查低版本主题/);
+  assert.equal(merged.split('&lt;文字&gt; &amp; 按钮可读').length,2);
+  assert.equal(await readFile(shown.output,'utf8'),baseline);
+  assert.deepEqual(await readFile(partial.decisions.approvedItems[0].plan),snapshot);
+  const updated = await json(f.layout.progressPath);
+  delete updated.testSuggestions;
+  await writeFile(f.layout.progressPath,JSON.stringify(updated));
+  const replacement = {...first,id:'payment-v2',testSuggestions:['改版后验证支付页面。']};
+  await assert.rejects(propose([{...replacement,id:first.id},second],'reuse.md'),/新的方案 ID/);
+  const next = await propose([replacement,second],'replacement.md');
+  await writeDecision(f,input,{plan:next.output,answer:'只改支付，登录沿用新材质',source:'reply:changed',
+    approvedItemIds:[replacement.id,second.alternative.id]});
+  await csv(['record-approval',...f.args,'--input',input]);
+  await csv(['update-resolution',...f.args,'--group',f.groupId,'--input',await resolution(f,{
+    rowIds:replacement.rowIds,approvalId:replacement.id,outcome:'MODIFIED',changes:['改版后修改支付弹窗'],reportSummary:'保持文字可读'})]);
+  const revised = await followUp();
+  assert.match(revised,/改版后验证支付页面/);
+  assert.doesNotMatch(revised,/登录提示使用新材质|按钮可读|检查提示时长/);
+  await reassess(f,draft=>{draft.items[0].reason='新证据需重新判断';});
+  assert.doesNotMatch(await followUp(),/改版后验证支付页面|登录提示使用新材质/);
 });
 
 test('测试建议读取工程进度，不改变同源逐行结果与待办统计，变化后要求重新发布',async t=>{
@@ -899,10 +1593,10 @@ test('测试建议读取工程进度，不改变同源逐行结果与待办统�
     await writeFile(f.layout.progressPath,JSON.stringify(initial));
     await f.render();
     const first=await assertUnified(f), before=await csv(['validate',...f.args]);
-    assert.match(first.html,/class="hero-status">API 影响评估已完成<\/span>/);
-    assert.match(first.html,/data-label="编译构建">原工程编译状态未验证<\/td>/);
-    assert.doesNotMatch(first.html,/未执行编译构建/);
-    assert.match(first.html,/尚未提供针对性测试建议/);
+    assert.doesNotMatch(element(first.html, 'header', {class:'hero'}).text, /API 影响评估已完成/);
+    assert.equal(labeledRows(sectionBody(first.html, 'projects-title'))[0]['编译构建'], '未执行');
+    assert.doesNotMatch(first.html,/未执行编译构建：没有登记构建回执/);
+    assert.match(first.html,/测试建议 · 0 条/);
     const progress=await json(f.layout.progressPath);
     progress.testSuggestions=['搜索页：在phone API 20以上切换搜索态与非搜索态，截图确认 <阴影> & 文本完整'];
     await writeFile(f.layout.progressPath,JSON.stringify(progress));
@@ -912,9 +1606,8 @@ test('测试建议读取工程进度，不改变同源逐行结果与待办统�
     assert.deepEqual(second.rows,first.rows);
     for (const key of ['pendingCount','unresolvedCount','nextCount','reviewCount']) assert.equal(after[key],before[key]);
     assert.equal(after.pendingCount,0);
-    assert.match(second.html,/搜索页：在phone API 20以上/);
-    assert.match(second.html,/&lt;阴影&gt; &amp; 文本完整/);
-    assert.match(second.html,/原工程编译状态未验证/);
+    assert.doesNotMatch(second.html,/搜索页：在phone API 20以上|&lt;阴影&gt; &amp; 文本完整/);
+    assert.equal(labeledRows(sectionBody(second.html, 'projects-title'))[0]['编译构建'], '未执行');
     assert.equal(second.progress.delivery.reportStatus,'DELIVERED');
     assert.deepEqual(second.progress.testSuggestions,progress.testSuggestions);
   }
@@ -940,7 +1633,7 @@ test('拒绝环境下载在交付报告保留未运行原因，不影响已有�
   await writeFile(f.layout.progressPath,JSON.stringify(progress));
   await f.render();
   const after=await assertUnified(f);
-  assert.match(after.html,/编译构建：PASS/);
+  assert.match(sectionBody(after.html, 'verification-title'), /构建结果[\s\S]*通过/);
   assert.match(after.html,/设备验证（环境下载已拒绝）：NOT_RUN/);
   assert.match(after.html,/无法进行前后对比验证/); assert.match(after.html,/conversation:download-refused/);
   assert.deepEqual(after.rows,before.rows); assert.deepEqual(await readFile(f.groupFile),groupBefore);
@@ -954,7 +1647,7 @@ test('拒绝环境下载在交付报告保留未运行原因，不影响已有�
   await f.render();
   const single = await assertUnified(f);
   assert.doesNotMatch(single.html,/设备验证（环境下载已拒绝）/);
-  assert.match(single.html,/编译构建：PASS/); assert.deepEqual(single.rows,before.rows);
+  assert.match(sectionBody(single.html, 'verification-title'), /构建结果[\s\S]*通过/); assert.deepEqual(single.rows,before.rows);
 });
 
 test('a single verification reference feeds CSV and HTML and changed evidence cannot retain PASS',async t=>{
@@ -967,28 +1660,44 @@ test('a single verification reference feeds CSV and HTML and changed evidence ca
   const groupBefore=await readFile(f.groupFile);
   await csv(['record-verification',...f.args,'--input',input]); await f.render();
   const first=await assertUnified(f); assert.ok(first.rows.every(row=>row['处理说明'].includes('编译构建 PASS')));
-  assert.match(first.html,/编译构建：PASS/); assert.deepEqual(await readFile(f.groupFile),groupBefore);
+  assert.deepEqual(labeledRows(sectionBody(first.html, 'verification-title')).filter(row => row['阶段']).map(row => row['阶段']), ['修改后']);
+  assert.match(sectionBody(first.html, 'verification-title'), /构建结果[\s\S]*通过/); assert.deepEqual(await readFile(f.groupFile),groupBefore);
   await writeFile(receipt,JSON.stringify({status:'BUILD_FAILED',install:stage,build:{...stage,exitCode:2,status:'FAILED'}}));
   await assert.rejects(csv(['verify',...f.args]),/变化|来源|不一致/);
-  await f.render(); const second=await assertUnified(f); assert.match(second.html,/UNVERIFIED/);
+  await f.render(); const second=await assertUnified(f);
+  assert.match(sectionBody(second.html, 'verification-title'), /未验证[\s\S]*验证证据已变化/);
   assert.ok(second.rows.every(row=>!row['处理说明'].includes('编译构建 PASS')));
-  const remaining=second.html.slice(second.html.indexOf('<section class="panel" aria-labelledby="follow-up-title">'));
+  const remaining = sectionBody(second.html, 'scan-title');
   assert.match(remaining,/验证证据缺失或变化，需补齐/);
   for (const [index, id] of f.ids.entries()) {
     assert.ok(remaining.includes(`href="#scan-row-0-${index + 1}"`));
-    assert.ok(!remaining.includes(id));
+    assert.ok(!remaining.replace(/ data-row-id="[^"]+"/g, '').includes(id));
   }
   // Keep the assessment immutable: configuration is also part of the recorded verification inputs.
   await writeFile(path.join(f.project,'build-profile.json5'),'{modules:[{name:"entry",srcPath:"entry"}],app:{products:[]}}');
   await csv(['record-verification',...f.args,'--input',input]);
   await f.render(); const failed=await assertUnified(f);
-  assert.match(failed.html,/编译构建：FAIL/);
-  assert.match(failed.html.slice(failed.html.indexOf('id="follow-up-title"')),/build 验证未通过或证据不足/);
+  assert.match(sectionBody(failed.html, 'verification-title'), /构建结果[\s\S]*失败/);
+  assert.match(sectionBody(failed.html, 'scan-title'), /build 验证未通过或证据不足/);
   await writeFile(path.join(f.project,'build-profile.json5'),'{modules:[{name:"entry",srcPath:"entry"}]}');
   await f.render(); const stale=await assertUnified(f);
-  assert.match(stale.html,/编译构建：STALE/);
-  assert.match(stale.html.slice(stale.html.indexOf('id="follow-up-title"')),/build 验证已过期，需重新执行/);
+  assert.match(sectionBody(stale.html, 'verification-title'), /构建结果[\s\S]*证据过期/);
+  assert.match(sectionBody(stale.html, 'scan-title'), /build 验证已过期，需重新执行/);
+  const summary = await csv(['validate', ...f.args, '--summary']);
+  assert.deepEqual(summary.verification, [{ kind: 'build', phase: 'final', status: 'STALE', record: receipt,
+    changedInputs: [await realpath(path.join(f.project, 'build-profile.json5'))] }]);
 });
+
+function unanalysedLogs(html) {
+  const verification = sectionBody(html, 'verification-title');
+  assert.equal(elements(verification, 'td', { 'data-label': '解决方案' }).length, 0);
+  const folds = elements(verification, 'details');
+  const lines = folds.find(fold => texts(fold.body, 'summary')[0] === '其余日志行 · 2 条');
+  const files = folds.find(fold => texts(fold.body, 'summary')[0] === '完整日志文件');
+  assert.ok(lines?.attrs.open && files && !files.attrs.open);
+  assert.ok(elements(files.body, 'a').some(link => link.text === 'receipt.json' && link.attrs.href.endsWith('receipt.json')));
+  return lines;
+}
 
 test('跳过依赖下载直接编译进报告，依赖相关编译错误单独归组',async t=>{
   const f=await unifiedFixture(t,{allNoChange:true}), directory=path.join(f.layout.evidenceDirectory,'skip-install-build');
@@ -1002,13 +1711,13 @@ test('跳过依赖下载直接编译进报告，依赖相关编译错误单独�
   await writeFile(input,JSON.stringify({kind:'build',record:receipt,rowIds:f.ids,name:'编译构建',details:'用户跳过依赖下载后直接编译'}));
   await csv(['record-verification',...f.args,'--input',input]); await f.render();
   const skipped=await assertUnified(f);
-  assert.match(skipped.html,/编译构建：PASS/);
-  assert.match(skipped.html,/<p>编译构建：PASS；用户跳过依赖下载后直接编译<\/p>/);
+  assert.match(sectionBody(skipped.html, 'verification-title'), /构建结果[\s\S]*通过/);
+  assert.match(skipped.html,/<p>用户跳过依赖下载后直接编译<\/p>/);
   assert.match(skipped.html,/<details><summary>完整日志文件<\/summary>[\s\S]*skip-install-build\/receipt\.json/);
   assert.match(skipped.html,/依赖下载已跳过（用户决定）：构建在现有依赖状态下执行/);
   assert.doesNotMatch(skipped.html,/构建问题 ·/);
-  assert.match(skipped.html,/· PASS · 依赖下载已跳过<\/span>/);
-  assert.match(skipped.html,/data-label="编译构建">PASS；依赖下载已跳过<\/td>/);
+  assert.match(sectionBody(skipped.html, 'verification-title'),/通过[\s\S]*依赖下载已跳过/);
+  assert.equal(labeledRows(sectionBody(skipped.html, 'projects-title'))[0]['编译构建'], '已通过依赖下载已跳过');
 
   const failedDirectory=path.join(f.layout.evidenceDirectory,'skip-install-failed');
   await mkdir(failedDirectory,{recursive:true});
@@ -1020,17 +1729,15 @@ test('跳过依赖下载直接编译进报告，依赖相关编译错误单独�
   await writeFile(input,JSON.stringify({kind:'build',record:failedReceipt,rowIds:f.ids,name:'编译构建',details:'跳过下载后编译失败'}));
   await csv(['record-verification',...f.args,'--input',input]); await f.render();
   const failed=await assertUnified(f);
-  assert.match(failed.html,/编译构建：FAIL/);
+  assert.match(sectionBody(failed.html, 'verification-title'), /构建结果[\s\S]*失败/);
   // 没有带文件位置的报错：不出表格，标题点明未定位到文件，日志行默认展开，日志文件链接折叠。
-  assert.match(failed.html,/<p>编译构建：FAIL；跳过下载后编译失败<\/p>/);
-  assert.match(failed.html,/<p class="caption">构建问题 · 2 行日志（未定位到文件）<\/p>/);
-  assert.doesNotMatch(failed.html,/<table class="project-table" style="margin-top:8px">/);
-  assert.match(failed.html,/<details open><summary>其余日志行 · 2 条<\/summary>/);
-  assert.match(failed.html,/<\/details><details><summary>完整日志文件<\/summary><div class="detail-body"><p class="caption"><a href="[^"]+receipt\.json">receipt\.json<\/a>/);
-  assert.match(failed.html,/依赖下载相关 · 1 条<\/p><ul class="todo-list"><li><span class="caption">\[build · stdout · L1\]<\/span> ERROR: Cannot find module &quot;@ohos\/lib&quot; from oh_modules<\/li><\/ul>/);
-  assert.match(failed.html,/其他构建问题 · 1 条<\/p><ul class="todo-list"><li><span class="caption">\[build · stderr · L1\]<\/span> ERROR: Page imported symbol not found<\/li><\/ul>/);
-  assert.match(failed.html,/· FAIL · 构建问题 2 行 · 依赖下载已跳过<\/span>/);
-  assert.match(failed.html,/data-label="编译构建">FAIL；依赖下载已跳过<\/td>/);
+  assert.match(failed.html,/<p>跳过下载后编译失败<\/p>/);
+  assert.match(failed.html,/构建问题 · 2 行日志（未定位到文件）/);
+  const logs = unanalysedLogs(failed.html);
+  assert.match(logs.text, /依赖下载相关 · 1 条\s*\[build · stdout · L1\] ERROR: Cannot find module &quot;@ohos\/lib&quot; from oh_modules/);
+  assert.match(logs.text, /其他构建问题 · 1 条\s*\[build · stderr · L1\] ERROR: Page imported symbol not found/);
+  assert.match(sectionBody(failed.html, 'verification-title'),/失败[\s\S]*依赖下载已跳过/);
+  assert.equal(labeledRows(sectionBody(failed.html, 'projects-title'))[0]['编译构建'], '失败依赖下载已跳过');
 });
 
 test('旧任务缺少前置选择时保留原构建证据要求与真实答复',async t=>{
@@ -1041,9 +1748,9 @@ test('旧任务缺少前置选择时保留原构建证据要求与真实答复',
   await writeFile(f.layout.progressPath,JSON.stringify(initial));
   await f.render();
   const unbuilt=await assertUnified(f);
-  assert.match(unbuilt.html,/class="hero-status">部分完成 · 存在证据缺口<\/span>/);
-  assert.match(unbuilt.html,/待处理原始行 0 条 · 遗留事项 1 条/);
-  assert.match(unbuilt.html,/<li>未执行编译构建：没有登记构建回执，不表示编译通过<\/li>/);
+  assert.doesNotMatch(element(unbuilt.html, 'header', {class:'hero'}).body,/hero-status/);
+  assert.doesNotMatch(sectionBody(unbuilt.html,'follow-up-title'),/遗留事项/);
+  assert.match(sectionBody(unbuilt.html,'verification-title'),/未执行编译构建：没有登记构建回执，不表示编译通过/);
   assert.equal(unbuilt.progress.delivery.reportStatus,'DELIVERED_WITH_GAPS');
   // 工程级缺口不进逐行结论；progress.verification 由模型维护，工具不改写。
   assert.ok(unbuilt.rows.every(row=>!row['后续事项']));
@@ -1055,7 +1762,7 @@ test('旧任务缺少前置选择时保留原构建证据要求与真实答复',
   decided.decisions.runtime={mode:'不构建',answer:'用户要求本轮不构建',scope:[]};
   await writeFile(f.layout.progressPath,JSON.stringify(decided)); await f.render();
   const withReason=await assertUnified(f);
-  assert.match(withReason.html,/<li>未执行编译构建：没有登记构建回执，不表示编译通过；验证安排答复：用户要求本轮不构建<\/li>/);
+  assert.match(sectionBody(withReason.html,'verification-title'),/未执行编译构建：没有登记构建回执，不表示编译通过；验证安排答复：用户要求本轮不构建/);
 
   const directory=path.join(f.layout.evidenceDirectory,'built');
   await mkdir(directory,{recursive:true});
@@ -1068,27 +1775,32 @@ test('旧任务缺少前置选择时保留原构建证据要求与真实答复',
   assert.equal((await csv(['record-verification',...f.args,'--input',input])).status,'PASS');
   await f.render();
   const built=await assertUnified(f);
+  assert.deepEqual(labeledRows(sectionBody(built.html, 'verification-title')).filter(row => row['阶段']).map(row => row['阶段']), ['适配前']);
   assert.doesNotMatch(built.html,/未执行编译构建/);
-  assert.match(built.html,/class="hero-status">逐行结果已整理<\/span>/);
+  assert.doesNotMatch(built.html,/逐行结果已整理/);
   assert.equal(built.progress.delivery.reportStatus,'DELIVERED');
   assert.deepEqual((await csv(['verify',...f.args])).gaps,[]);
 });
 
-test('仅扫描评估的报告区分默认值、已提问和明确跳过前置构建', async t => {
+test('仅扫描评估时不列构建阶段，只有明确的跳过答复进入用户确认记录', async t => {
   const f = await unifiedFixture(t, { allNoChange: true, rowCount: 0 });
-  for (const [decision, expected] of [
-    [{}, '未记录前置构建提问或答复'],
-    [{ asked: true }, '已询问前置构建，尚未记录用户答复'],
-    [{ asked: true, answer: '直接扫描并评估', source: '宿主提问' }, '用户选择跳过前置构建：直接扫描并评估'],
-    [{ answer: '不用编译原工程', source: '任务请求' }, '用户选择跳过前置构建：不用编译原工程'],
+  for (const decision of [
+    {},
+    { asked: true },
+    { asked: true, answer: '直接扫描并评估', source: '宿主提问' },
+    { answer: '不用编译原工程', source: '任务请求' },
   ]) {
     const progress = await json(f.layout.progressPath);
     progress.decisions.baselineBuild = { action: 'SKIP', ...decision };
     await writeFile(f.layout.progressPath, JSON.stringify(progress));
     await f.render();
     const { html } = await assertUnified(f);
-    assert.ok(html.includes(expected));
-    assert.match(html, /原工程编译状态未验证/);
+    const choices = labeledRows(sectionBody(html, 'decisions-title')).filter(row => row['决定事项']?.includes('基线构建'));
+    assert.deepEqual(choices.map(row => row['确认的选择']), decision.answer ? [decision.answer] : []);
+    const verification = sectionBody(html, 'verification-title');
+    assert.match(verification, /仅进行评估，未执行编译构建/);
+    assert.doesNotMatch(verification, /构建结果|适配前编译/);
+    assert.equal(labeledRows(sectionBody(html, 'projects-title'))[0]['编译构建'], '未执行');
   }
 });
 
@@ -1103,6 +1815,9 @@ test('选做前置构建按阶段核对，只有配置修改的工程保留两�
   await f.render();
   const pending = await assertUnified(f);
   assert.match(pending.html, /已要求适配前构建，缺少基线构建回执/);
+  const before = labeledRows(sectionBody(pending.html, 'verification-title')).find(row => row['阶段'] === '适配前');
+  assert.equal(before['配置 target'], '20');
+  assert.equal(before['构建结果'], '未验证');
   assert.match(pending.html, /2026-11-25 09:35 · 开发者提供的构建日志 · Utils.ets:7 缺少接口成员 &lt;requestSync&gt;/);
   const input = path.join(f.root, 'input.json');
   async function record(phase) {
@@ -1125,6 +1840,8 @@ test('选做前置构建按阶段核对，只有配置修改的工程保留两�
   assert.deepEqual((await csv(['verify', ...f.args])).gaps, ['源码或配置已修改，缺少修改后完整构建回执']);
   await record('final');
   await f.render();
+  const complete = await assertUnified(f);
+  assert.deepEqual(labeledRows(sectionBody(complete.html, 'verification-title')).filter(row => row['阶段']).map(row => row['阶段']), ['适配前', '修改后']);
   assert.deepEqual((await csv(['verify', ...f.args])).gaps, []);
   assert.deepEqual((await json(f.layout.progressPath)).verificationSources.map(ref => ref.phase), ['baseline','final']);
 });
@@ -1215,17 +1932,15 @@ test('任务级基线构建验证不锁配置，失败回执错误行连同续�
   await f.render();
   const failed=await assertUnified(f);
   assert.ok(failed.rows.every(row=>!row['处理说明'].includes('基线构建')));
-  assert.match(failed.html,/基线构建（适配前）：FAIL/);
-  // 没登记原因与解决方案：标题和章节摘要标出，遗留事项记缺口，日志行默认展开，不出表格。
-  assert.match(failed.html,/id="verification-0">\d+\. 独立验证 <span class="caption">· FAIL · 编译错误 1 处 · 1 处未登记分析<\/span>/);
-  assert.match(failed.html,/<p class="caption">构建问题 · 1 处编译错误，其中 1 处未登记原因与解决方案；另有 1 行未定位到文件的日志<\/p>/);
-  assert.match(failed.html,/<li>1 处编译错误未登记原因与解决方案：entry\/src\/A\.ets:19<\/li>/);
-  assert.doesNotMatch(failed.html,/<table class="project-table" style="margin-top:8px">/);
-  assert.match(failed.html,/<details open><summary>其余日志行 · 2 条<\/summary>/);
-  assert.match(failed.html,/\[build · stderr · L1\]<\/span> ERROR: Failed to compile entry\/src\/A\.ets:19:7<br>At File: \/p\/entry\/src\/A\.ets:19:7<\/li>/);
-  assert.match(failed.html,/\[build · stdout · L2\]<\/span> 编译失败：ArkTS 编译错误/);
+  assert.match(sectionBody(failed.html,'verification-title'),/适配前[\s\S]*失败/);
+  // 未登记分析的报错保留在构建说明里，日志默认展开。
+  assert.match(sectionBody(failed.html, 'verification-title'), /失败[\s\S]*1 处未登记原因与解决方案/);
+  assert.match(failed.html,/构建问题 · 1 处编译错误，其中 1 处未登记原因与解决方案；另有 1 行未定位到文件的日志/);
+  assert.match(sectionBody(failed.html, 'verification-title'), /entry\/src\/A\.ets:19/);
+  const logs = unanalysedLogs(failed.html);
+  assert.match(logs.body, /\[build · stderr · L1\]<\/span> ERROR: Failed to compile entry\/src\/A\.ets:19:7<br>At File: \/p\/entry\/src\/A\.ets:19:7/);
+  assert.match(logs.text, /\[build · stdout · L2\] 编译失败：ArkTS 编译错误/);
   assert.doesNotMatch(failed.html,/\x1b/);
-  assert.match(failed.html,/<details><summary>完整日志文件<\/summary><div class="detail-body"><p class="caption"><a href="[^"]+receipt\.json">receipt\.json<\/a>/);
 
   // 原因与解决方案由模型登记：位置与日志行必须和回执里提取到的一致，不能凭空写。
   const analysisInput=path.join(f.root,'build-analysis.json');
@@ -1247,11 +1962,14 @@ test('任务级基线构建验证不锁配置，失败回执错误行连同续�
     {record:receipt,analyzed:2,unanalyzed:[]});
   await f.render();
   const analyzed=await assertUnified(f);
-  assert.match(analyzed.html,/<p class="caption">构建问题 · 1 处编译错误<\/p>/);
-  assert.match(analyzed.html,/<table class="project-table" style="margin-top:8px"><colgroup><col style="width:22%"><col style="width:30%"><col style="width:24%"><col style="width:24%"><\/colgroup><thead><tr><th scope="col">位置<\/th><th scope="col">错误<\/th><th scope="col">原因<\/th><th scope="col">解决方案<\/th><\/tr><\/thead><tbody>/);
-  assert.match(analyzed.html,/<tr><td data-label="位置"><code class="path">entry\/src\/A\.ets:19:7<\/code><\/td><td data-label="错误">ERROR: Failed to compile entry\/src\/A\.ets:19:7<\/td><td data-label="原因">A\.ets 第 19 行调用的接口在 SDK 26 中签名已变化<\/td><td data-label="解决方案">按 SDK 26 的声明调整调用参数<\/td><\/tr>/);
-  assert.match(analyzed.html,/<tr><td data-label="位置">未定位到文件<\/td><td data-label="错误">编译失败：ArkTS 编译错误<\/td><td data-label="原因">上一处编译错误的汇总行<\/td><td data-label="解决方案">修复上面的编译错误后重新构建<\/td><\/tr>/);
-  assert.match(analyzed.html,/· FAIL · 编译错误 1 处<\/span>/);
+  const verification = sectionBody(analyzed.html, 'verification-title');
+  assert.ok(texts(verification, 'p').includes('构建问题 · 1 处编译错误'));
+  const errors = labeledRows(element(verification, 'table', {class:'project-table'}).body);
+  assert.deepEqual(new Set(errors), new Set([
+    { 位置: 'entry/src/A.ets:19:7', 错误: 'ERROR: Failed to compile entry/src/A.ets:19:7', 原因: cause, 解决方案: solution },
+    { 位置: '未定位到文件', 错误: '编译失败：ArkTS 编译错误', 原因: '上一处编译错误的汇总行', 解决方案: '修复上面的编译错误后重新构建' },
+  ]));
+  assert.match(verification,/适配前[\s\S]*失败[\s\S]*构建问题 · 1 处编译错误/);
   assert.doesNotMatch(analyzed.html,/未登记原因与解决方案|未登记分析|其余日志行/);
   // 分析文字是报告内容：绕过工具直接改进度会被 verify 发现；重新登记整体替换，渲染后恢复一致。
   const tampered=await json(f.layout.progressPath);
@@ -1275,7 +1993,7 @@ test('任务级基线构建验证不锁配置，失败回执错误行连同续�
   assert.equal((await csv(['record-verification',...f.args,'--input',input])).status,'PASS');
   await f.render();
   const passed=await assertUnified(f);
-  assert.match(passed.html,/基线构建（适配前）：PASS/);
+  assert.match(sectionBody(passed.html,'verification-title'),/适配前[\s\S]*通过/);
   assert.doesNotMatch(passed.html,/构建问题/);
   assert.equal(passed.progress.verificationSources.length,1);
   assert.deepEqual(passed.progress.verificationSources[0].rowIds,[]);
@@ -1286,8 +2004,8 @@ test('任务级基线构建验证不锁配置，失败回执错误行连同续�
   await writeFile(path.join(f.project,'build-profile.json5'),'{}');
   await f.render();
   const stable=await assertUnified(f);
-  assert.match(stable.html,/基线构建（适配前）：PASS/);
-  assert.doesNotMatch(stable.html,/基线构建（适配前）：STALE/);
+  assert.match(sectionBody(stable.html,'verification-title'),/适配前[\s\S]*通过/);
+  assert.doesNotMatch(sectionBody(stable.html,'verification-title'),/证据过期|STALE/);
   await writeFile(path.join(f.project,'build-profile.json5'),'{modules:[{name:"entry",srcPath:"entry"}]}');
 });
 
@@ -1297,7 +2015,7 @@ test('user-edited CSV and HTML are preserved and all consumers follow the genera
   const first = await renderAt('2026-11-11T16:59:00Z');
   const initial=await assertUnified(f);
   assert.equal(first.sha256, sha256(initial.html));
-  assert.match(initial.html, /id="follow-up-title"[\s\S]*<footer class="footer" data-time-sha256="[0-9a-f]{64}">报告生成时间 <time datetime="2026-11-11T16:59:00.000Z">2026-11-12 00:59:00（北京时间）<\/time><\/footer><\/main>/);
+  assert.match(element(initial.html, 'header', { class: 'hero' }).body, /<div class="hero-time" data-time-sha256="[0-9a-f]{64}">报告生成时间 <time datetime="2026-11-11T16:59:00.000Z">2026-11-12 00:59:00（北京时间）<\/time><\/div>/);
   assert.equal((initial.html.match(/<time datetime=/g) ?? []).length, 1);
   assert.deepEqual(await renderAt('2026-11-11T17:00:00Z'), first);
   const edited = initial.html.replace('2026-11-11T16:59:00.000Z', '2026-11-11T16:55:00.000Z').replace('00:59:00（北京时间）', '00:55:00（北京时间）');
@@ -1324,13 +2042,13 @@ test('user-edited CSV and HTML are preserved and all consumers follow the genera
   assert.ok(next.progress.delivery.reportInputs.files.some(file=>file.file===f.plan));
   assert.doesNotMatch(next.html,/<summary>来源、缺口与后续事项/);
   assert.equal((await f.render()).output,next.progress.delivery.report);
-  next.progress.testSuggestions = ['补测入口'];
+  next.progress.versions = {oldTarget:'20', target:'26', compatible:'20'};
   await writeFile(f.layout.progressPath, JSON.stringify(next.progress));
   const changed = await renderAt('2026-11-11T17:03:00Z');
   assert.notEqual(changed.output, retry.output);
   const latest = await assertUnified(f);
   assert.match(latest.html, /datetime="2026-11-11T17:03:00.000Z"/);
-  assert.match(latest.html, /补测入口/);
+  assert.equal(labeledRows(sectionBody(latest.html,'projects-title'))[0]['target升级'], '20 → 26');
 });
 
 test('unified publication rejects changed input snapshots and legacy narratives cannot override current facts',async t=>{
@@ -1361,11 +2079,94 @@ test('runtime task CSV needs no decisions JSON, keeps current classifications an
   assert.match(html,/UNVERIFIED/); assert.doesNotMatch(html,/设备运行：PASS/);
 });
 
+async function taskReportRun(f, runId) {
+  const plan = runtimePlan();
+  const source = createSource(await readFile(f.layout.rawCsv), 'app', 'all');
+  const refs = source.rows.map(({ rowId }) => ({ sourceId: 'app', rowId }));
+  plan.sources = [source];
+  for (const items of [plan.routeMap.routes, plan.spec.points, plan.cases.cases[0].assertions])
+    for (const item of items) item.rowRefs = refs;
+  plan.spec.classifications = [{ category: '无需适配', rowRefs: refs }];
+  const runtime = path.join(f.layout.evidenceDirectory, 'runtime');
+  await mkdir(runtime, { recursive: true });
+  return freezeRun(runtime, plan, {
+    packagesDirectory: path.join(f.root, 'missing-packages'), mode: 'AFTER_ONLY', scripts: { C1: caseSnapshot },
+    device: { serial: 'SERIAL', api: '26', kind: 'emulator', instance: 'fixture' }, python: 'python3', runId,
+  });
+}
+
+test('工程任务在适配报告同目录重复发布唯一测试报告，保留历史链接和运行回执', async t => {
+  const f = await unifiedFixture(t, { allNoChange: true });
+  const cli = ['--task', f.task.taskFile, '--project', f.project];
+  const dir = path.dirname(f.layout.taskReportPath), report = path.join(dir, 'test-report.html');
+  const legacy = path.join(f.layout.deliveryDirectory, 'test-report.html');
+  const first = await taskReportRun(f, 'original'), second = await taskReportRun(f, 'retry');
+  const logs = t.mock.method(console, 'log', () => {});
+  await runtimeCli(['report', first, dir]);
+  await runtimeCli(['report', first, f.layout.deliveryDirectory]);
+  assert.ok(!(await readdir(dir)).includes('test-report.html'));
+  assert.ok(!(await readdir(f.layout.deliveryDirectory)).includes('test-report.html'));
+  await runtimeCli(['csv', first, 'app', ...cli]);
+  await writeFile(legacy, '旧交付');
+  await f.render();
+  assert.match((await assertUnified(f)).html, /href="app\/test-report\.html"[^>]*target="_blank"[^>]*>设备验收测试报告/);
+  await runtimeCli(['report', ...cli]);
+  assert.match(await readFile(report, 'utf8'), /original · 已采纳行级证据/);
+  await runtimeCli(['csv', second, 'app', ...cli]);
+  await runtimeCli(['report', ...cli]);
+  await runtimeCli(['report', ...cli]);
+  const delivered = JSON.parse(logs.mock.calls.at(-1).arguments[0]);
+  assert.equal(delivered.output, report);
+  assert.equal(delivered.rows.length, 3);
+  assert.ok(delivered.rows.every(row => row.runId === 'retry' && row.status === 'UNVERIFIED' && row.reason));
+  assert.deepEqual((await readdir(dir)).filter(file => /^test-report.*\.html$/.test(file)), ['test-report.html']);
+  const html = await readFile(report, 'utf8');
+  assert.match(html, /original · 历史运行/);
+  assert.match(html, /retry · 已采纳行级证据/);
+  assert.match(html, /未验证<\/dt><dd data-tone="warning">3/);
+  assert.ok(html.includes(`href="${reportResourceUrl(dir, path.join(second, 'audit.json'))}"`));
+  assert.equal(await readFile(legacy, 'utf8'), '旧交付');
+  for (const root of [first, second]) assert.equal((await json(path.join(root, 'audit.json'))).acceptance.unverified, 3);
+  await f.render();
+  const upgrade = (await assertUnified(f)).html;
+  assert.match(upgrade, /href="test-report\.html"[^>]*target="_blank"[^>]*>设备验收测试报告/);
+  assert.match(upgrade, /已登记设备审计 · 2 份/);
+  assert.match(upgrade, /最终采纳 1 份/);
+  assert.match(upgrade, /逐行验证结果 · 3 处/);
+  assert.doesNotMatch(upgrade.replace(scanScript, ''), /<script|场景切换/);
+});
+
+test('多工程的测试报告同目录且分别链接，后登记工程不覆盖首份报告', async t => {
+  const f = await unifiedFixture(t, { allNoChange: true });
+  const dir = path.dirname(f.layout.taskReportPath);
+  const publish = async (item, id) => {
+    const root = await taskReportRun(item, id);
+    const options = ['--task', item.task.taskFile, '--project', item.project];
+    await runtimeCli(['csv', root, 'app', ...options]);
+    await runtimeCli(['report', ...options]);
+  };
+  t.mock.method(console, 'log', () => {});
+  await publish(f, 'primary-run');
+  const first = path.join(dir, 'test-report.html'), primary = await readFile(first, 'utf8');
+  const g = await unifiedFixture(t, { task: f.task, projectName: '其他 & 工程', allNoChange: true });
+  await publish(g, 'other-run');
+  const name = `test-report-${g.layout.projectKey}.html`;
+  assert.match(await readFile(path.join(dir, name), 'utf8'), /other-run · 已采纳行级证据/);
+  assert.equal(await readFile(first, 'utf8'), primary);
+  const delivered = await f.render();
+  assert.equal(path.dirname(delivered.output), dir);
+  const html = await readFile(delivered.output, 'utf8');
+  for (const file of ['test-report.html', name]) {
+    const links = elements(html,'a',{href:encodeURIComponent(file)});
+    assert.ok(links.some(link => link.text === '设备验收测试报告' && link.attrs.target === '_blank'));
+  }
+});
+
 test('replacement proposals supersede only overlapping decisions and reject reuse of the old action',async t=>{
   const f=await unifiedFixture(t), old={...f.items[1],id:'old-accept',action:'ACCEPT_NEW_BEHAVIOR',description:'接受新材质'};
   const plan=await proposal(f,[old,f.items[0]]), input=path.join(f.root,'old-decisions.json');
   const fields=item=>Object.fromEntries(Object.entries(item).filter(([key])=>key!=='description'));
-  await writeFile(input,JSON.stringify({plan,answer:'批准这两个方案',source:'reply:old',approvedItems:[fields(f.items[0]),fields(old)]}));
+  await writeDecision(f,input,{plan,answer:'批准这两个方案',source:'reply:old',approvedItems:[fields(f.items[0]),fields(old)]});
   await csv(['record-decision',...f.args,'--input',input]);
   await csv(['update-resolution',...f.args,'--group',f.groupId,'--input',await resolution(f,{rowIds:[f.ids[1]],approvalId:'old-accept',outcome:'NO_CHANGE',next:''})]);
   const replacement={...f.items[1],id:'new-apply',description:'改为保留原体验'};
@@ -1377,11 +2178,11 @@ test('replacement proposals supersede only overlapping decisions and reject reus
   await f.render(); const {rows,html}=await assertUnified(f);
   assert.equal(rows[0]['处理结论'],'已适配'); assert.equal(rows[1]['处理结论'],'待决策');
   assert.doesNotMatch(html,/old-accept ACCEPT_NEW_BEHAVIOR/);
-  assert.match(html,/决定过期或待复核 1 行/);
-  const card = html.match(/aria-labelledby="key-decisions-title">([\s\S]*?)<\/section>/)[1];
-  assert.match(card,/item-0 · 修复调用 0[\s\S]*reply:old/);
-  assert.doesNotMatch(card,/old-accept|new-apply/);
-  assert.doesNotMatch(html,/metric-decisions">接受新行为/);
+  assert.match(html,/决定过期或待复核 1 处/);
+  const card = sectionBody(html, 'key-decisions-title');
+  assert.match(card,/item-0：修复调用 0[\s\S]*已实施 1 处/);
+  assert.doesNotMatch(card,/old-accept|new-apply|reply:old/);
+  assert.doesNotMatch(html,/已批准接受新行为/);
   assert.equal((await csv(['validate',...f.args])).unresolvedCount,1);
 });
 
@@ -1467,31 +2268,19 @@ test('configuration-only no-implementation is an explicit completed decision wit
   await writeFile(source,JSON.stringify({narrative:'仅提出target升级配置方案',items:[],sharedItems:[{id:'target',description:'target升至26，compatible保持'}]}));
   await csv(['prepare-spec',...f.args,'--input',source,'--output',plan]);
   const input=path.join(f.root,'decline-target.json');
-  await writeFile(input,JSON.stringify({plan,answer:'不实施配置方案',source:'reply:no-target-change',declinedSharedItems:['target']}));
+  await writeDecision(f,input,{plan,answer:'不实施配置方案',source:'reply:no-target-change',declinedSharedItems:['target']});
   await csv(['record-decision',...f.args,'--input',input]); await f.render();
-  assert.match(await readFile(plan,'utf8'),/不实施方案/);
+  assert.match(await readFile(plan,'utf8'),/仅交付评估结果/);
   const {rows,html}=await assertUnified(f); assert.ok(rows.every(row=>row['处理结论']==='无需适配'));
   assert.doesNotMatch(html,/配置实施|<h3>共享修改批准<\/h3>/);
 });
 
 
-test('页面范围从真实U05批准导出接受新行为行，冻结前拒绝改变的选择或过期绑定', async t => {
+test('页面范围拒绝接受新行为与未批准行', async t => {
   const f = await imported(t); await approval(f);
   const { participant } = await taskProject({ taskFile: f.task.taskFile, projectPath: f.project, mode: 'upgrade' });
-  const state = await readTaskView(participant, 'upgrade', { strict: true });
-  const source = createSource(state.raw.bytes ?? await readFile(state.raw.file ?? participant.outputLayout.rawCsv), 'app', 'all', { encoding: state.raw.encoding });
-  const binding = await taskPageBinding(source, { taskFile: f.task.taskFile, projectPath: f.project });
-  assert.equal(binding.approvedRows.length, 14);
-  assert.ok(binding.approvedRows.every(row => row.category === '可选适配' && row.action === 'ACCEPT_NEW_BEHAVIOR'));
-  const directory = path.join(f.root, 'runtime-pages'); await mkdir(directory);
-  await writeFile(path.join(directory, 'sources.json'), JSON.stringify([source]));
-  await writeFile(path.join(directory, 'route-map.json'), JSON.stringify({ schemaVersion: 1, routes: [] }));
-  await preparePageScope(directory, { sourceId: 'app', taskFile: f.task.taskFile, projectPath: f.project });
-  const routeMap = await json(path.join(directory, 'route-map.json')), plan = { sources: [source], routeMap };
-  await assert.doesNotReject(verifyPageScope(plan));
-  const approvedRowId = binding.approvedRows[0].rowId;
-  plan.sources = [createSource(Buffer.from(source.csvBase64, 'base64'), 'app', source.rows.filter(row => row.rowId !== approvedRowId).map(row => row.rowId), { encoding: source.encoding })];
-  await assert.rejects(verifyPageScope(plan), /批准或选择已变化/);
+  const source = createSource(await readFile(participant.outputLayout.rawCsv), 'app', f.ids.slice(101,115));
+  await assert.rejects(taskPageBinding(source,{taskFile:f.task.taskFile,projectPath:f.project}),/实施修改行/);
 });
 
 test('跨轮行证据仅在相同对比条件下消除未验证待办，显式失败保留', async t => {
@@ -1523,6 +2312,10 @@ test('跨轮行证据仅在相同对比条件下消除未验证待办，显式�
   const view = await readTaskView(participant, 'upgrade', { strict: true });
   assert.deepEqual([...view.verificationPendingIds].sort(), [two, three].sort());
   assert.doesNotMatch(view.projectedRows.find(r => r.rowId === one)['后续事项'], /runtime 验证/);
+  assert.match(view.projectedRows.find(r => r.rowId === two)['后续事项'], /冲突.*complete.*partial/);
+  await register('other-partial', [three, one], ['UNVERIFIED','UNVERIFIED'], 'c');
+  const updated = await readTaskView(participant, 'upgrade', { strict: true });
+  assert.equal(updated.projectedRows.find(r => r.rowId === three)['后续事项'].match(/runtime 验证/g).length, 1);
 });
 
 test('最终交付按重叠行核对已登记构建与实际 after 回执，重登记后恢复', async t => {
@@ -1555,23 +2348,25 @@ test('最终交付按重叠行核对已登记构建与实际 after 回执，重�
   await csv(['verify', ...f.args]);
 });
 
-test('冒烟授权绑定全部候选且允许不实施行功能测试，逐行结果不改写修复决定', async t=>{
+test('拒绝新全量授权，旧全量审计可读取，逐行结果不改写修复决定', async t=>{
   const f=await unifiedFixture(t), decline=path.join(f.root,'decline-smoke.json');
-  await writeFile(decline,JSON.stringify({plan:f.plan,answer:'不实施修改',source:'reply:decline',declinedItems:f.items.map(item=>item.id)}));
+  await writeDecision(f,decline,{plan:f.plan,answer:'不实施修改',source:'reply:decline',declinedItems:f.items.map(item=>item.id)});
   await csv(['record-decision',...f.args,'--input',decline]);
   const source=createSource(await readFile(f.layout.rawCsv),'app','all');
   const directory=path.join(f.root,'smoke');await mkdir(directory);
   await writeFile(path.join(directory,'sources.json'),JSON.stringify([source]));
   const options={sourceId:'app',taskFile:f.task.taskFile,projectPath:f.project};
-  const binding=await prepareSmokeScope(directory,options,{mode:'AFTER_ONLY',selection:'all',answer:'测试全部功能，仍不实施修改',source:'reply:smoke'});
-  const spec=await json(path.join(directory,'test-spec.json'));
-  const plan={sources:[source],spec}; await verifySmokeScope(plan);
-  assert.equal(spec.requireFunctionalCoverage,true);assert.equal(binding.rowIds.length,3);
-  const subset=createSource(Buffer.from(source.csvBase64,'base64'),'app',[f.ids[0]]);
-  await assert.rejects(taskSmokeBinding(subset,options),/授权已变化/);
-  const narrowed=await taskSmokeBinding(subset,{...options,regressionSubset:true});
-  assert.deepEqual(narrowed.authorizationRowIds,f.ids);
-  await assert.rejects(prepareSmokeScope(directory,options,{mode:'AFTER_ONLY',selection:[f.ids[0]],answer:'一行',source:'reply'}),/不一致/);
+  const legacy={mode:'AFTER_ONLY',selection:'all',answer:'历史全量',source:'reply:smoke'};
+  await assert.rejects(prepareSmokeScope(directory,options,legacy),/IMPLEMENTATION/);
+  await assert.rejects(prepareSmokeScope(directory,options,{...legacy,selection:f.ids}),/IMPLEMENTATION/);
+  await assert.rejects(prepareSmokeScope(directory,options,{...legacy,scope:'IMPLEMENTATION',selection:f.ids}),/有效批准集合/);
+  const decision={...legacy,sourceId:'app',sourceSha256:source.sha256,rowIds:f.ids,testContract:3};
+  const historical=await json(f.layout.progressPath);
+  historical.decisions.runtime={selections:[decision]};
+  await writeFile(f.layout.progressPath,JSON.stringify(historical));
+  const spec={smoke:{mode:'AFTER_ONLY',bindings:[{...decision,...options}]}};
+  const plan={sources:[source],spec};
+  await assert.rejects(verifySmokeScope(plan),/旧授权/);
   const oldPlan=runtimePlan();oldPlan.sources=[source];
   const refs=source.rows.map(row=>({sourceId:source.sourceId,rowId:row.rowId}));
   oldPlan.routeMap.routes[0].rowRefs=refs;oldPlan.spec.points[0].rowRefs=refs;oldPlan.cases.cases[0].assertions[0].rowRefs=refs;
@@ -1590,20 +2385,25 @@ test('冒烟授权绑定全部候选且允许不实施行功能测试，逐行�
   assert.match(view.projectedRows[0]['处理说明'],/runtime PASS/);assert.match(view.projectedRows[1]['处理说明'],/runtime FAIL/);
   assert.equal(view.verificationPendingIds.has(f.ids[0]),false);assert.equal(view.verificationPendingIds.has(f.ids[1]),true);
   const progress=await json(f.layout.progressPath); progress.decisions.runtime.selections[0].answer='范围改变';await writeFile(f.layout.progressPath,JSON.stringify(progress));
-  await assert.rejects(verifySmokeScope(plan),/授权绑定已变化/);
+  await assert.rejects(verifySmokeScope(plan),/旧授权/);
 });
 
 
+async function recordFixtureChanges(f) {
+  for (const item of f.items) await csv(['update-resolution',...f.args,'--group',f.groupId,'--input',
+    await resolution(f,{rowIds:item.rowIds,approvalId:item.id,outcome:'MODIFIED',changes:['获批修改'],next:'验证'})]);
+}
+
 test('真实任务授权到修改前语义冻结、构建归档及run校验贯通，修改预期不被接受', async t => {
-  const f = await unifiedFixture(t);
+  const f = await unifiedFixture(t,{rowCount:2});
   const decision = path.join(f.root, 'approve-semantics.json');
-  await writeFile(decision, JSON.stringify({ plan: f.plan, answer: '批准所列修改', source: 'reply:approval', approvedItemIds: f.items.map(item => item.id) }));
+  await writeDecision(f, decision, { plan: f.plan, answer: '批准所列修改', source: 'reply:approval', approvedItemIds: f.items.map(item => item.id) });
   await csv(['record-approval', ...f.args, '--input', decision]);
   const directory = path.join(f.root, 'semantic-runtime'); await mkdir(directory);
   const source = createSource(await readFile(f.layout.rawCsv), 'app', 'all');
   await writeFile(path.join(directory, 'sources.json'), JSON.stringify([source]));
   await prepareSmokeScope(directory, { sourceId: 'app', taskFile: f.task.taskFile, projectPath: f.project },
-    { mode: 'AFTER_ONLY', selection: 'all', answer: '全部行做功能冒烟', source: 'reply:all' });
+    { mode: 'AFTER_ONLY', selection:f.ids,scope:'IMPLEMENTATION', answer: '实施修改行', source: 'reply:all' });
   const spec = await json(path.join(directory, 'test-spec.json')), plan = runtimePlan();
   const refs = source.rows.map(r => ({ sourceId: 'app', rowId: r.rowId }));
   plan.sources = [source]; plan.spec = { ...plan.spec, ...spec, points: [{ ...plan.spec.points[0], rowRefs: refs }] };
@@ -1637,9 +2437,15 @@ test('真实任务授权到修改前语义冻结、构建归档及run校验贯�
   await assert.rejects(sealTestSpec(directory), /显示名/);
   delete route.targetPage;
   await writeFile(routePath, originalRoute);
-  const sealed = await sealTestSpec(directory);
+  await assert.rejects(sealTestSpec(directory), /路线依赖删减/);
+  route.sourceEvidence[0].fileSha256=sha256(await readFile(path.join(f.project,'entry','src','A.ets')));
+  await writeFile(routePath,JSON.stringify(plan.routeMap));
+  const removals=[{routeId:route.id,path:'显示名',reason:'误填页面名称，原始入口见实际源码',replacement:route.sourceEvidence[0].path,
+    sha256:route.sourceEvidence[0].fileSha256}];
+  const sealed = await sealTestSpec(directory,{removals});
+  assert.equal(sealed.dependencies.removals.length,1);
   assert.equal((await json(sealed.file)).documents.length, 2);
-  await assert.rejects(sealTestSpec(directory), /EEXIST/);
+  await assert.rejects(sealTestSpec(directory,{removals}), /EEXIST/);
   const artifact = path.join(f.root, 'entry.hap'); await writeFile(artifact, hap(26));
   const inputs = [path.join(f.project, 'entry', 'src', 'A.ets'), path.join(f.project, 'build-profile.json5')];
   const build = await runBuild({ project: f.project, environment: { tools: { ohpm: { path: process.execPath }, hvigorw: { path: process.execPath } } },
@@ -1651,6 +2457,7 @@ test('真实任务授权到修改前语义冻结、构建归档及run校验贯�
     semanticBaseline: sealed.file, build: { exitCode: 0, command: 'fixture build', cwd: f.project, receipt: build.receiptPath, log: path.join(build.directory, 'build.stdout.log') } });
   const config = { mode: 'AFTER_ONLY', packagesDirectory, scripts: { C1: generateCaseTemplate(c) }, python: 'python3',
     device: { serial: 'fake', api: '26', kind: 'emulator', instance: 'fixture' } };
+  await recordFixtureChanges(f);
   const run = await freezeRun(directory, plan, { ...config, runId: 'valid-semantics' });
   assert.deepEqual((await verifyRun(run)).manifest.packageIssues, []);
   c.assertions[0].beforeExpected = c.assertions[0].afterExpected = 'changed';
@@ -1659,17 +2466,16 @@ test('真实任务授权到修改前语义冻结、构建归档及run校验贯�
 });
 
 test('归档 before 后生成对比用例，新 run 只正式执行，旧 run 按冻结准入执行', async t => {
-  const f = await unifiedFixture(t);
-  const decline = path.join(f.root, 'decline-independent.json');
-  await writeFile(decline, JSON.stringify({ plan: f.plan, answer: '接受，保留设备验证', source: 'reply:decline',
-    declinedItems: f.items.map(item => item.id) }));
-  await csv(['record-decision', ...f.args, '--input', decline]);
+  const f = await unifiedFixture(t,{rowCount:2});
+  const decision = path.join(f.root,'approve-compare.json');
+  await writeDecision(f,decision,{plan:f.plan,answer:'批准修改',source:'reply:approve',approvedItemIds:f.items.map(item=>item.id)});
+  await csv(['record-approval',...f.args,'--input',decision]);
   const directory = path.join(f.root, 'independent'); await mkdir(directory);
   const packagesDirectory = path.join(directory, 'packages');
   const source = createSource(await readFile(f.layout.rawCsv), 'app', 'all');
   const scope = { sourceId: 'app', taskFile: f.task.taskFile, projectPath: f.project };
   await writeFile(path.join(directory, 'sources.json'), JSON.stringify([source]));
-  const authorization = { mode: 'COMPARE', selection: 'all', answer: '测试全部', source: 'reply:compare' };
+  const authorization = { mode: 'COMPARE', selection:f.ids,scope:'IMPLEMENTATION', answer: '实施修改行', source: 'reply:compare' };
   await assert.rejects(prepareSmokeScope(directory, scope, authorization), /先构建并归档 before/);
   await assert.rejects(readFile(path.join(directory, 'test-spec.json')), { code: 'ENOENT' });
   const artifact = path.join(f.root, 'entry.hap');
@@ -1683,8 +2489,14 @@ test('归档 before 后生成对比用例，新 run 只正式执行，旧 run �
   const metadata = { evidenceVersion: 2, packagesDirectory, deviceKind: 'emulator', product: 'default',
     module: 'entry', package: 'example.app', ability: 'Ability', compatible: '22', sourceDescription: 'test fixture' };
   const beforeBuild = await build('23');
-  await archiveFromReceipt(beforeBuild.receiptPath, { ...metadata, phase: 'before', original: true, target: '23' });
+  const beforeConfig = { ...metadata, phase: 'before', original: true, target: '23' };
+  const absentInput = path.join(f.project, 'entry', 'src', 'main', 'module.json5');
+  await assert.rejects(archiveFromReceipt(beforeBuild.receiptPath, beforeConfig, { requiredInputs: [...inputs, absentInput] }),
+    /现有构建未覆盖所需输入.*module\.json5/);
+  await archiveFromReceipt(beforeBuild.receiptPath, beforeConfig, { requiredInputs: inputs });
   await prepareSmokeScope(directory, scope, authorization);
+  const preparation = (await csv(['validate', ...f.args, '--summary'])).runtimeScope.preparations;
+  assert.deepEqual(preparation, [{ sourceId: 'app', directory: await realpath(directory), packagesDirectory: await realpath(packagesDirectory) }]);
   const plan = runtimePlan(), refs = source.rows.map(r => ({ sourceId: 'app', rowId: r.rowId }));
   plan.sources = [source]; plan.spec = { ...plan.spec, ...await json(path.join(directory, 'test-spec.json')),
     points: [{ ...plan.spec.points[0], rowRefs: refs }] };
@@ -1701,6 +2513,11 @@ test('归档 before 后生成对比用例，新 run 只正式执行，旧 run �
   await writeFile(path.join(directory, 'route-map.json'), JSON.stringify(plan.routeMap));
   await preparePageScope(directory, scope);
   plan.routeMap = await json(path.join(directory, 'route-map.json'));
+  plan.routeMap.pageComparison.gaps = [{rowRefs:refs,reason:'夹具仅测试功能',reasonCode:'PAGE_NOT_APPLICABLE'}];
+  await writeFile(path.join(directory,'route-map.json'),JSON.stringify(plan.routeMap));
+  const requiredInputs = await beforeBuildInputs(directory, [inputs[1], inputs[1]]);
+  assert.deepEqual(new Set(requiredInputs), new Set(await Promise.all(inputs.map(file => realpath(file)))));
+  assert.equal(requiredInputs.length, 2);
   for (const [name, value] of [['test-spec', plan.spec], ['test-cases', plan.cases]])
     await writeFile(path.join(directory, name + '.json'), JSON.stringify(value));
 
@@ -1710,9 +2527,11 @@ test('归档 before 后生成对比用例，新 run 只正式执行，旧 run �
   const attempted = [];
   let targetApi = 23;
   const invoke = async (_executable, args) => {
+    if (args.includes('check-state')) return {exitCode:0,stdout:'STATE_CONFIRMED'};
     if (args.includes('install')) targetApi = args.at(-1).split(path.sep).includes('after') ? 26 : 23;
     if (args.includes('observe-before')) {
       const request = await json(args.at(-1));
+      await writeFile(path.join(request.output, 'startup-1.json'), '{"state":"splash"}');
       await writeFile(path.join(request.output, 'layout.json'), '{}');
       await writeFile(path.join(request.output, 'screen.jpeg'), 'mock capture generated by fake worker');
     }
@@ -1747,10 +2566,50 @@ test('归档 before 后生成对比用例，新 run 只正式执行，旧 run �
   const directDirectory = path.join(f.root, 'direct-comparison');
   await cp(directory, directDirectory, { recursive: true });
   const directPackages = path.join(directDirectory, 'packages');
-  const directSpec = await sealTestSpec(directDirectory, { beforeDirectory: directPackages });
+  const casesFile = path.join(directDirectory, 'test-cases.json');
+  const cases = structuredClone(plan.cases);
+  const branch = cases.cases[0].branches[1];
+  branch.trigger.push({ op: 'wait_visible', args: [{ text: '未就绪' }] });
+  await writeFile(casesFile, JSON.stringify(cases));
+  const seal = () => sealTestSpec(directDirectory, { beforeDirectory: directPackages });
+  await assert.rejects(seal(), /C1\/B2\/trigger\[1\].*wait_visible/);
+  await assert.rejects(readFile(path.join(directDirectory, 'semantic-baseline.json')), { code: 'ENOENT' });
+  const invalidActions = branch.trigger;
+  delete branch.trigger;
+  branch.phaseTrigger = 'openTarget';
+  cases.cases[0].phaseActions = { openTarget: { source: '阶段目标', before: [{ op: 'click', args: [{ key: 'input' }] }], after: invalidActions } };
+  await writeFile(casesFile, JSON.stringify(cases));
+  await assert.rejects(seal(), /C1\/B2\/phaseActions\.openTarget\.after\[1\].*wait_visible/);
+  await writeFile(casesFile, JSON.stringify(plan.cases));
+  const scriptsDirectory = path.join(directDirectory, 'scripts');
+  await mkdir(scriptsDirectory, { recursive: true });
+  const script = path.join(scriptsDirectory, 'C1.json'), program = JSON.parse(generateCaseTemplate(c));
+  const first = program.branches[0];
+  const read = { op: 'require_visible', args: [{ key: 'input' }], save: 'seen' };
+  const trigger = { op: 'trigger_branch' };
+  const check = { op: 'check', args: ['A1', { $ref: ['seen', 'attributes', 'text'] }] };
+  first.verify_preconditions = [{ op: 'data_ready', args: [{}] }];
+  first.scenarios = [read, trigger, check];
+  await writeFile(script, JSON.stringify(program));
+  await assert.rejects(seal(), /C1\/B1\/A1.*触发或状态变更后的设备观测/);
+  await assert.rejects(readFile(path.join(directDirectory, 'semantic-baseline.json')), { code: 'ENOENT' });
+  first.scenarios = [trigger, read, check];
+  await writeFile(script, JSON.stringify(program));
+  const preview = await sealTestSpec(directDirectory, { beforeDirectory: directPackages, checkOnly: true });
+  assert.equal(preview.acceptance, false);
+  assert.equal(preview.checkedBranches, 2);
+  await assert.rejects(readFile(path.join(directDirectory, 'semantic-baseline.json')), { code: 'ENOENT' });
+  const directSpec = await seal();
+  assert.equal(preview.sha256, directSpec.sha256);
+  assert.equal(directSpec.checkedBranches, 2);
+  assert.equal(directSpec.checkedScriptAssertions, 1);
+  assert.ok(directSpec.pendingChecks.some(item => item.branchId === 'B2' && item.assertionId === 'A2'));
+  assert.ok(directSpec.pendingChecks.some(item => item.reason.includes('布局')));
+  assert.equal((await json(directSpec.file)).schemaVersion, 3);
   const directAfter = { ...metadata, packagesDirectory: directPackages, phase: 'after', target: '26', semanticBaseline: directSpec.file };
   assert.equal((await checkBeforeTrials(directAfter, Infinity, { checkCurrent: true })).status, 'BASELINE_VERIFIED');
   await archiveFromReceipt((await build('26')).receiptPath, directAfter);
+  await recordFixtureChanges(f);
   const directRun = await freezeRun(directDirectory, plan, { ...config, packagesDirectory: directPackages,
     semanticBaselineFile: directSpec.file, scripts: { C1: generateCaseTemplate(c) } });
   await assert.rejects(executeRun(directRun, { ...config, trial: { phase: 'before', caseId: 'C1' },
@@ -1761,8 +2620,10 @@ test('归档 before 后生成对比用例，新 run 只正式执行，旧 run �
   assert.equal((await auditRun(directRun)).counts.compared, 0); // B2 remained blocked.
   const automatic = await freezeRun(directDirectory, plan, { ...config, packagesDirectory: directPackages,
     semanticBaselineFile: directSpec.file, scripts: { C1: generateCaseTemplate(c) } });
-  const retried = await executeRun(automatic, { ...config, invoke, retryFrom: directRun });
+  const selection = { caseId: 'C1', branchId: 'B2' };
+  const retried = await executeRun(automatic, { ...config, invoke, retryFrom: directRun, selection });
   assert.equal(retried.retryFrom.runId, execution.runId);
+  assert.deepEqual(retried.retryFrom.selection, selection);
   assert.deepEqual((await auditRun(automatic)).retryFrom, retried.retryFrom);
   assert.deepEqual(retried.retryFrom.branches, [{ caseId: 'C1', branchId: 'B2' }]);
   assert.deepEqual(attempted.slice(-2), ['before', 'after'].map(phase => ({ phase, branches: ['B2'] })));
@@ -1770,6 +2631,24 @@ test('归档 before 后生成对比用例，新 run 只正式执行，旧 run �
     semanticBaselineFile: directSpec.file, scripts: { C1: generateCaseTemplate(c) } });
   await assert.rejects(executeRun(rowRun, { ...config, invoke, retryFrom: automatic,
     row: { sourceId: 'other', rowId: refs[0].rowId } }), /复验行不属于/);
+  const attemptCount = attempted.length;
+  await assert.rejects(executeRun(rowRun, { ...config, invoke, retryFrom: automatic, selection }), /相同原因连续受阻/);
+  await assert.rejects(executeRun(rowRun, { ...config, invoke, retryFrom: directRun,
+    selection: { caseId: 'C1', branchId: 'B1' } }), /无须设备复验/);
+  await assert.rejects(executeRun(rowRun, { ...config, invoke, retryFrom: automatic, row: refs[0] }), /相同原因连续受阻/);
+  assert.equal(attempted.length, attemptCount);
+  await assert.rejects(readFile(path.join(rowRun, 'execution.json')), { code: 'ENOENT' });
+  assert.equal((await checkRecoverySources(directRun, refs[0])).status, 'ORIGINAL_SOURCES_VERIFIED');
+  const originalSource = path.join(f.project, 'entry', 'src', 'A.ets');
+  const originalBytes = await readFile(originalSource);
+  try {
+    await writeFile(originalSource, 'changed after source');
+    const precheck = await checkRecoverySources(directRun, refs[0]);
+    assert.equal(precheck.status, 'ORIGINAL_SOURCES_BLOCKED');
+    assert.match(precheck.reason, /原始before快照缺少相符证据文件.*A\.ets/);
+  } finally {
+    await writeFile(originalSource, originalBytes);
+  }
   const correctedInvoke = async (executable, args) => {
     const result = await invoke(executable, args);
     if (args.includes('run')) {
@@ -1781,7 +2660,20 @@ test('归档 before 后生成对比用例，新 run 只正式执行，旧 run �
     }
     return result;
   };
-  const rowRetry = await executeRun(rowRun, { ...config, invoke: correctedInvoke, retryFrom: automatic, row: refs[0] });
+  const { captureRetryProof } = await import('../../runtime/retry-proof.mjs');
+  await assert.rejects(executeRun(rowRun,{...config,invoke,retryFrom:automatic,row:refs[0],retryEvidence:'已确认'}),/capture-retry/);
+  const proof = await captureRetryProof(automatic,{caseId:'C1',branchId:'B2'},invoke);
+  const file=path.join(automatic,proof.file), originalProof=await readFile(file);
+  const retryProof = retryEvidence=>executeRun(rowRun,{...config,invoke,retryFrom:automatic,row:refs[0],retryEvidence});
+  await assert.rejects(retryProof('retry-state/'+'0'.repeat(64)+'.json'),/ENOENT/);
+  await writeFile(file,'{}');
+  await assert.rejects(retryProof(proof.file),/摘要不符/);
+  await writeFile(file,originalProof);
+  await assert.rejects(executeRun(rowRun,{...config,invoke:async (exe,args)=>args.includes('check-state')
+    ? {exitCode:1}:invoke(exe,args),retryFrom:automatic,row:refs[0],retryEvidence:proof.file}),/设备状态/);
+  const rowRetry = await executeRun(rowRun, { ...config, invoke: correctedInvoke, retryFrom: automatic, row: refs[0],
+    retryEvidence: proof.file });
+  assert.equal(rowRetry.retryFrom.retryEvidence.sha256,proof.sha256);
   assert.deepEqual(rowRetry.retryFrom.row, refs[0]);
   assert.deepEqual(attempted.slice(-2), ['before', 'after'].map(phase => ({ phase, branches: ['B1', 'B2'] })));
   const regressionConfig = { ...config, packagesDirectory: directPackages, caseIds: ['C1'] };
@@ -1790,6 +2682,17 @@ test('归档 before 后生成对比用例，新 run 只正式执行，旧 run �
   assert.equal(latest.requestedSource, directRun);
   const exact = await prepareRegression(directRun, regressionConfig, directDirectory, { invoke, exactSource: true });
   assert.equal(exact.sourceRun, directRun);
+  const revisedScript = JSON.parse(generateCaseTemplate(c));
+  const verifyEntry = { op: 'require_visible', args: [{ key: 'input' }] };
+  revisedScript.branches[0].verify_preconditions.push(verifyEntry);
+  const freezeRevision = () => freezeRun(directDirectory, plan, { ...config, packagesDirectory: directPackages,
+    semanticBaselineFile: directSpec.file, scripts: { C1: JSON.stringify(revisedScript) } });
+  const unrelatedChange = await freezeRevision();
+  await assert.rejects(executeRun(unrelatedChange, { ...config, invoke, retryFrom: automatic }), /相同原因连续受阻/);
+  revisedScript.branches[1].verify_preconditions.push(verifyEntry);
+  const fixedBranch = await freezeRevision();
+  const resumed = await executeRun(fixedBranch, { ...config, invoke, retryFrom: automatic });
+  assert.deepEqual(resumed.retryFrom.branches, [{ caseId: 'C1', branchId: 'B2' }]);
   const focused = await freezeRun(directDirectory, plan, { ...config, packagesDirectory: directPackages,
     semanticBaselineFile: directSpec.file, scripts: { C1: generateCaseTemplate(c) } });
   await assert.rejects(executeRun(focused, { ...config, invoke, selection: { caseId: 'C1', branchId: 'unknown' } }), /有效的 case/);
@@ -1799,9 +2702,34 @@ test('归档 before 后生成对比用例，新 run 只正式执行，旧 run �
   const focusedAudit = await auditRun(focused);
   assert.equal(focusedAudit.counts.selected, plan.sources[0].rows.filter(row => row.selected).length);
   assert.equal(focusedAudit.counts.compared, 0);
+  const lockedObservation = await observeBefore(config, directory, {
+    invoke: (executable, args) => args.includes('observe-before')
+      ? { exitCode: 1, stderr: '10106102 The device screen is locked during the application launch' }
+      : invoke(executable, args),
+  });
+  assert.equal(lockedObservation.status, 'BLOCKED');
+  assert.equal((await json(lockedObservation.file)).reasonCode, 'DEVICE_LOCKED');
+  assert.equal(lockedObservation.acceptance, false);
+  authorization.source='reply:second-baseline';
+  await prepareSmokeScope(directory,scope,authorization);
+  plan.spec=await json(path.join(directory,'test-spec.json'));
   const observation = await observeBefore(config, directory, { invoke });
   assert.equal(observation.status, 'OBSERVED', observation.reason);
+  const startupSample = path.join(path.dirname(observation.file), 'startup-1.json');
+  await writeFile(startupSample, '{}');
+  await assert.rejects(sealTestSpec(directory, { beforeDirectory: packagesDirectory, observationFile: observation.file }),
+    /原包观察证据缺失或变化.*startup-1/);
+  await writeFile(startupSample, '{"state":"splash"}');
   const sealed = await sealTestSpec(directory, { beforeDirectory: packagesDirectory, observationFile: observation.file });
+  assert.deepEqual(sealed.startupLayoutChecks.map(({ caseId, status, code }) => ({ caseId, status, code })),
+    [{ caseId: 'C1', status: 'PENDING', code: 'LAYOUT_UNUSABLE' }]);
+  assert.ok(sealed.pendingChecks.some(item => item.caseId === 'C1' && item.code === 'LAYOUT_UNUSABLE'));
+  // Recreate the independent schema used by archived trial-based runs.
+  const historical = await json(sealed.file);
+  historical.schemaVersion = 2;
+  historical.units = semanticUnits(plan, 2);
+  historical.sha256 = semanticHash(historical.units);
+  await writeFile(sealed.file, JSON.stringify(historical));
   const runtime = { ...config, semanticBaselineFile: sealed.file, scripts: { C1: generateCaseTemplate(c) } };
   const provisional = await freezeRun(directory, plan, runtime);
   // Reproduce a previously frozen manifest from before formalOnly was introduced.
@@ -1845,7 +2773,7 @@ test('归档 before 后生成对比用例，新 run 只正式执行，旧 run �
   assert.deepEqual(official.admission.map(item => [item.branchId, item.status]), [['B1', 'ADMITTED'], ['B2', 'NOT_ADMITTED']]);
   assert.deepEqual(attempted.slice(-4).map(item => item.branches), [['B1'], ['B1'], ['B1'], ['B1']]);
   const report = await auditRun(final);
-  assert.equal(report.counts.selected, 3);
+  assert.equal(report.counts.selected, 2);
   assert.equal(report.executionProgress.completedBranches, 2);
   assert.equal(report.counts.compared, 0);
   assert.equal(report.admission[1].reason, '第二个业务入口不可见');
@@ -1867,4 +2795,62 @@ test('归档 before 后生成对比用例，新 run 只正式执行，旧 run �
   assert.match((await auditRun(final)).trialDiagnostics[1].evidenceIssue, /哈希不一致/);
   c.branches[0].trigger = [{ op: 'wait', args: [1] }];
   await assert.rejects(freezeRun(directory, plan, runtime), /测试语义已变化/);
+  const recovery = path.join(f.root, 'recovery');
+  await mkdir(recovery);
+  await cp(path.join(directory, 'sources.json'), path.join(recovery, 'sources.json'));
+  await cp(path.join(packagesDirectory, 'before'), path.join(recovery, 'packages', 'before'), { recursive: true });
+  await assert.rejects(prepareSmokeScope(recovery, scope, authorization), /原阶段目录已有 after/);
+  await assert.rejects(readFile(path.join(recovery, 'test-spec.json')), { code: 'ENOENT' });
+});
+
+test('仅第二工程开始测试且审计前受阻，报告按工程区分统计，迟到事件使旧来源失效',async t=>{
+  const a=await unifiedFixture(t,{allNoChange:true});
+  const b=await unifiedFixture(t,{task:a.task,projectName:'Demo',allNoChange:true});
+  const input=path.join(a.root,'usage.json');
+  const config={taskId:a.task.taskId,cutoff:90000,completeTokens:true,completeTime:true,events:[
+    {kind:'work',phase:'task',id:'main',startedAt:0,finishedAt:90000},
+    {kind:'work',phase:'test',id:'run',projectKey:b.layout.projectKey,startedAt:5000,finishedAt:15000},
+    {kind:'model',phase:'test',id:'model',projectKey:b.layout.projectKey,tokens:523,startedAt:5000,finishedAt:15000}]};
+  async function update() {
+    await writeFile(input,JSON.stringify(config));
+    await reportCli(['usage','--task',a.task.taskFile,'--input',input]);
+  }
+  await update();
+  const report=await a.render(),dir=path.dirname(report.output);
+  assert.doesNotMatch(await readFile(report.output,'utf8'),/整个任务（含测试验证）|总耗时/);
+  const main=await readFile(path.join(dir,'test-report.html'),'utf8');
+  assert.match(main,/全部工程.*10 秒.*523/);
+  assert.match(main,/首个登记工程未进入/);
+  assert.match(main,/class="hero-top" data-status="neutral"/);
+  const detail=await readFile(path.join(dir,'test-report-'+b.layout.projectKey+'.html'),'utf8');
+  assert.match(detail,/当前工程.*10 秒.*523/);
+  assert.match(detail,/尚无可用设备审计/);
+  assert.match(detail,/class="hero-top" data-status="warning"/);
+  const usageFile=path.join(a.task.taskDirectory,'.internal','report-usage.json');
+  const published=await readFile(usageFile,'utf8');
+  const verified=await csv(['verify',...a.args]);
+  assert.equal(verified.reportSourceStatus,'MATCH');
+  assert.deepEqual(verified.usage,report.usage);
+  const {total,breakdown}=JSON.parse(published).summary;
+  assert.deepEqual([total.tokens,total.durationMs],[verified.usage.tokens,verified.usage.durationMs]);
+  assert.deepEqual(breakdown.test,{tokens:523,durationMs:10000});
+  assert.equal(await readFile(usageFile,'utf8'),published);
+  config.events.push({kind:'model',phase:'test',projectKey:b.layout.projectKey,id:'late',tokens:40,startedAt:6000,finishedAt:7000});
+  await update();
+  await assert.rejects(csv(['verify',...a.args]),/来源已变化|过期/);
+  await a.render();
+  assert.match(await readFile(path.join(dir,'test-report.html'),'utf8'),/全部工程.*563/);
+  const session=path.join(a.root,'export.json'), sessionID='fixture';
+  await writeFile(session,JSON.stringify({info:{id:sessionID},messages:[80000,96000].map((completed,i)=>({
+    info:{role:'assistant',id:String(i),sessionID,time:{created:completed-10,completed},tokens:{total:400}},
+    parts:[{type:'step-finish',tokens:{total:400}}]}))}));
+  const refresh=()=>reportCli(['refresh-usage','--task',a.task.taskFile,'--session',session,'--session-id',sessionID]);
+  const first=await refresh();
+  assert.equal(first.usage.total.tokens,963);
+  assert.equal(first.usage.cutoff,90000);
+  assert.equal((await refresh()).usage.sha256,first.usage.sha256);
+  assert.equal((await csv(['verify',...a.args])).reportSourceStatus,'MATCH');
+  const refreshed=await json(usageFile);
+  assert.equal(refreshed.summary.total.tokens,963);
+  assert.equal(refreshed.summary.breakdown.test.tokens,563);
 });

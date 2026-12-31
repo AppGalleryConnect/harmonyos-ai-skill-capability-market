@@ -1,4 +1,5 @@
-import { taskProject, optionalJson, updateProgress } from '../shared/platform/group-results.mjs';
+import { verifyReviewDocuments } from '../shared/platform/changelog-assessment.mjs';
+import { taskProject, optionalJson, readProgress, updateProgress } from '../shared/platform/group-results.mjs';
 import { onlyKeys, strings } from '../shared/platform/assessment-source.mjs';
 import { readRnohReviews, rnohReviewTargets, rnohReviewBasis, RNOH_CONCLUSIONS, RNOH_EVIDENCE_LEVELS, RNOH_LIBRARY_PREFIX } from '../shared/platform/rnoh-reviews.mjs';
 import { jsonInput, locked, unchanged } from './storage.mjs';
@@ -9,12 +10,12 @@ const text = (value, field, file) => {
 };
 
 /**
- * 登记 U04a 的核对结论。可分多次提交：同一条目以最后一次为准，独立结论优先于成组排除。
+ * 登记第 4.1 节的核对结论。可分多次提交：同一条目以最后一次为准，独立结论优先于成组排除。
  * 输入：{ excluded: [{ reason, entries: [条目 id] }], reviews: [{ id, conclusion, layer, condition, evidence, evidenceLevel, summary, proposal?, sharedItemId? }] }
  */
 export async function recordRnohReview(options) {
   const { participant } = await taskProject(options), layout = participant.outputLayout;
-  const progress = await optionalJson(layout.progressPath), evidence = await optionalJson(layout.scanJson);
+  const progress = await readProgress(layout.progressPath), evidence = await optionalJson(layout.scanJson);
   if (!progress.value) throw new Error('请先运行 csv prepare 初始化进度');
   const attempt = participant.attempts.find(item => item.batchId === participant.initialBatchId);
   if (attempt?.scanJsonSha256 && evidence.hash !== attempt.scanJsonSha256) throw new Error('初始扫描JSON来源已变化或缺失');
@@ -58,6 +59,10 @@ export async function recordRnohReview(options) {
     if (review.sharedItemId !== undefined && !/^rnoh-/.test(text(review.sharedItemId, `${review.id} 的 sharedItemId`, options.input)))
       throw new Error(`${review.id}；sharedItemId 使用 rnoh- 前缀，与 spec 的 sharedItems 对应`);
   }
+  const references = new Set(targets.filter(item => seen.has(item.id)).map(item => item.sourceReference));
+  const comparison = evidence.value.officialComparison;
+  const documents = await verifyReviewDocuments(comparison,
+    (comparison?.entries ?? []).filter(entry => references.has(entry.sourceReference)));
   const prior = progress.value.rnohReview?.basis === basis ? progress.value.rnohReview : { excluded: [], reviews: [] };
   const reviewed = new Set(reviews.map(review => review.id));
   const mergedReviews = [...prior.reviews.filter(review => !seen.has(review.id)), ...reviews];
@@ -69,7 +74,7 @@ export async function recordRnohReview(options) {
   const value = { ...progress.value, rnohReview: { basis, excluded: mergedGroups, reviews: mergedReviews } };
   const state = { snapshots: [evidence, progress] };
   return locked(layout, async () => {
-    await unchanged(state, [snapshot]);
+    await unchanged(state, [snapshot, ...documents]);
     await updateProgress(progress, value);
     const view = readRnohReviews(evidence.value, value), pending = view.entries.filter(entry => entry.pending);
     return { projectKey: participant.projectKey, ...view.counts, libraryCount: view.libraries.length,

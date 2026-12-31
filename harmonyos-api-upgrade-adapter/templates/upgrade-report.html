@@ -29,15 +29,9 @@
   .report { max-width: 1120px; margin: 28px auto; padding: 0 24px; }
   .template-note { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 14px; color: var(--muted); font-size: 12px; }
   .template-note strong { color: var(--ink); font-weight: 600; }
-  .hero { padding: 30px 32px; border-radius: 18px; background: linear-gradient(112deg, var(--navy), var(--hero-end)); color: #fff; overflow-wrap: anywhere; }
-  .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
-  .hero-subtitle { display: flex; flex-wrap: wrap; gap: 2px 9px; margin-top: 13px; color: #dce6f3; }
-  .hero-subtitle + .hero-subtitle { margin-top: 6px; }
-  .hero-subtitle strong { color: #fff; font-weight: 500; }
-  .hero-subtitle > * { min-width: 0; overflow-wrap: anywhere; }
-  .hero-status { flex-shrink: 0; padding: 5px 12px; border: 1px solid #879bb8; border-radius: 999px; background: #ffffff0c; font-size: 12px; }
-  .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 20px; }
-  .metrics.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .hero .hero-note { margin:6px 0 0; font-size:13px; color:inherit; }
+  .hero .hero-note a { color:inherit; text-decoration:underline; }
+  .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
   .metric { display: flex; flex-direction: column; min-width: 0; padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 3px 12px #243a5b04; }
   .metric dd { order: -1; font-size: 30px; font-weight: 650; line-height: 1.3; font-variant-numeric: tabular-nums; }
   .metric dt { margin-top: 8px; color: var(--muted); font-size: 13px; }
@@ -80,6 +74,7 @@
   [data-tone="success"] { color: var(--green); }
   [data-tone="warning"] { color: var(--amber); }
   [data-tone="error"] { color: var(--red); }
+  [data-tone="info"] { color: var(--blue); }
   details { margin-top: 14px; border-top: 1px solid var(--line); }
   summary { width: fit-content; padding: 12px 0 0; color: var(--blue); cursor: pointer; font-size: 12px; }
   details[open] > summary { padding-bottom: 12px; }
@@ -94,8 +89,9 @@
   .project-chapter > .report-fold[open] > summary { margin-bottom: 8px; }
   .project-chapter > .report-fold > :not(summary) { margin-inline-start: calc(var(--chapter-inset) + var(--entry-indent)); }
   .project-chapter .change-fold > summary > h4 { font-size: 14px; font-weight: 600; }
-  .report-fold > .result + .result { margin-top: 10px; padding-top: 10px; }
-  .fold-status { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 400; }
+  .scan-subsection + .scan-subsection { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .scan-subsection > h4 { margin-bottom: 6px; }
+  .report-fold > .result + .result, .scan-subsection > .result + .result { margin-top: 10px; padding-top: 10px; }
   .change-fold .behavior-summary { margin-top: 8px; }
   .overview-notes { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
   .overview-notes h3 { margin-bottom: 6px; }
@@ -120,25 +116,92 @@
   .row-report-summary { display: block; }
   .row-evidence summary, .approval-evidence summary { padding: 8px 0; font-size: 12px; }
   .row-evidence .detail-body { padding: 10px; }
-  .third-party-note { margin-top: 12px; }
-  .third-party-libraries th:nth-child(1) { width: 18%; }
-  .third-party-libraries th:nth-child(2) { width: 13%; }
-  .third-party-libraries th:nth-child(3) { width: 12%; }
-  .third-party-libraries th:nth-child(4) { width: 11%; }
-  .third-party-libraries th:nth-child(5) { width: 9%; }
-  .third-party-libraries th:nth-child(6) { width: 18%; }
-  .third-party-libraries th:nth-child(7) { width: 19%; }
-  .third-party-direct th:nth-child(1) { width: 23%; }
-  .third-party-direct th:nth-child(2) { width: 15%; }
-  .third-party-direct th:nth-child(3) { width: 22%; }
-  .third-party-direct th:nth-child(4) { width: 14%; }
-  .third-party-analysis > p:first-child { margin: 0; }
-  .third-party-analysis-text { margin: 4px 0 0; white-space: pre-wrap; color: #4d5869; font-size: 13px; }
+  /* upgrade-only */
+  .dependency-summary { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 4px 0 12px; }
+  #third-party-libs + .caption, .dependency-summary > span { margin-inline-start: auto; text-align: right; }
+  .dependency-scroll ~ .dependency-summary { margin-top: 24px; }
+  .third-party-direct { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+  .third-party-direct th, .third-party-direct td { padding: 12px 8px; text-align: center; vertical-align: middle; overflow-wrap: anywhere; }
+  .third-party-direct thead th { color: var(--muted); background: var(--soft); font-weight: 500; }
+  .third-party-direct thead th:nth-child(1) { width: 18%; }
+  .third-party-direct thead th:nth-child(2) { width: 10%; }
+  .third-party-direct thead th:nth-child(3) { width: 17%; }
+  .third-party-direct thead th:nth-child(4) { width: 15%; }
+  .third-party-direct thead th:nth-child(5) { width: 13%; }
+  .third-party-direct thead th:nth-child(6) { width: 15%; }
+  .third-party-direct tbody { border-block: 1px solid var(--line); }
+  .third-party-direct tbody th { font-weight: normal; border-right: 1px solid var(--line); }
+  .third-party-direct tr[id] > td { border-bottom: 1px solid var(--line); }
+  .dependency-filter {
+    position: relative; display: inline-grid; place-items: center; vertical-align: middle; width: 30px; height: 28px; padding: 0; margin-left: 6px;
+    border: 1px solid #c7d7eb; border-radius: 8px; background: #edf4ff; color: var(--blue); cursor: pointer;
+  }
+  .dependency-filter select {
+    position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font: inherit;
+  }
+  .dependency-filter:is(:hover, :focus-within) { border-color: var(--blue); box-shadow: 0 0 0 3px #3156841a; }
+  .dependency-filter:has(option:not([value="all"]):checked) { background: var(--blue); color: white; border-color: var(--blue); }
+  @supports (appearance: base-select) {
+    .dependency-filter select, .dependency-filter select::picker(select) { appearance: base-select; }
+    .dependency-filter select { opacity: 1; padding: 0; border: 0; background: transparent; color: transparent; overflow: hidden; }
+    .dependency-filter select::picker-icon, .dependency-filter option::checkmark { display: none; }
+    .dependency-filter select::picker(select) {
+      width: min(164px, 90vw); max-height: 90vh; overflow: auto; margin-block: 7px; padding: 5px;
+      border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--paper);
+      box-shadow: 0 8px 24px #19284021, 0 2px 6px #1928400d;
+      font: 400 14px/1.5 "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    }
+    .dependency-filter option { display: flex; justify-content: space-between; align-items: center; border-radius: 6px; padding: 9px 11px; cursor: pointer; color: var(--ink); font: inherit; }
+    .dependency-filter option:enabled:hover { background: #f1f5fa; }
+    .dependency-filter option:checked, .dependency-filter option:checked:hover { background: #e6f0ff; color: #215aa6; }
+    .dependency-filter option:checked::after { content: ""; width: 10px; height: 5px; border: solid currentColor; border-width: 0 0 2px 2px; transform: translateY(-2px) rotate(-45deg); }
+    .dependency-filter option:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+    .dependency-filter option:disabled { opacity: .5; cursor: default; }
+  }
+  @media screen {
+    .dependency-scroll { max-height: min(60vh, 560px); overflow: auto; scroll-padding-top: 4rem; border: 1px solid var(--line); border-radius: 10px; }
+    @media (forced-colors: none) {
+      .dependency-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+      .dependency-scroll::-webkit-scrollbar-track, .dependency-scroll::-webkit-scrollbar-corner { background: transparent; }
+      .dependency-scroll::-webkit-scrollbar-thumb {
+        border: 2px solid transparent; border-radius: 10px; background: #b8c6d8; background-clip: padding-box;
+      }
+      .dependency-scroll::-webkit-scrollbar-thumb:hover { background-color: #879db8; }
+      .dependency-scroll::-webkit-scrollbar-thumb:active { background-color: #627e9e; }
+      @supports not selector(::-webkit-scrollbar) {
+        .dependency-scroll { scrollbar-width: thin; scrollbar-color: #b8c6d8 transparent; }
+        .dependency-scroll:hover { scrollbar-color: #879db8 transparent; }
+      }
+    }
+    .dependency-scroll:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+    .third-party-direct thead { position: sticky; top: 0; z-index: 2; background: var(--soft); box-shadow: 0 1px var(--line); }
+    .third-party-direct:has(option[value="affected"]:checked) tbody:not(:has(.dep-affected)),
+    .third-party-direct:has(option[value="safe"]:checked) tbody:not(:has(.dep-safe)),
+    .third-party-direct:has(option[value="pending"]:checked) tbody:not(:has(.dep-pending)) { display: none; }
+    .third-party-direct .dependency-notes[data-expanded="false"] { display: none; }
+    .third-party-direct tr:not(:has(.dependency-reason input:checked)) + .dependency-notes:not([data-expanded]) { display: none; }
+  }
+  .dep-affected > td { background: var(--red-bg); }
+  .third-party-direct .dependency-notes > td { padding: 0; text-align: left; }
+  .dependency-reason { display: inline-block; position: relative; color: var(--blue); cursor: pointer; }
+  .dependency-reason input { position: absolute; width: 1px; height: 1px; margin: 0; clip-path: inset(50%); }
+  .dependency-reason:focus-within { outline: 2px solid var(--blue); outline-offset: 3px; }
+  .dependency-reason input:not(:checked) ~ span:last-child, .dependency-reason input:checked + span { display: none; }
+  .dependency-reason span::before { content: '▸ '; }
+  .dependency-reason span:last-child::before { content: '▾ '; }
+  .impact-notes { padding: 14px 18px; background: var(--soft); color: var(--ink); }
+  .impact-notes h4 { margin: 0 0 8px; font-size: 13px; }
+  .impact-notes small { margin-left: 12px; color: var(--muted); font-size: 12px; font-weight: 400; }
+  .impact-notes p { white-space: pre-wrap; }
+  .impact-notes p strong { margin-right: 12px; }
+  .impact-notes p + h4 { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .impact-notes p + p { margin-top: 6px; }
   .third-party-modules { margin: 0; border: 0; }
-  .third-party-modules > summary { padding: 0; }
+  .third-party-modules > summary { padding: 0; margin-inline: auto; }
   .third-party-modules[open] > summary { padding-bottom: 6px; }
-  .third-party-modules > .detail-body { padding: 6px 0 0 12px; background: none; border-radius: 0; }
-  .third-party-modules ul { margin: 0; padding-left: 14px; }
+  .third-party-modules > .detail-body { padding: 6px 0 0; background: none; border-radius: 0; }
+  .third-party-modules ul { margin: 0; padding: 0; list-style: none; }
+  /* /upgrade-only */
   .change-summary { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
   .verification { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
   .verification dt { margin-bottom: 7px; color: var(--muted); font-size: 12px; }
@@ -164,21 +227,13 @@
   .assertion-table th, .assertion-table td { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
   .assertion-table th { color: var(--muted); font-weight: 500; }
   .footer { padding: 18px 2px 0; color: var(--muted); font-size: 12px; text-align: end; }
-  .hero-status[data-tone="success"] { color: #def4e7; border-color: #9ebcac; background: #77aa8820; }
-  .hero-status[data-tone="warning"] { color: #ffe3b1; border-color: #bfa77f; background: #b7955120; }
-  .hero-status[data-tone="error"] { color: #ffd2ce; border-color: #c29a99; background: #b45a5520; }
   .evidence-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; margin-top: 16px; }
   .evidence-grid figure { min-width: 0; margin: 0; }
   .evidence-image { display: block; max-width: 100%; height: auto; margin-bottom: 6px; }
   .detail-body > p, .detail-body > details, .detail-body > div + div { margin-top: 12px; }
-  @media (max-width: 900px) { .metrics.six { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   @media (max-width: 640px) {
     .report { margin: 16px auto; padding: 0 14px; }
-    .hero { padding: 24px 22px; border-radius: 14px; }
     h1 { font-size: 25px; }
-    .hero-top { flex-direction: column; gap: 12px; }
-    .hero-status { align-self: flex-start; }
-    .metrics, .metrics.six { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
     .metric { padding: 15px 17px; }
     .panel { margin-top: 14px; padding: 20px; }
     .project-chapter { --entry-indent: 12px; }
@@ -204,14 +259,26 @@
     summary { min-height: 44px; padding-top: 13px; }
     .assertion-table th, .assertion-table td { padding: 8px 4px; }
   }
-  @media (max-width: 359px) { .metrics, .metrics.six, .resources, .phase-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 359px) { .resources, .phase-grid { grid-template-columns: 1fr; } }
+  @media screen and (max-width: 840px) {
+    .third-party-direct, .third-party-direct thead, .third-party-direct tbody, .third-party-direct tr { display: block; }
+    .third-party-direct thead th:not(:has(.dependency-filter)) { display: none; }
+    .third-party-direct thead th:nth-child(6) { display: block; width: 100%; padding: 6px; }
+    .dependency-filter { width: 30px; height: 30px; }
+    .third-party-direct tbody { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .third-party-direct tbody th { display: block; border-right: 0; padding: 9px; }
+    .third-party-direct tr[id] > td { display: grid; grid-template-columns: 35% minmax(0, 1fr); align-items: center; gap: 8px; padding: 6px 12px; border: 0; }
+    .third-party-direct tr[id] > td[data-label="SDK版本"] { border-top: 1px solid var(--line); }
+    .third-party-direct tr[id] > td::before { content: attr(data-label); color: var(--muted); }
+    .third-party-direct .dependency-notes > td { display: block; }
+    .third-party-modules > summary { min-height: 0; }
+    .impact-notes small { display: block; margin: 4px 0; }
+  }
   @media print {
+    .dependency-filter, .dependency-reason { display: none; }
     :root { --canvas: #fff; --paper: #fff; --line: #bbb; }
     body { font-size: 11pt; }
     .report { max-width: none; margin: 0; padding: 0; }
-    .hero { border: 1px solid var(--line); background: none; color: var(--ink); }
-    .hero-subtitle, .hero-subtitle strong { color: var(--muted); }
-    .hero-status, .hero-status[data-tone] { color: var(--ink); border-color: var(--line); background: none; }
     .metric, .panel { box-shadow: none; }
     .metric, .result-heading, .verification > div { break-inside: avoid; }
     .panel { border-radius: 0; }
@@ -240,172 +307,649 @@
     .decision-table td { display: table-cell; padding: 10px 8px; border-bottom: 1px solid var(--line); }
     .decision-table td::before { display: none; }
   }
-  </style>
+  /* 评估与修复明细 */
+  .source { display:inline-block; margin-right:10px; min-width:64px; text-align:center; font-size:12px; font-weight:500; line-height:21px; padding:0 6px; border-radius:4px; vertical-align:1px; }
+  .exclude { background:#eef1f5; color:#526279; }
+  .csv { background:#ebf3fe; color:var(--blue); }
+  .project-chapter .scope { padding:4px 0 14px; }
+  .change-fold > summary { padding:2px 0; }
+  .change-fold > summary:hover h4 { color:var(--blue); }
+  .change-fold > :not(summary) { margin-left:14px; }
+  .change-fold .detail-fold > summary { padding-top:8px; }
+  .inside { font-size:13px; }
+  .inside p+p { margin-top:6px; }
+
+  .review {margin:10px 0 0;line-height:1.7;}
+  .review dd {white-space:pre-wrap;}
+  .review > div {display:grid;grid-template-columns:92px minmax(0,1fr);padding:5px 0;}
+  .review dt {color:#526279;font-weight:500;}
+  .review .guidance {background:#eff7f5;border-left:3px solid #52937f;margin:6px 0;padding:10px 12px;grid-template-columns:77px minmax(0,1fr);}
+  .guidance dt {color:#206555;font-weight:600;}
+  .review .diff {grid-template-columns:repeat(2,minmax(0,1fr));margin:4px 0 4px 92px;}
+  .diff > div {padding:12px 16px;background:var(--soft);border-left:3px solid #bbc7d5;}
+  .diff > div+div {background:#eff8f5;border-color:#52937f;}
+  .diff dt {margin-bottom:4px;}
+  .diff > div+div dt {color:#246652;}
+  .location dd {font:12px/1.8 "SFMono-Regular",Consolas,monospace;}
+  @media(max-width:700px){
+    .panel {padding:16px;}
+    .report > .metrics {gap:6px;}
+    .metric {padding:10px 3px;text-align:center;border-radius:9px;}
+    .metric dd {font-size:22px;}
+    .metric dt {font-size:12px;margin-top:4px;}
+    .metric-decisions {font-size:clamp(10px,2.75vw,12px);margin-top:2px;}
+    .project-chapter {--entry-indent:0px;}
+    .project-chapter h3 .caption {display:block;margin-left:14px;}
+    .review > div {display:block;}
+    .review .diff {margin-left:0;}
+    .change-fold > :not(summary) {margin-left:0;}
+    .template-note {margin-bottom:0;}
+  }
+  .verify-block { min-width: 0; padding: clamp(10px, 1.4vw, 18px); border: 1px solid #d5e0ee; border-radius: 12px; background: #fafcff; }
+  .verify-block + .verify-block { margin-top: 20px; }
+  .verify-block .subsec-heading { margin: 0 0 12px; padding: 0; border: 0; }
+  .verify-block .verify-table-wrap { background: var(--paper); }
+  .verify-block .build-table :is(th, td) { padding: 12px 9px; }
+  .build-table .status-pill { white-space: normal; text-wrap: balance; border-radius: 13px; }
+  .build-table details { margin: 0; border: 0; }
+  .build-table summary { padding-top: 0; }
+  .build-table .detail-body { padding: 0; background: transparent; }
+  .verify-extra { display: grid; gap: 12px; min-width: 0; margin-top: 12px; }
+  .verify-extra > h4, .build-evidence > h4 { font-size: 13px; font-weight: 650; color: var(--navy); }
+  .build-evidence { min-width: 0; }
+  .device-verify { display: grid; gap: 12px; min-width: 0; }
+
+  .device-verify .status-pill { white-space: normal; }
+  .device-verify .iv-error { color: var(--red); font-weight: 600; }
+  .device-verify .iv-filter { min-width: 0; margin: 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--line); }
+  .device-verify .iv-filter legend { padding: 0; font-weight: 600; color: var(--navy); font-size: 13px; }
+  .device-verify .verify-options { display: flex; flex-wrap: wrap; gap: 6px; }
+  .device-verify .iv-option { position: relative; display: inline-block; margin: 0; cursor: pointer; font-size: 12px; --iv-color: var(--muted); }
+  .device-verify .iv-pass { --iv-color: var(--green); }
+  .device-verify .iv-fail { --iv-color: var(--red); }
+  .device-verify .iv-option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .device-verify .iv-option span { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); font-weight: 600; line-height: 1.5; white-space: nowrap; }
+  .device-verify .iv-option:not(.iv-all,.iv-closed) span::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--iv-color); }
+  .device-verify .iv-option:hover span { border-color: var(--blue); }
+  .device-verify .iv-option input:checked + span { color: #1e4b85; background: #e8f1ff; border-color: #c3dafb; }
+  .device-verify .iv-option input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .device-verify .rows-table { min-width: 640px; font-size: 13px; }
+  .device-verify .rows-table td { white-space: normal; }
+  .device-verify .rows-table td:last-child p + p { margin-top: 4px; }
+  .device-verify .iv-fold > summary { width: auto; padding: 12px 0 0; font-size: 13px; font-weight: 600; color: var(--navy); }
+  .build-table tbody tr:last-child td { border-bottom: 0; }
+  .device-verify .iv-filter:has(.iv-closed input:checked) .iv-list { display: none; }
+  .device-verify .iv-filter:has(.iv-pass input:checked) tbody tr:not(.iv-pass),
+  .device-verify .iv-filter:has(.iv-fail input:checked) tbody tr:not(.iv-fail),
+  .device-verify .iv-filter:has(.iv-blocked input:checked) tbody tr:not(.iv-blocked),
+  .device-verify .iv-filter:has(.iv-gap input:checked) tbody tr:not(.iv-gap),
+  .device-verify .iv-filter:has(.iv-omitted input:checked) tbody tr:not(.iv-omitted),
+  .device-verify .iv-filter:has(.iv-expired input:checked) tbody tr:not(.iv-expired),
+  .device-verify .iv-filter:has(.iv-narrowed input:checked) tbody tr:not(.iv-narrowed),
+  .device-verify .iv-filter:has(.iv-stale input:checked) tbody tr:not(.iv-stale),
+  .device-verify .iv-filter:has(.iv-waiting input:checked) tbody tr:not(.iv-waiting),
+  .device-verify .iv-filter:has(.iv-unknown input:checked) tbody tr:not(.iv-unknown),
+  .device-verify .iv-filter:has(.iv-unverified input:checked) tbody tr:is(.iv-pass, .iv-fail) { display: none; }
+  /* 以下按明细区块自身的宽度切换布局：窗口不窄但内容区被侧栏或分栏挤窄时同样生效。 */
+  .verify-extra { container-type: inline-size; }
+  @container (max-width: 760px) {
+    .verify-extra .build-table, .verify-extra .build-table tbody, .verify-extra .build-table tr { display: block; }
+    .verify-extra .build-table thead, .verify-extra .build-table colgroup { display: none; }
+    .verify-extra .build-table td { display: block; position: relative; padding: 8px 12px 8px calc(12px + 7.5em); border-bottom: 0; }
+    .verify-extra .build-table tbody tr + tr { border-top: 1px solid var(--line); }
+    .verify-extra .build-table td::before { content: attr(data-label); position: absolute; left: 12px; top: 8px; width: 7em; color: var(--muted); font-size: 12px; font-weight: 600; }
+    /* 逐行结果不再横向滚动，每行改为上下堆叠并在取值前显示列名。 */
+    .device-verify .iv-list { max-height: none; overflow: visible; scrollbar-gutter: auto; }
+    .device-verify .rows-table { min-width: 0; }
+    .device-verify .iv-list :is(table, tbody, tr, td) { display: block; }
+    .device-verify .iv-list thead { display: none; }
+    .device-verify .iv-list tbody tr { padding: 10px 0; }
+    .device-verify .iv-list tbody tr + tr { border-top: 1px solid var(--line); }
+    .device-verify .rows-table td { padding: 4px 0; border: 0; }
+    .device-verify .rows-table td::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--muted); font-weight: 500; }
+  }
+  @media print {
+    .device-verify .verify-options { display: none; }
+    .device-verify .iv-filter .iv-list { display: block !important; }
+    .device-verify .iv-filter tbody tr { display: table-row !important; }
+  }
+  .report-usage { margin-top:16px; font-size:13px; line-height:1.7; overflow-wrap:anywhere; }
+  .report-usage > div { display:flex; flex-wrap:wrap; gap:4px 24px; }
+  .report-usage b { font-size:15px; margin-left:4px; font-variant-numeric:tabular-nums; }
+  .report-usage details { color:inherit; font-size:12px; margin:4px 0 0; background:none; border:0; padding:0; }
+  .hero .report-usage summary, .hero .usage-links a { color:inherit; }
+  .hero .usage-links { display:flex; gap:12px; flex-wrap:wrap; }
+  @media print { .report-usage { color:#242b38; } }
+  /* shared-report-hero */
+  html { scroll-behavior: smooth; }
+  body { background: #eef2f8; }
+  [id] { scroll-margin-top: 20px; }
+
+  .page-shell {
+    max-width: 1460px;
+    margin: 0 auto;
+    padding: 18px 20px 44px;
+    display: grid;
+    grid-template-columns: 228px minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .report {
+    max-width: none;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  .word-nav {
+    position: sticky;
+    top: 18px;
+    max-height: calc(100vh - 36px);
+    display: flex;
+    flex-direction: column;
+    background: #ffffff;
+    border: 1px solid #d6dfec;
+    border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(25, 40, 64, 0.05);
+    overflow: hidden;
+  }
+  .word-nav-header {
+    padding: 14px 14px 12px;
+    background: #f6f9fd;
+    border-bottom: 1px solid #e2e8f2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .word-nav-doc {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--navy);
+    line-height: 1.35;
+  }
+  .word-nav-tag {
+    flex: none;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: #e4eefb;
+    color: #234e84;
+    font-size: 11px;
+    font-weight: 650;
+  }
+  .word-nav-list {
+    list-style: none;
+    margin: 0;
+    padding: 8px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .word-nav-list li { margin: 2px 0; }
+  .word-nav-link {
+    display: block;
+    padding: 8px 10px 8px 12px;
+    border-radius: 7px;
+    border-left: 3px solid transparent;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #334155;
+    text-decoration: none;
+    transition: background .12s ease, color .12s ease, border-color .12s ease;
+  }
+  .word-nav-link:hover {
+    background: #f1f5fb;
+    color: #1e4b85;
+  }
+  .word-nav-link:focus-visible { outline: 2px solid var(--blue); }
+  .word-nav-link[aria-current="location"] {
+    background: #e8f1fc;
+    color: #1a4780;
+    font-weight: 650;
+    border-left-color: #2b579a;
+  }
+
+  .hero-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+  .hero-time {
+    font-size: 12.5px;
+    color: #c7d9ef;
+    line-height: 1.5;
+  }
+  .hero-time time {
+    color: #ebf3ff;
+    font-weight: 500;
+    margin-left: 4px;
+  }
+  .section-heading {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 8px 14px; margin-bottom: 16px;
+    padding-bottom: 12px; border-bottom: 1px solid #edf1f7;
+  }
+
+  .metrics {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px; margin-top: 16px;
+  }
+  .metric {
+    position: relative; overflow: hidden;
+    padding: 15px 15px 13px; border-radius: 12px;
+    border: 1px solid #dde5f0; background: var(--paper);
+    box-shadow: 0 2px 10px rgba(25, 40, 64, 0.03);
+  }
+  .metric::before {
+    content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px;
+    background: #cbd6e6;
+  }
+  .metric.m-must::before { background: #c94740; }
+  .metric.m-must dd { color: #b23b36; }
+  .metric.m-opt::before { background: #d4891e; }
+  .metric.m-opt dd { color: #96621c; }
+  .metric.m-none::before { background: #2d805c; }
+  .metric.m-none dd { color: #226649; }
+  .metric.m-pending::before { background: #9aa7b8; }
+  .metric.m-advice::before { background: #3b6ea5; }
+  .metric dd { font-size: 26px; font-weight: 700; line-height: 1.25; }
+  .metric dt { margin-top: 6px; font-size: 13px; font-weight: 550; color: var(--muted); }
+  .metric-decisions {
+    display: inline-block; margin-top: 5px; padding: 2px 7px;
+    border-radius: 999px; background: #edf7f1; color: #1f6b4a;
+    font-size: 11px; font-weight: 600;
+  }
+  .metric dd.metric-sub { order:1; font-size:11.5px; font-weight:500; color:#5b6b80; }
+  .metric-sub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin-top: 8px;
+    padding-top: 7px;
+    border-top: 1px dashed #e2e8f2;
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: #5b6b80;
+    font-variant-numeric: tabular-nums;
+  }
+  .metric-sub-adapted { color: #1e6b48; font-weight: 600; }
+  .metric-sub-unadapted { color: #64748b; }
+
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: 999px;
+    font-size: 12px; font-weight: 650; line-height: 1.5;
+    white-space: nowrap;
+  }
+  .status-pill::before {
+    content: ""; width: 7px; height: 7px; border-radius: 50%;
+    background: currentColor; flex: none;
+  }
+  .status-pill.pill-pass { color: #166534; background: #dcfce7; border: 1px solid #bbf7d0; }
+  .status-pill.pill-warn { color: #92400e; background: #fef3c7; border: 1px solid #fde68a; }
+  .status-pill.pill-info { color: #1e4b85; background: #e8f1ff; border: 1px solid #c3dafb; }
+
+  .overview-table-wrap {
+    border: 1px solid #e2e8f2; border-radius: 10px; overflow: auto;
+    background: var(--paper);
+  }
+  .overview-table-wrap .project-table th {
+    background: #f5f8fc; padding: 11px 12px; font-weight: 600; color: #475569;
+  }
+  .overview-table-wrap .project-table td { padding: 12px; font-size: 13px; }
+  .overview-notes-grid {
+    display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px;
+    margin-top: 14px;
+  }
+  .overview-card {
+    padding: 14px 16px; border-radius: 10px;
+    border: 1px solid #e2e8f2; background: #f8fafd;
+  }
+  .overview-card h3 {
+    font-size: 13.5px; font-weight: 650; color: var(--navy);
+    margin-bottom: 8px;
+  }
+  .overview-card .todo-list { padding-left: 18px; gap: 6px; }
+  .overview-card .todo-list a { font-weight: 500; }
+
+  .subsec-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; margin: 26px 0 14px; padding-bottom: 10px; border-bottom: 1px solid #edf1f7; }
+  .subsec-heading h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--navy); }
+  .subsec-heading .caption { font-size: 12px; color: var(--muted); }
+  .assessment-list { display: grid; gap: 10px; }
+  .verify-table-wrap {
+    border: 1px solid #dde5f0; border-radius: 10px; overflow: hidden;
+  }
+  .verify-table {
+    width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px;
+  }
+  .verify-table th, .verify-table td {
+    padding: 13px 14px; border-bottom: 1px solid var(--line);
+    text-align: left; vertical-align: top; overflow-wrap: anywhere;
+  }
+  .verify-table th { background: #f5f8fc; color: #475569; font-weight: 650; font-size: 12.5px; }
+  .verify-table tbody tr:last-child td { border-bottom: 0; }
+  /* upgrade-only */
+  .tp-summary-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin: 12px 0 14px;
+    font-size: 13px;
+    color: #475569;
+  }
+  .tp-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .tp-chip-warn { background: #fef3c7; color: #92400e; }
+  .tp-chip-safe { background: #e6f7ee; color: #166534; }
+
+  .tp-list-fold {
+    margin: 0;
+    border: 1px solid #dde5f0;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--paper);
+  }
+  .tp-list-fold > summary {
+    width: 100%;
+    padding: 11px 16px;
+    background: #f5f8fc;
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--navy);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    list-style: none;
+    cursor: pointer;
+  }
+  .tp-list-fold > summary::-webkit-details-marker { display: none; }
+  .tp-list-fold > summary:hover { background: #edf3fb; }
+  .tp-list-fold[open] > summary { border-bottom: 1px solid #dde5f0; }
+  .tp-fold-hint { font-size: 12px; font-weight: 500; color: var(--blue); }
+  .tp-list-fold:not([open]) .tp-fold-hint::after { content: "展开清单 ▸"; }
+  .tp-list-fold[open] .tp-fold-hint::after { content: "收起清单 ▾"; }
+  /* /upgrade-only */
+  .followup-test-list {
+    list-style: none;
+    margin: 0;
+    padding: 6px 16px 12px;
+    counter-reset: test-idx;
+  }
+  .followup-test-list li {
+    counter-increment: test-idx;
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 10px;
+    padding: 9px 0;
+    border-bottom: 1px solid #eef2f7;
+    font-size: 13px;
+    line-height: 1.6;
+    color: #3b4a5e;
+  }
+  .followup-test-list li:last-child { border-bottom: 0; }
+  .followup-test-list li::before {
+    content: counter(test-idx, decimal-leading-zero);
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 22px;
+    margin-top: 1px;
+    border-radius: 6px;
+    background: #edf3fc;
+    color: #2b579a;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .metric-unit { margin-left: 4px; font-size: 14px; font-weight: 500; color: var(--muted); }
+  .overview-table-wrap + .metrics-caption { margin-top: 16px; }
+  .metrics-caption { margin: 0 0 16px; color: var(--muted); font-size: 12px; font-weight: 500; }
+  section.panel .metrics { margin: 16px 0; }
+  .overview-notes-grid { margin-top: 16px; }
+  .overview-lead { margin: 0 0 16px; padding: 12px 16px; border-left: 3px solid var(--blue); border-radius: 0 10px 10px 0; background: #f6f9fd; color: #33465c; font-size: 13.5px; line-height: 1.8; }
+
+  .followup-groups { display: grid; gap: 12px; padding: 6px 0 8px; }
+  .followup-group { border: 1px solid #dde5f0; border-radius: 10px; background: var(--paper); overflow: hidden; }
+  .followup-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 14px; background: #f5f8fc; border-bottom: 1px solid #e6ecf4; }
+  .followup-group-head a, .followup-group-title { font-weight: 650; font-size: 13px; color: var(--navy); text-decoration: none; overflow-wrap: anywhere; }
+  .followup-group-head a:hover { color: var(--blue); text-decoration: underline; }
+  .followup-group-type { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+  .followup-group-type.type-info { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+  .followup-group .followup-test-list { padding: 8px 16px 12px; }
+  .followup-group .followup-test-list li:last-child { border-bottom: 0; }
+  /* 遗留事项沿用同一张卡片的外观：标题条显示条数，默认收起，打印完整展开。 */
+  .follow-up-project > details { margin-top: 12px; border: 1px solid #dde5f0; border-radius: 10px; background: var(--paper); overflow: hidden; }
+  .follow-up-project > details > summary { width: auto; padding: 10px 14px; background: #f5f8fc; font-size: 13px; font-weight: 650; color: var(--navy); }
+  .follow-up-project > details[open] > summary { border-bottom: 1px solid #e6ecf4; }
+  .follow-up-project > details > .detail-body { border-radius: 0; background: var(--paper); }
+
+  .chg-card { display: grid; gap: 10px; padding: 16px; border: 1px solid #dde5f0; border-radius: 10px; background: #fafcff; }
+  .chg-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--navy); }
+  .chg-path { margin: 0; font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .chg-code { margin: 0; padding: 12px 14px 12px 0; border-radius: 0 8px 8px 0; background: #f6f8fb; border: 1px solid #e2e8f2; border-left: 2px solid #94a3b8; font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 12px; overflow-x: auto; }
+  .chg-code .cl { display: grid; grid-template-columns: 46px 20px minmax(0, 1fr); padding-left:4px; min-height: 1.7em; align-items: start; }
+  .chg-code .cl code { white-space: pre; color: #334155; padding-top: 2px; }
+  .chg-code .cl .mk { color: #94a3b8; user-select: none; padding-top: 2px; }
+  .chg-code .cl:is(.del, .add) { width: max-content; grid-template-columns: 46px 20px auto; padding-right: 8px; margin-block: 2px; border-radius: 0 4px 4px 0; }
+  .chg-code .cl.del { background: #f9e1dd; }
+  .chg-code .cl.del .mk { color: #b23b36; font-weight: 700; }
+  .chg-code .cl.del code { color: #a33736; }
+  .chg-code .cl.add { background: #dcefe2; }
+  .chg-code .cl.add .mk { color: #226649; font-weight: 700; }
+  .chg-code .cl.add code { color: #1e5c3d; }
+  .caption b.lg-del { color: #b23b36; }
+  .caption b.lg-add { color: #226649; }
+  .code-fold { margin: 0; border: 1px solid #dde5f0; border-radius: 8px; background: #fafcff; overflow: hidden; }
+  .code-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 9px 13px; background: #f5f8fc; font-size: 13px; color: var(--ink); cursor: pointer; list-style: none; }
+  .code-fold > summary::-webkit-details-marker { display: none; }
+  .code-fold > summary:hover { background: #edf3fb; }
+  /* 标题不参与收缩：文件清单很长时，可换行的汉字会被压成逐字竖排。 */
+  .code-fold > summary b { flex: none; font-weight: 700; font-size: 13px; color: var(--ink); }
+  /* 标题里的位置是进入逐行明细的链接，外观与正文一致，悬停才提示可点击。 */
+  .code-fold > summary a { color: inherit; text-decoration: none; }
+  .code-fold > summary a:hover { color: var(--blue); text-decoration: underline; }
+  .code-fold > summary .code-fold-hint { flex: none; font-size: 12px; font-weight: 500; color: var(--blue); }
+  .code-fold:not([open]) .code-fold-hint::after { content: "展开代码 ▸"; }
+  .code-fold[open] .code-fold-hint::after { content: "收起代码 ▾"; }
+  .code-fold[open] > summary { border-bottom: 1px solid #e2e8f2; }
+  /* 折叠框自带边框，内部的代码块不再二次描边。 */
+  .code-fold > .chg-code { border: 0; border-radius: 0; margin: 0; }
+  .code-fold > .chg-code + .chg-code { border-top: 1px dashed #bcc9da; }
+  .chg-meta { display: grid; gap: 8px; margin: 0; }
+  .chg-meta dt { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 3px; }
+  .chg-meta dd { margin: 0; font-size: 13px; color: #334155; line-height: 1.7; overflow-wrap: anywhere; }
+  /* 每项改动是一张外层卡片，内层浅色框放标题、代码和说明。 */
+  .assessment-list .result { margin: 0; padding: 0; border: 1px solid #dde5f0; border-radius: 11px; background: var(--paper); overflow: hidden; transition: border-color .15s ease; }
+  .assessment-list .result:hover { border-color: #c2d2e8; }
+  .assessment-list .result + .result { margin-top: 0; padding-top: 0; border-top: 1px solid #dde5f0; }
+  .result-inner { padding: 14px 16px 16px; display: grid; gap: 12px; }
+
+  @media (max-width: 960px) {
+    .page-shell {
+      grid-template-columns: 186px minmax(0, 1fr);
+      gap: 14px;
+      padding: 14px 14px 36px;
+    }
+    .word-nav-header { padding: 11px 11px 10px; }
+    .word-nav-doc { font-size: 12px; }
+    .word-nav-link { font-size: 12.5px; padding: 7px 8px 7px 10px; }
+    .overview-notes-grid, .overview-card .detail-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 600px) {
+    .page-shell {
+      grid-template-columns: 1fr;
+      padding: 10px 12px 32px;
+      gap: 12px;
+    }
+    .word-nav { position: static; max-height: none; }
+    .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .verify-table, .verify-table tbody, .verify-table tr { display: block; }
+    .verify-table thead { display: none; }
+    .verify-table td { display: block; padding: 8px 12px; border-bottom: 0; }
+    .verify-table tbody tr + tr { border-top: 1px solid var(--line); }
+    .verify-table td::before {
+      content: attr(data-label); display: block;
+      font-size: 11.5px; color: var(--muted); font-weight: 600; margin-bottom: 3px;
+    }
+  }
+  @media print {
+    .page-shell { display: block; padding: 0; }
+    .word-nav { display: none; }
+  }
+  .word-nav-list:not(:has([aria-current])) { scroll-target-group:auto; }
+  .word-nav-link:target-current { background:#e8f1fc; color:#1a4780; font-weight:650; border-left-color:#2b579a; }
+  /* 目录子项：「变更扫描」下的两个子节 */
+  /* 总览末尾的阅读指引：章节名加一句基于本次数据的说明，两列排列 */
+  .overview-guide { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .overview-guide h3 { margin-bottom: 8px; font-size: 13.5px; font-weight: 650; color: var(--navy); }
+  .overview-guide ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 22px; margin: 0; padding: 0; list-style: none; }
+  .overview-guide li { display: grid; grid-template-columns: 6.6em minmax(0, 1fr); gap: 10px; align-items: baseline; min-width: 0; font-size: 13px; }
+  .overview-guide a { font-weight: 600; white-space: nowrap; }
+  .overview-guide span { color: var(--muted); overflow-wrap: anywhere; }
+  /* 变更扫描：按工程分组，子节沿用章节折叠条；独立验证证据折叠在验证结果内 */
+  .scan-project + .scan-project { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+  .scan-project > h4:not(.visually-hidden) { margin-bottom: 10px; font-size: 15px; font-weight: 700; color: var(--navy); }
+  .verification-fold { margin-top: 16px; }
+  .scan-project { container-type: inline-size; }
+  .scan-table { min-width: 0; }
+  .scan-actions:not([hidden]) { display: flex; gap: 8px; align-items: center; margin: 4px 0 10px; }
+  .scan-actions button {
+    border: 1px solid #cbd9ed; border-radius: 6px; background: #f5f8fc; color: var(--blue);
+    padding: 6px 13px; font: inherit; font-size: 13px; font-weight: 600; line-height: 1.5; cursor: pointer;
+  }
+  .scan-actions button:hover { border-color: #93b0d6; background: #eaf2ff; }
+  .scan-actions button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  @media print { .scan-actions:not([hidden]) { display: none; } }
+  .scan-columns {
+    display: grid; align-items: start; gap: 7px 18px; padding: 12px 36px 12px 14px;
+    font-size: 13px; color: var(--ink); overflow-wrap: anywhere;
+  }
+  .hit-columns { grid-template-columns: 2.1fr 1fr 1fr 1.1fr; }
+  div.scan-columns {
+    margin-top: 12px; padding-block: 9px; background: #f5f8fc; color: #475569;
+    font-weight: 650; border: 1px solid var(--line); border-radius: 10px 10px 0 0;
+  }
+  .scan-project .result.scan-entry { margin-block: 0; padding: 0; border: 1px solid var(--line); border-top: 0; }
+  .scan-entry:not(:has(+ .scan-entry)) { border-radius: 0 0 10px 10px; }
+  .scan-entry .change-fold > summary {
+    position: relative; list-style: none; padding: 14px 36px 14px 14px; line-height: 1.65;
+  }
+  .scan-entry .change-fold > summary::-webkit-details-marker { display: none; }
+  .scan-entry .change-fold > summary::after {
+    content: ""; position: absolute; right: 16px; top: 21px; width: 6px; height: 6px;
+    border-right: 2px solid var(--blue); border-bottom: 2px solid var(--blue); transform: rotate(45deg);
+  }
+  .scan-entry .change-fold[open] > summary::after { transform: rotate(225deg); }
+  .scan-entry .change-fold[open] > summary, .scan-entry summary.scan-columns:hover { background: #f6f9fd; }
+  .scan-main .caption { display: block; font-size: 12px; font-weight: 400; margin-top: 4px; }
+  .scan-main a { color: var(--blue); }
+  .scan-main .change-link { text-underline-offset: 3px; }
+  .scan-cell { min-width: 0; }
+  .scan-label { display: none; }
+  .scan-badges { display: flex; flex-wrap: wrap; gap: 5px; }
+  .scan-badges .status-pill { white-space: normal; }
+  .scan-reason { grid-column: 1/-1; color: #475569; text-wrap: pretty; }
+  .scan-reason strong { margin-right: 10px; color: var(--muted); }
+  .scan-entry .change-fold > .scan-body { margin: 0; padding: 14px; font-size: 13px; overflow-wrap: anywhere; }
+  .scan-conclusion { padding-left: 10px; border-left: 3px solid var(--blue); }
+  .scan-comparison { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; margin: 16px 0; }
+  .scan-comparison p, .scan-body .caption { margin-top: 8px; }
+  .scan-positions { margin: 8px 0; padding: 10px 12px; background: #f5f8fc; border-radius: 8px; }
+  .scan-positions ul { list-style: none; padding: 0; margin: 4px 0 0; }
+  .scan-positions code { font-size: 12px; }
+  .scan-proof { padding-left: 20px; margin: 6px 0 12px; }
+  .scan-proof li + li { margin-top: 6px; }
+  @container (max-width: 760px) {
+    .scan-project .project-chapter .scan-table { margin-inline-start: 0; }
+    .scan-actions button { min-height: 40px; }
+    div.scan-columns { display: none; }
+    .scan-project .result.scan-entry { border-top: 1px solid var(--line); border-radius: 8px; margin-block: 8px; margin-inline-start: 0; }
+    .scan-entry .change-fold > summary { grid-template-columns: minmax(0,1fr); padding-right: 14px; }
+    .scan-main { padding-right: 20px; }
+    .scan-cell { display: grid; grid-template-columns: 6em minmax(0,1fr); gap: 8px; }
+    .scan-label { display: block; color: var(--muted); font-weight: 600; }
+    .scan-comparison { grid-template-columns: minmax(0,1fr); }
+  }
+  @media (max-width: 700px) { .overview-guide ul { grid-template-columns: minmax(0, 1fr); } .overview-guide li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+  .assessment-list .chg-card { grid-template-columns:minmax(0,1fr); }
+  .verify-type { font-weight:650; color:var(--navy); }
+  [id^="verify-project-"] + [id^="verify-project-"] { margin-top:24px; }
+  .overview-card, .chg-card, .code-fold { min-width:0; }
+  .overview-card .detail-grid { grid-template-columns:1fr; gap:10px; }
+  .overview-card .todo-list { max-height:320px; overflow:auto; }
+  .overview-card .todo-list li { overflow-wrap:anywhere; }
+  .status-pill.pill-fail, .tp-chip-fail { color:var(--red); background:var(--red-bg); }
+  .chg-code .cl .ln { text-align:right; padding:2px 8px 0 0; color:var(--muted); user-select:none; }
+  .chg-code .cl .mk { padding-left:4px; }
+  .status-pill { align-self:start; justify-self:start; width:fit-content; max-width:100%; height:fit-content; }
+  .status-table { table-layout:auto; }
+  .status-table td:first-child { min-width:108px; }
+  .status-table td:last-child { overflow-wrap:anywhere; }
+  .status-pill.long { white-space:normal; border-radius:8px; }
+  .chg-card .chg-path { padding:8px 14px; }
+  .chg-card .chg-code + .chg-path { border-top:1px solid var(--line); }
+  .followup-group .followup-test-list { margin:0; }
+  .followup-test-list li { grid-template-columns:26px minmax(0,1fr); }
+  .follow-up-project + .follow-up-project { margin-top:20px; }
+  .follow-up-project h3 { margin-bottom:8px; }
+  .report-usage { border-top:1px solid var(--line); padding-top:14px; }
+  @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+  @media screen and (min-width:641px) { .overview-table-wrap .project-table { min-width:640px; } }
+  @media screen and (max-width:700px) {
+    .page-shell .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .page-shell .metric { padding:12px; text-align:left; }
+    .page-shell .metric dd:not(.metric-sub) { font-size:24px; }
+    .page-shell .metric dt { font-size:13px; }
+    .page-shell .metric .metric-sub { font-size:11.5px; }
+    .chg-card { padding:12px; }
+    .result-inner { padding:10px 12px 12px; }
+    .overview-table-wrap .project-table td { padding:6px 10px; }
+  }
+  @media print {
+    .overview-table-wrap, .overview-card .todo-list, .code-fold, .chg-code, .verify-table-wrap, .tp-list-fold { overflow:visible; max-height:none; }
+    .code-fold-hint, .tp-fold-hint { display:none; }
+    .chg-card, .assessment-list, .followup-groups { display:block; }
+    .chg-title, .subsec-heading, .section-heading { break-after:avoid; }
+  }
+</style>
 </head>
 <body>
-  <!-- U09 唯一报告模板：由内置 report 工具保留 head/内联样式，仅填充 adapter 内容区域；工具读取当前任务同源数据，不编写临时生成脚本。
-    按任务索引列全工程，包括未开始、扫描失败和CSV_ONLY；共享构建/宿主证据引用一次，分别说明覆盖。
-    首页按分组rowResults逐rowId统计，交付时把范围外归入无需适配，四类合计等于原始逻辑行数。重复行独立计数；另按当前明确决定展示获批修复和接受新行为行数。
-    工程总览只按工程名称、target升级、compatible、原始扫描结果、适配情况、编译构建、运行情况排列；模块名作辅助文字，不展示product或扫描批次。
-    总览编译/运行只列实际状态及必要限制，命令、日志和设备等详细信息保留在独立验证区。
-    每工程按准确规则生成条目。变更ID和完整名称共用一个官网链接，取Title中HYPERLINK或已有准确URL并保留锚点；缺失不猜测，使用普通标题并记录缺口。
-    标题下集中标注评估分类/行数与修复结论/行数，两者分别统计同一组全部原始行；不以已适配表示验收通过。
-    DevEco 覆盖条目引用已核对的官方前后对照原文或对照表。仅有变更影响时保留官网链接与 target 隔离信息。源码位置、工程触发和兼容理由保留在逐行表及总结。
-    逐行明细逐逻辑行展示代码位置、评估分类及结果CSV三列，使用行属性中的完整rowId核对覆盖。原始重复行分别保留，处理说明完整展开。
-    处理说明优先用模型reportSummary一两句概括，完整原段落折叠保留在同一单元格。CSV 输出单行说明。业务与触发读取changeSummary.business。
-    表格行来自与CSV共用的当前逐行投影，分类按完整rowId关联分组rowResults；缺失时依据spec补齐分组判断，无法明确则保留待分类，不能从处理结论反推。
-    取材原文/精确通道/阅读范围继续保留在现有分组及证据，不重复设置规则与官方来源卡片。
-    全部工程之后按工程合并遗留事项和逐行后续事项。扫描缺口摘要去重，同批次扫描证据接在对应条目末尾；建议读取progress.testSuggestions并与待办及验收状态分开展示。
-    配置旧值/目标/实施状态来自实际回读；compatible保持事实如实写，不用编译SDK或HAR历史from替代原target。
-    CSV追加评估结论/处理结论/处理说明/后续事项，已选设备时另有截图列；NO_CHANGE显示无需适配，MODIFIED显示已适配，NOT_IMPLEMENTED显示未实施，OUT_OF_SCOPE显示无需适配，其余显示待决策并说明原因。
-    rowId、MODEL_ASSESSED、内部处理状态及兼容证据保留在本报告/分组；已适配不表示已验收。
-    未成功完整构建只能部分完成；源码/配置/SDK变化后重新验证。不新增行为复扫、通用接口可用性或自动最低设备任务。
-    零行、全无需适配、待批准、工具缺失、失败和中断仍交付；未知写原因。结构齐全不证明实际读取资料，模型复测与工具/设备实测分别表达。
-    最终清除模板提示，核对完整来源、精确通道、理由及过期状态，回读全部文件；用户文件另存保护。
-  -->
   <!-- adapter:report -->
-  <main class="report">
-    <div class="template-note"><strong>HarmonyOS · API 适配</strong><span>模板预览 · 尚未填写实际结果</span></div>
-    <header class="hero">
-      <div class="hero-top"><h1>API版本升级适配报告</h1><span class="hero-status">结论待填写</span></div>
-      <p class="hero-subtitle"><strong>扫描目录</strong><span>· target 未知 → 未知</span><span>· 最低兼容 未知</span></p>
-    </header>
-    <!-- 未取得真实数量时保留“—”并说明原因，不能用 0 代替未知。 -->
-    <dl class="metrics"><div class="metric"><dt>必须适配</dt><dd>—</dd></div>
-<div class="metric"><dt>可选适配</dt><dd>—</dd></div>
-<div class="metric"><dt>无需适配</dt><dd>—</dd></div>
-<div class="metric"><dt>待分类</dt><dd>—</dd></div></dl>
-
-    <section class="panel" aria-labelledby="projects-title">
-      <div class="section-heading"><h2 id="projects-title">工程总览</h2><span class="caption">全部参与工程 · 逐工程保留状态</span></div>
-      <!-- 多工程时逐项复制 tbody 中的行，包含未开始、扫描失败、CSV_ONLY；原始CSV有真实路径后再添加链接。 -->
-      <table class="project-table">
-        <caption class="visually-hidden">参与工程、配置升级及适配验证概况</caption>
-        <colgroup><col style="width:17%"><col style="width:20%"><col style="width:12%"><col style="width:13%"><col style="width:16%"><col style="width:11%"><col style="width:11%"></colgroup>
-        <thead><tr><th scope="col">工程名称</th><th scope="col">target 升级情况</th><th scope="col">compatible</th><th scope="col">原始扫描结果</th><th scope="col">适配情况</th><th scope="col">编译构建</th><th scope="col">运行情况</th></tr></thead>
-        <tbody><tr>
-          <td data-label="工程名称"><div><p class="project-name">工程名称待填写</p><p class="caption">模块名称待填写</p></div></td>
-          <td data-label="target 升级情况">未知 → 未知</td>
-          <td data-label="compatible"><div>— · 状态待填写</div></td>
-          <td data-label="原始扫描结果"><div><p>— 行</p><span class="caption">原始 CSV 待关联</span></div></td>
-          <td data-label="适配情况"><div class="project-outcomes"><!-- 各处理结论及行数分别用一个p展示。 --><p>处理情况与行数待填写</p></div></td>
-          <td data-label="编译构建"><div><span class="state">未填写</span></div></td>
-          <td data-label="运行情况"><div><span class="state">未填写</span></div></td>
-        </tr></tbody>
-      </table>
-      <div class="overview-notes">
-        <h3>实际改动 · — 项</h3>
-        <ul class="todo-list"><li><a href="#csv-assessment-title">变更名称待填写</a> · 已适配 — 行</li></ul>
-        <h3>待处理事项</h3>
-        <p class="caption">待填写本轮未决、复核和证据缺口</p>
-        <a class="caption" href="#follow-up-issues">查看全部遗留事项</a>
-      </div>
-    </section>
-    <!-- 仅展示有明确用户答复且方案可核对的变更项，按实际答复范围展示。没有可核对的决定时省略。 -->
-    <section class="panel" aria-labelledby="key-decisions-title">
-      <details class="report-fold"><summary><h2 id="key-decisions-title">关键决策点 <span class="caption">· — 项</span></h2></summary>
-      <table class="decision-table">
-        <colgroup><col style="width:28%"><col style="width:36%"><col style="width:36%"></colgroup>
-        <thead><tr><th scope="col">变更条目</th><th scope="col">提交的方案</th><th scope="col">用户决定</th></tr></thead>
-        <tbody><tr>
-          <td data-label="变更条目"><a class="change-link">变更 ID 与完整名称待填写</a><p class="caption">所属工程待填写</p></td>
-          <td data-label="提交的方案">实际方案项说明</td>
-          <td data-label="用户决定">决定及覆盖行数，附实际答复与来源</td>
-        </tr></tbody>
-      </table>
-      </details>
-    </section>
-    <!-- 以下工程正文按实际工程重复，标题带 projectKey；不可只保留成功工程。 -->
-    <section class="panel" aria-labelledby="results-title">
-      <div class="section-heading"><h2 id="results-title">工程名称 · 评估与修复</h2><span class="caption">行为变化、逐行结论与后续事项</span></div>
-      <section class="project-chapter" aria-labelledby="applicability-title">
-        <details class="report-fold"><summary><h3 id="applicability-title">1. 按工程适用性排除 <span class="caption">· — 项</span></h3></summary>
-        <p>实际排除条目、原因及适用范围待填写</p>
-        </details>
-      </section>
-      <section class="project-chapter" aria-labelledby="csv-assessment-title">
-        <details class="report-fold"><summary><h3 id="csv-assessment-title">2. DevEco 规则包覆盖条目 <span class="caption">· — 项 · — 行</span></h3></summary>
-      <!-- 每工程按准确变更条目重复 result；所有ID须包含工程与规则身份以保持唯一。 -->
-      <article class="result">
-        <details class="report-fold change-fold"><summary><h4>变更 ID 与完整名称待填写<span class="fold-status">评估分类及修复状态待填写</span></h4></summary>
-          <p class="caption"><a class="change-link">官方变更说明</a></p>
-          <div class="behavior-summary">
-            <p class="official-excerpt"><span class="meta-label">变更前：</span>官方变更前原文</p>
-            <p class="official-excerpt"><span class="meta-label">变更后：</span>官方变更后原文</p>
-            <p><span class="meta-label">版本隔离：</span>准确的生效条件待填写；未知须说明</p>
-          </div>
-        <details class="detail-fold"><summary>逐行依据与处理明细 · — 行</summary><div class="detail-body">
-          <section class="row-associations" aria-labelledby="project-rule-rows-title">
-            <div class="section-heading"><p id="project-rule-rows-title"><strong>原始行关联</strong></p><span class="caption">逐原始逻辑行 · 共 — 行</span></div>
-            <div class="rows-table-scroll" role="region" aria-labelledby="project-rule-rows-title" tabindex="0">
-              <table class="rows-table">
-                <caption class="visually-hidden">本变更条目的逐行评估、处理结论与后续事项</caption>
-                <colgroup><col style="width:23%"><col style="width:8%"><col style="width:8%"><col style="width:39%"><col style="width:22%"></colgroup>
-                <thead><tr><th scope="col">代码位置</th><th scope="col">评估分类</th><th scope="col">处理结论</th><th scope="col">处理说明</th><th scope="col">后续事项</th></tr></thead>
-                <!-- 逐原始行复制tr；包括重复位置。完整文本自然换行，不用省略号或行号范围代替实际行。 -->
-                <tbody><tr id="scan-row-example" tabindex="-1">
-                  <td><code class="path">调用文件与行号待填写</code></td>
-                  <td>评估分类待填写</td><td>处理结论待填写</td><td><span class="row-report-summary">待填写本行一两句核心理由与处理。</span><details class="row-evidence"><summary>完整依据</summary><div class="detail-body">待填写完整处理说明，不截断、不改写CSV。</div></details></td><td>后续事项待填写；无则 —</td>
-                </tr></tbody>
-              </table>
-            </div>
-          </section>
-          <dl class="detail-grid change-summary">
-<div><dt>行为与业务触发</dt><dd>待填写实际业务触发条件、调用上下文及适用性总结。</dd></div>
-<div><dt>批准与实际差异</dt><dd>待填写目标候选/最终目标及答复来源、全部评估返回与合并后的spec、获批文件/rowIds/配置、共享修改及未批准项；实质变化后的再次确认与断点沿用依据分别列出。</dd></div>
-<div><dt>判断与兼容说明</dt><dd>待填写 SDK 默认值、属性链、实参/回调、跨系统或宿主差异的实际依据。</dd></div>
-<div><dt>证据缺口与下一步</dt><dd>待填写未核实条件、补充来源、冲突、业务决定及具体后续事项。</dd></div></dl></div></details>
-        </details>
-      </article>
-      <!-- 仅在有真实候选时展示，置于本章的正式逐行明细之后。 -->
-      <details><summary>C/C++ 文本候选 · — 条（待人工核对）</summary><div class="detail-body">
-        <p><strong>模块名待填写</strong></p><ul><li>规则 ID、API 和代码位置待填写</li></ul>
-      </div></details>
-        </details>
-      </section>
-      <section class="project-chapter" aria-labelledby="rule-gap-title">
-        <details class="report-fold"><summary><h3 id="rule-gap-title">3. DevEco 规则包未覆盖条目补充处理 <span class="caption">· — 项</span></h3></summary>
-        <article class="result"><details class="report-fold change-fold"><summary><h4>补充评估条目待填写<span class="fold-status">评估与处理状态待填写</span></h4></summary><p>评估依据及证据待填写</p></details></article>
-        </details>
-      </section>
-      <section class="project-chapter" aria-labelledby="verification-title">
-      <details class="report-fold"><summary><h3 id="verification-title">4. 独立验证 <span class="caption">· 状态待填写</span></h3></summary>
-      <dl class="verification"><div><dt>当前源码完整构建</dt><dd><span class="state">未填写</span></dd><dd class="caption">库与宿主构建分别记录</dd></div>
-<div><dt>功能验证</dt><dd><span class="state">未填写</span></dd><dd class="caption">按已授权范围记录实际覆盖</dd></div>
-<div><dt>视觉 / 有效对比</dt><dd><span class="state">未填写</span></dd><dd class="caption">与功能结果分别表达</dd></div></dl>
-      <details><summary>验证依据与限制</summary><div class="detail-body"><dl class="detail-grid"><div><dt>编码与 SDK 检查</dt><dd>待填写 MODEL_ASSESSED 依据及真实 SDK 语法/类型检查的工具、命令、日志与限制。</dd></div>
-<div><dt>构建与宿主 / ABI</dt><dd>待填写 product、target、ABI、当前输入、退出码、产物哈希及库的实际消费路径。</dd></div>
-<div><dt>设备验证与测试报告</dt><dd>待填写独立的设备选择、分类组合、答复来源、实际设备/用例/全部rowIds、功能/视觉结果与未选/待分类缺口；关联实际test-report.html。</dd></div>
-<div><dt>对比边界与清理</dt><dd>待填写before真实构建/签名/归档受阻及用户决定、before/after实测、有效对比、入口/埋点/外部服务/数据复位限制和本次实例清理；不选对比明确不适用，代码再变后重建after并复测。</dd></div></dl></div></details>
-      </details>
-      </section>
-    </section>
-    <!-- 三方库依赖与版本覆盖：仅当扫描取得三方库清单时由工具渲染在全部工程面板之后（行为报告中位于遗留事项与测试建议之前）；无清单（导入 CSV、--third-party-libs off、历史记录）时整个面板不出现。面板内容与列由工具按清单数据驱动渲染；「升级影响」列取自进度中登记的三方库分析结论，全文折叠在表下。 -->
-    <section class="panel" aria-labelledby="third-party-libs">
-      <div class="section-heading"><h2 id="third-party-libs">三方库依赖与版本覆盖</h2></div>
-      <p class="caption follow-up-note">库名、安装版本与升级区间均符合内置分析表的记录时，报告引用该表的结论并标注来源。未命中的源码库按检索候选评估，未命中的闭源或打包产物仅列举。清单为扫描取得的确定性事实，版本覆盖按登记的工程 target 在报告生成时计算；工程内本地模块属于工程源码并随主扫描处理，不计入依赖条目。</p>
-      <section aria-labelledby="third-party-project"><h3 id="third-party-project">工程名称</h3>
-      <table class="project-table"><thead><tr><th>依赖条目</th><th>低于目标</th><th>达标</th><th>未声明 / 无法判定</th><th>RNOH 包排除</th><th>工程内本地模块</th><th>清单指纹</th></tr></thead><tbody><tr><td data-label="依赖条目">—</td><td data-label="低于目标">—</td><td data-label="达标">—</td><td data-label="未声明 / 无法判定">—</td><td data-label="RNOH 包排除">—</td><td data-label="工程内本地模块">—</td><td data-label="清单指纹">—</td></tr></tbody></table>
-      <p class="caption third-party-note">以下 — 个库声明的 target API 低于工程目标版本；建议升级库版本或联系上游确认兼容性。其中 — 个取自内置分析表（受影响 — 个），— 个已按库源码分析，— 个待分析，— 个为未命中的闭源或打包产物仅列举。</p>
-      <table class="project-table third-party-libraries"><thead><tr><th>库名</th><th>安装版本</th><th>库targetAPI</th><th>规范化API级</th><th>形态</th><th>来源模块</th><th>升级影响</th></tr></thead><tbody>
-      <tr><td data-label="库名">库名待填写</td><td data-label="安装版本">版本待填写</td><td data-label="库targetAPI">原样值</td><td data-label="规范化API级">API 级</td><td data-label="形态">源码 / 二进制</td><td data-label="来源模块">模块名；多个时显示「N 个模块」并展开列出</td><td data-label="升级影响"><strong>受影响 / 不受影响 / 待分析 / 仅列举</strong><span class="caption"> · 内置分析表或库源码分析</span></td></tr>
-      </tbody></table>
-      <details><summary>分析详情 · — 条</summary><div class="detail-body">
-        <div class="third-party-analysis"><p><code>库名@版本</code> <strong>不受影响</strong> · 内置分析表<span class="caption">（SDK — → —，分析对应版本 —）</span></p><p class="third-party-analysis-text">评估意见全文，换行保留。</p></div>
-      </div></details>
-      </section>
-    </section>
-    <section class="panel" aria-labelledby="follow-up-title">
-      <div class="section-heading"><h2 id="follow-up-title">遗留事项与测试建议</h2></div>
-      <p class="caption follow-up-note">测试建议供后续安排，实际验证结果见各工程“独立验证”。</p>
-      <section class="follow-up-project" aria-labelledby="follow-up-project"><h3 id="follow-up-project">工程名称</h3><div class="follow-up-grid">
-        <details><summary id="follow-up-issues">遗留事项 · — 条</summary><div class="detail-body"><ul class="todo-list"><li>分类尚未明确：scan-results-示例.csv（<a href="#scan-row-example">第 42 条</a>）</li><li>扫描缺口待填写 <span class="caption">· 扫描证据待关联</span></li></ul>
-<p class="caption">未记录遗留事项；不代表验证通过。</p></div></details>
-        <details><summary>测试建议 · — 条</summary><div class="detail-body"><ul class="todo-list"><li>待填写：测试对象、具体操作、预期结果及适用设备或版本，覆盖实际受影响的功能、视觉及兼容场景。</li></ul>
-<p class="caption">尚未提供针对性测试建议。</p></div></details>
-      </div></section>
-    </section>
-  </main>
+  <div class="page-shell">
+    <aside class="word-nav" aria-label="文档导航">
+      <div class="word-nav-header"><span class="word-nav-doc">API版本升级适配报告</span><span class="word-nav-tag">导航</span></div>
+      <ul class="word-nav-list">
+        <li><a class="word-nav-link" href="#projects-title">适配总览</a></li>
+        <li><a class="word-nav-link" href="#decisions-title">用户确认记录</a></li>
+        <li><a class="word-nav-link" href="#changes-title">本次适配</a></li>
+        <li><a class="word-nav-link" href="#scan-title">变更扫描</a></li>
+        <li><a class="word-nav-link" href="#verification">验证结果</a></li>
+        <li><a class="word-nav-link" href="#follow-up-title">用户测试建议</a></li>
+        <li><a class="word-nav-link" href="#third-party-libs">三方库依赖</a></li>
+        <li><a class="word-nav-link" href="#appendix-title">附录</a></li>
+      </ul>
+    </aside>
+    <main class="report">
+      <header class="hero"><div class="hero-intro"><div class="hero-title-group"><h1>API版本升级适配报告</h1><div class="hero-time">报告生成时间</div></div></div></header>
+      <section class="panel" aria-labelledby="projects-title"><div class="section-heading"><h2 id="projects-title">适配总览</h2><span class="caption">全局摘要：结论、工程信息与扫描统计，详情见后续各章节</span></div><dl class="metrics"><div class="metric m-must"><dt>已修改</dt><dd>—</dd></div><div class="metric m-opt"><dt>保留默认行为</dt><dd>—</dd></div><div class="metric m-none"><dt>无需处理</dt><dd>—</dd></div></dl><nav class="overview-guide" aria-label="后续章节指引"><h3>阅读指引</h3><ul><li><a href="#decisions-title">用户确认记录</a><span>—</span></li><li><a href="#changes-title">本次适配</a><span>—</span></li><li><a href="#scan-title">变更扫描</a><span>—</span></li><li><a href="#verification">验证结果</a><span>—</span></li><li><a href="#follow-up-title">用户测试建议</a><span>—</span></li><li><a href="#appendix-title">附录</a><span>统计口径与相关文件</span></li></ul></nav></section>
+      <section class="panel" aria-labelledby="decisions-title"><div class="section-heading"><h2 id="decisions-title">用户确认记录</h2><span class="caption">升级过程中用户确认的关键选择，共 0 项</span></div></section>
+      <section class="panel" aria-labelledby="changes-title"><div class="section-heading"><h2 id="changes-title">本次适配</h2><span class="caption">0 处代码改动 · 代码里 <b class="lg-del">红色</b>是改动前的写法，<b class="lg-add">绿色</b>是改动后的写法</span></div></section>
+      <section class="panel" aria-labelledby="scan-title"><div class="section-heading"><h2 id="scan-title">变更扫描</h2><span class="caption">未取得扫描结果</span></div><section class="scan-project" aria-labelledby="project-0"><h4 id="project-0" class="visually-hidden">工程</h4><section class="project-chapter" aria-labelledby="csv-assessment-0"><details class="report-fold" open><summary><h3 id="csv-assessment-0">扫描命中的变更</h3></summary></details></section><section class="project-chapter" aria-labelledby="scan-unrelated-0"><details class="report-fold" open><summary><h3 id="scan-unrelated-0">逐条核对后确认不涉及的变更</h3></summary></details></section></section></section>
+      <section class="panel" id="verification" aria-labelledby="verification-title"><div class="section-heading"><h2 id="verification-title">验证结果</h2></div></section>
+      <section class="panel" aria-labelledby="follow-up-title"><div class="section-heading"><h2 id="follow-up-title">用户测试建议</h2><span class="caption">与「本次适配」各改动对应的测试建议 0 条</span></div></section>
+      <section class="panel" aria-labelledby="third-party-libs"><div class="section-heading"><h2 id="third-party-libs">三方库依赖</h2></div></section>
+      <section class="panel" aria-labelledby="appendix-title"><div class="section-heading"><h2 id="appendix-title">附录</h2></div></section>
+    </main>
+  </div>
   <!-- /adapter:report -->
 </body>
 </html>

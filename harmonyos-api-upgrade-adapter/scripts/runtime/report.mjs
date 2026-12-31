@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { distinguishesHitRegions, hasMeasuredHit } from './hit-test.mjs';
 import { realpath } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { runProcess } from '../shared/platform/process.mjs';
@@ -10,10 +11,11 @@ import { packageIdentity, checkInstalled } from './package-identity.mjs';
 import { renderTestReport } from './report-html.mjs';
 import { validateAllowedChange } from './semantic-baseline.mjs';
 import { auditPages, summarizePages } from './page-audit.mjs';
-import { requireVisualReviews } from './visual-review.mjs';
+import { matchesLayoutWitness, requireVisualReviews } from './visual-review.mjs';
 import { runtimeRowStatuses, acceptanceCounts } from '../shared/platform/runtime-verdict.mjs';
 import { relativePathInside } from '../shared/platform/paths.mjs';
 import { readTrialDiagnostic } from './trial-diagnostics.mjs';
+import { bindDiagnosticRows, blockedDiagnostic, caseDiagnostics } from './diagnostics.mjs';
 
 const status = values => !values.length ? 'NOT_REQUIRED' : values.includes('FAIL') ? 'FAIL' : values.every(v => v === 'PASS') ? 'PASS' : 'UNVERIFIED';
 const assertionRecord = (record, assertion) => !assertion.branchId ? record : { ...record,
@@ -83,12 +85,27 @@ export async function auditRun(root, { invoke = runProcess, judgmentsInput, pers
     requireValue(relativePathInside(await realpath(root), physical) === null, '图片解码器不能来自归档目录');
   }
   const execution = await readJson(await inside(root, 'execution.json')).catch(e => { if (e.code === 'ENOENT') return null; throw e; });
+  const diagnostics = [];
   problems.push(...(m.packageIssues ?? []));
   globalProblems.push(...(m.packageIssues ?? []));
   if (execution?.status === 'BLOCKED') problems.push('执行阻断: ' + execution.reason);
   if (execution?.status === 'BLOCKED') globalProblems.push('执行阻断: ' + execution.reason);
   if (execution) {
     requireValue(execution.runId === m.runId && execution.mode === m.mode, '执行记录不属于本轮');
+    const previous=execution.retryFrom, proof=previous?.retryEvidence;
+    if (proof && typeof proof==='object') {
+      try {
+        const file=await inside(previous.directory,proof.file);
+        requireValue(await fingerprint(file)===proof.sha256, '复验前置状态证据已变化');
+        const record=await readJson(file);
+        requireValue(record.runId===previous.runId && record.executionSha256===previous.executionSha256 &&
+          record.capturedAt===proof.capturedAt && scenarioKey(record)===scenarioKey(proof) &&
+          previous.branches.some(b=>scenarioKey(b)===scenarioKey(record)), '复验前置证据与执行分支不一致');
+      } catch {
+        problems.push('复验前置状态证据缺失或已变化');
+        globalProblems.push('复验前置状态证据缺失或已变化');
+      }
+    }
     const starts = execution.events.filter(e => e.type === 'phase-start').map(e => e.phase);
     requireValue(JSON.stringify(starts) === JSON.stringify((m.mode === 'COMPARE' ? ['before', 'after'] : ['after']).slice(0, starts.length)), '阶段执行顺序错误');
     if (starts.includes('after') && m.mode === 'COMPARE') {
@@ -96,6 +113,11 @@ export async function auditRun(root, { invoke = runProcess, judgmentsInput, pers
       const reset = execution.events.findIndex(e => e.type === 'reset');
       const afterStart = execution.events.findIndex(e => e.type === 'phase-start' && e.phase === 'after');
       requireValue(beforeEnd >= 0 && reset > beforeEnd && afterStart > reset, '未完成before或未记录复位即开始after');
+    }
+    if (execution.status === 'BLOCKED') {
+      const diagnostic = execution.events.find(e => e.type === 'blocked')?.diagnostic;
+      diagnostics.push(blockedDiagnostic(execution, { ...diagnostic,
+        phase: starts.includes(diagnostic?.phase) ? diagnostic.phase : undefined, reason: execution.reason }));
     }
   }
   let judgments = null;
@@ -127,20 +149,24 @@ export async function auditRun(root, { invoke = runProcess, judgmentsInput, pers
       trialDiagnostics.push({ caseId: c.id, branchId: entry.branchId, evidenceIssue: error.message, captures: [] });
     }
   }
+  const checkMeasuredHits = plan.spec.smoke?.bindings.some(b => b.testContract >= 3);
   const phaseNames = m.mode === 'COMPARE' ? ['before', 'after'] : ['after'];
   for (const phase of phaseNames) {
     phases[phase] = {};
     for (const c of plan.cases.cases) {
       const record = phases[phase][c.id] = { valid: false, dataVerified: false, observations: {}, actuals: {}, captures: [], visuals: {} };
+      const entry = execution?.phases[phase]?.cases[c.id], frozen = m.hashes[caseFile(c.id, m.caseFormat)];
+      let dir, workerReceipt;
       try {
-        const entry = execution?.phases[phase]?.cases[c.id];
         if (!entry && c.branches?.length && c.branches.every(b => notAdmitted.has(scenarioKey({ caseId: c.id, branchId: b.id })))) {
           record.reason = c.branches.map(b => notAdmitted.get(scenarioKey({ caseId: c.id, branchId: b.id }))).join('；');
           continue;
         }
         requireValue(entry, '本阶段未执行该例');
-        const dir = await inside(root, entry.directory), r = await readJson(await inside(dir, 'result.json'));
-        const frozen = m.hashes[caseFile(c.id, m.caseFormat)];
+        dir = await inside(root, entry.directory);
+        const r = await readJson(await inside(dir, 'result.json'));
+        if (!entry.processFailure && entry.status === r.status && r.runId === m.runId && r.phase === phase &&
+            r.caseId === c.id && typeof frozen === 'string' && r.scriptSha256 === frozen) workerReceipt = r;
         requireValue(entry.status === 'EXECUTED' && r.status === 'EXECUTED' && r.runId === m.runId && r.phase === phase && r.caseId === c.id &&
           typeof frozen === 'string' && r.scriptSha256 === frozen, '缺少本轮有效执行回执');
         const installed = execution.events.find(e => e.type === 'installed' && e.phase === phase);
@@ -161,7 +187,12 @@ export async function auditRun(root, { invoke = runProcess, judgmentsInput, pers
               actual.dataState.verifiedAt >= actual.startedAt && actual.dataState.verifiedAt <= actual.triggeredAt &&
               (branch.statePolicy?.kind !== 'STATEFUL' || actual.resetAt >= actual.startedAt && actual.resetAt <= actual.dataState.verifiedAt) &&
               isDeepStrictEqual(actual.dataState.actual, branch.state) && isDeepStrictEqual(actual.dataState.expected, branch.state);
-            record.branches[branch.id] = { ...actual, ...(deferredReason ? { reason: deferredReason } : {}), valid: !!valid };
+            const probe = plan.spec.points.find(point => point.id === branch.pointId)?.hitTest;
+            const actions = branch.trigger ?? c.phaseActions?.[branch.phaseTrigger]?.[phase];
+            const missingTouch = checkMeasuredHits && valid && distinguishesHitRegions(actions, probe) && !hasMeasuredHit(actions, probe, actual.boundaryTouches);
+            const reason = missingTouch ? '缺少与冻结触点一致且仍落在差异带内的实际像素回执' : deferredReason;
+            record.branches[branch.id] = { ...actual, ...(reason ? { reason } : {}), valid: !!valid && !missingTouch };
+            if (missingTouch) problems.push(`${phase}/${c.id}/${branch.id}: ${reason}`);
             if (!valid) problems.push(`${phase}/${c.id}/${branch.id}分支未验证: ${actual?.reason || '复位、导航或触发时序缺少有效回执'}`);
           }
           record.dataVerified = Object.values(record.branches).every(b => b.valid);
@@ -198,7 +229,14 @@ export async function auditRun(root, { invoke = runProcess, judgmentsInput, pers
           const check = await invoke(python, workerArgs('image', image), { cwd: toolWorkingDirectory, timeoutMs: 30_000 });
           requireValue(check.exitCode === 0 && !check.timedOut && !check.error && !check.signal,
             `图片解码校验失败（Python: ${python}）: ${check.errorCode || check.error || check.stderr || '图片格式无效'}`);
-          record.captures.push({ ...cp, screenshot: path.relative(root, image), layoutTree: path.relative(root, tree) });
+          const capture = { ...cp };
+          // This field is derived from the verified layout, never trusted from the worker.
+          delete capture.layoutWitnessVerified;
+          if (m.layoutWitnessRequired) {
+            const review = judgments?.reviews?.find(r => r.phase === phase && r.caseId === c.id && r.captureId === cp.captureId);
+            capture.layoutWitnessVerified = matchesLayoutWitness(layout, review?.layoutWitness);
+          }
+          record.captures.push({ ...capture, screenshot: path.relative(root, image), layoutTree: path.relative(root, tree) });
           } catch (error) { problems.push(`${phase}/${c.id}/${cp.captureId}: ${error.message}`); }
         }
         for (const a of c.assertions.filter(a => a.kind === 'visual')) {
@@ -224,6 +262,24 @@ export async function auditRun(root, { invoke = runProcess, judgmentsInput, pers
           } catch (error) { problems.push(`${phase}/${c.id}/${a.id}视觉未验证: ${error.message}`); }
         }
       } catch (error) { record.valid = false; record.captures = []; record.reason = error.message; problems.push(`${phase}/${c.id}: ${error.message}`); }
+      if (entry) {
+        let receipt = 'result.json', diagnosticRecord = workerReceipt;
+        if (!workerReceipt && dir && entry.status === 'BLOCKED') {
+          const failure = await inside(dir, 'process-failure.json').then(readJson).catch(() => null);
+          if (failure?.runId === m.runId && failure.phase === phase && failure.caseId === c.id &&
+              (failure.scriptSha256 === undefined || failure.scriptSha256 === frozen) && failure.status === 'BLOCKED') {
+            diagnosticRecord = failure;
+            receipt = 'process-failure.json';
+          }
+        }
+        if (!record.valid && diagnosticRecord?.status !== 'BLOCKED') {
+          diagnosticRecord = { status: 'BLOCKED', reason: record.reason, failureDetail: { reasonCode: 'RECEIPT_UNAVAILABLE' } };
+          receipt = undefined;
+        }
+        diagnostics.push(...caseDiagnostics(execution, { phase, caseId: c.id, directory: entry.directory, receipt,
+          record: diagnosticRecord, observations: record.valid ? workerReceipt?.observations?.filter(item =>
+            !item.branchId || record.branches?.[item.branchId]?.valid) : [] }));
+      }
     }
   }
   const pageComparisons = auditPages(plan, phases, m.mode, judgments, problems, { requireReviews: m.visualReviewVersion === 1 });
@@ -258,7 +314,8 @@ export async function auditRun(root, { invoke = runProcess, judgmentsInput, pers
       pageBranches: pageComparisons.filter(c => c.branchId).length,
       pageComparisons: pageSummaries.filter(c => c.applicable !== false).length, pageNotApplicable: pageSummaries.filter(c => c.applicable === false).length,
       pageCompared: pageSummaries.filter(c => ['SAME', 'EXPECTED_CHANGE', 'UNEXPECTED_CHANGE'].includes(c.difference)).length,
-      pageFailed: pageSummaries.filter(c => c.difference === 'UNEXPECTED_CHANGE').length, pageUnverified: pageSummaries.filter(c => c.difference === 'UNVERIFIED').length }, rows, phases, pageComparisons, pageSummaries, problems };
+      pageFailed: pageSummaries.filter(c => c.difference === 'UNEXPECTED_CHANGE').length, pageUnverified: pageSummaries.filter(c => c.difference === 'UNVERIFIED').length }, rows, phases, pageComparisons, pageSummaries, problems,
+    issues: bindDiagnosticRows(diagnostics, plan) };
   const regressionPath = 'inputs/regression.json';
   if (Object.hasOwn(m.hashes, regressionPath)) {
     const regression = await readJson(await inside(root, regressionPath));

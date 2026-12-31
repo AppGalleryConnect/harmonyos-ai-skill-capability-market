@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, writeFile, realpath } from 'node:fs/promises';
-import os from 'node:os';
+import { temporaryDirectory } from '../../shared/test/helpers/temp-dir.mjs';
+import { mkdir, writeFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { auditDeprecationRules } from '../core/rules.mjs';
+import { portablePath } from '../../shared/platform/paths.mjs';
 
 const parserPath = process.env.HARMONYOS_TYPESCRIPT || '/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/ets/build-tools/ets-loader/node_modules/typescript/lib/typescript.js';
 
@@ -47,8 +48,8 @@ test('audits declarations when the Windows parser normalizes source file separat
   assert.match(rule.replacementDeclaration, /@deprecated since 26/);
 });
 
-test('enriches deprecated rules with the target SDK useinstead declaration', { skip: !existsSync(parserPath) }, async () => {
-  const sdkRoot = await mkdtemp(path.join(os.tmpdir(), 'scanner-deprecated-sdk-'));
+test('enriches deprecated rules with the target SDK useinstead declaration', { skip: !existsSync(parserPath) }, async t => {
+  const sdkRoot = await temporaryDirectory(t, 'scanner-deprecated-sdk-');
   const declarationFile = path.join(sdkRoot, 'default', 'openharmony', 'ets', 'component', 'common.d.ts');
   await mkdir(path.dirname(declarationFile), { recursive: true });
   await writeFile(declarationFile, `/**
@@ -74,6 +75,6 @@ declare function getContext(component?: Object): Context;
   assert.equal(result.targetSdkTagged, 1);
   assert.equal(result.replacementCount, 1);
   assert.equal(rule.replacementApi, 'ohos.arkui.UIContext.UIContext#getHostContext');
-  assert.equal(rule.replacementSource, `${await realpath(declarationFile)}:6`);
+  assert.equal(portablePath(rule.replacementSource), `${portablePath(await realpath(declarationFile))}:6`);
   assert.match(rule.replacementDeclaration, /@useinstead[\s\S]*declare function getContext/);
 });

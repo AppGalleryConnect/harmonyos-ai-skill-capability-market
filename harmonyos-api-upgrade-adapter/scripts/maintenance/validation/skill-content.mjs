@@ -1,6 +1,8 @@
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { listFiles, resolveInside } from '../../shared/io/fs-utils.mjs';
+import { listFiles, portableRelative, resolveInside } from '../../shared/io/fs-utils.mjs';
+import { changelogTitleKey, resolveQueryVersion } from '../../shared/platform/changelog-catalog.mjs';
+import { readChangelogMetadata, validTimestamp } from '../../shared/platform/changelog-metadata.mjs';
 
 const nonEmptyText = value => typeof value === 'string' && value.trim().length > 0;
 
@@ -134,6 +136,34 @@ export async function validateGuideLinks(skillRoot) {
     }
   }
   return { documents: documents.length, localLinks: count };
+}
+
+export async function validateUpgradeExamples(skillRoot, catalog) {
+  const upgrade = path.join(skillRoot, 'references', 'upgrade');
+  const guide = await readFile(path.join(upgrade, 'upgrade-examples.md'), 'utf8');
+  const index = guide.split(/^## 案例索引[ \t]*\r?$/m)[1]?.split(/^## /m, 1)[0] ?? '';
+  const links = localLinks(index).map(link => link.file).filter(file => file.startsWith('examples/'));
+  const files = await listFiles(path.join(upgrade, 'examples'), file => file.endsWith('.md'));
+  const names = new Set(files.map(file => portableRelative(upgrade, file)));
+  if (links.length !== names.size || new Set(links).size !== links.length || links.some(file => !names.has(file)))
+    throw new Error('案例索引与案例正文文件不一致');
+  for (const file of files) {
+    const body = await readFile(file, 'utf8');
+    const lines = body.split(/\r?\n/);
+    const metadata = readChangelogMetadata(lines);
+    const heading = metadata?.get('title');
+    const matches = heading ? catalog.entries.filter(entry => changelogTitleKey(entry.title) === changelogTitleKey(heading)) : [];
+    if (matches.length !== 1 || /\[(变更条目|官网原文)\]\(/.test(body))
+      throw new Error(`案例标题无法唯一定位变更或仍包含旧来源链接：${portableRelative(upgrade, file)}`);
+    const [entry] = matches;
+    if (!validTimestamp(metadata.get('updatedAt')))
+      throw new Error('案例基本信息缺少有效的 updatedAt：' + portableRelative(upgrade, file));
+    if (lines[0] !== '**基本信息**' || metadata.get('changeId') !== entry.changeId
+      || metadata.get('adaptationSolutionCategory') !== entry.adaptationSolutionCategory
+      || resolveQueryVersion(metadata.get('version'), undefined, { declared: true }).version !== entry.version)
+      throw new Error(`案例基本信息与变更索引不一致：${portableRelative(upgrade, file)}`);
+  }
+  return files.length;
 }
 
 export async function validateReportTemplates(skillRoot) {

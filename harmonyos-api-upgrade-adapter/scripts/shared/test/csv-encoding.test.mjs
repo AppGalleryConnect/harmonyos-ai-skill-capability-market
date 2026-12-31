@@ -71,6 +71,7 @@ test('GB historical import reaches assessment, same-source CSV/HTML publication 
   const f=await taskFixture(t),groupId=f.prepared.groups[0].id,draftFile=path.join(f.root,'draft.json');
   assert.equal(f.imported.csv.encoding,'gb18030');assert.deepEqual(await readFile(f.layout.rawCsv),bytes);
   assert.equal((await csv(['inspect',...f.args])).encoding,'gb18030');
+  await csv(['prefilter-assessment',...f.args]);
   await csv(['draft-assessment',...f.args,'--group',groupId,'--output',draftFile]);
   const draft=await json(draftFile);assert.equal(draft.schemaVersion,1);
   Object.assign(draft.changeSummary,{before:'原行为',after:'新行为',targetIsolation:'已核实门槛',keyDecision:'',proposal:'无需修改'});

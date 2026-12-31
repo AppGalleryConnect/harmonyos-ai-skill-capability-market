@@ -2,10 +2,12 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildSdkCatalog, resolveRuleDeclarations } from './sdk-deprecations.mjs';
 import { listFiles, portableRelative, sha256 } from '../../shared/io/fs-utils.mjs';
-import { API_PLATFORM, canonicalHarmonyVersion as canonicalVersion, compareHarmonyVersions as compareVersions, devecoVersionName, parseVersion } from '../../shared/platform/version.mjs';
-import { readZipTextEntries } from '../../shared/format/zip.mjs';
+import { API_PLATFORM, canonicalHarmonyVersion as canonicalVersion, compareHarmonyVersions as compareVersions, devecoVersionName, parseHarmonyVersion, parseVersion } from '../../shared/platform/version.mjs';
+import { publishedScanVersions, scanPlatformApis } from '../../shared/platform/scan-versions.mjs';
+import { listZipEntries, readZipTextEntries } from '../../shared/format/zip.mjs';
 import { normalizeDocumentUrl, entryUrl } from '../../shared/platform/document-links.mjs';
 import { loadChangelogIndex } from '../../shared/platform/changelog-index.mjs';
+import { changelogTitleKey as normalizeTitle } from '../../shared/platform/changelog-catalog.mjs';
 import { requireScanMode } from '../../shared/platform/scan-mode.mjs';
 
 const CHANGE_TYPE_MAP = new Map([
@@ -32,10 +34,6 @@ const CHANGE_TITLE_OVERRIDES = new Map([
 
 function ruleId(parts) {
   return `rule-${sha256(parts.join('\u0000')).slice(0, 20)}`;
-}
-
-function normalizeTitle(value) {
-  return String(value).toLowerCase().replaceAll('\\', '').replace(/[^\p{L}\p{N}]+/gu, '');
 }
 
 async function buildHeadingIndex(referenceRoot, changelogIndex) {
@@ -90,7 +88,47 @@ async function buildHeadingIndex(referenceRoot, changelogIndex) {
   return { byTitle, byNormalizedTitle, linkedTitlesByChangeId, titlesBySourceReference, documentSources, links };
 }
 
-function documentLink(change, sourceReference, index) {
+function indexedRuleSources(change, changedInSdk, entries) {
+  const versionEntries = entries.filter(entry => compareVersions(entry.version, changedInSdk) === 0);
+  const ruleTitle = change.changeTitle ?? '';
+  const title = normalizeTitle(ruleTitle);
+  let matches = versionEntries.filter(entry => entry.title === ruleTitle || entry.legacyTitle === ruleTitle);
+  if (!matches.length && title) matches = versionEntries.filter(entry => normalizeTitle(entry.title) === title);
+  const id = String(change.id ?? '').trim();
+  if (!matches.length && id) {
+    const anchorId = id.toLowerCase();
+    matches = versionEntries.filter(entry => entry.changeIds.includes(anchorId));
+    if (matches.length !== 1 && CHANGE_TITLE_OVERRIDES.has(id)) {
+      const override = normalizeTitle(CHANGE_TITLE_OVERRIDES.get(id));
+      matches = versionEntries.filter(entry => normalizeTitle(entry.title) === override);
+    }
+  }
+  const provided = providedRuleUrl(change);
+  if (!provided || matches.length <= 1 && id) return matches;
+  const anchored = matches.filter(entry => entryUrl(entry.officialEntryUrl) === provided);
+  if (anchored.length) return anchored;
+  const samePage = matches.filter(entry => normalizeDocumentUrl(entry.sourceUrl, { fragment: false })
+    === normalizeDocumentUrl(provided, { fragment: false }));
+  return id && !samePage.length ? matches : samePage;
+}
+
+function providedRuleUrl(change) {
+  try { return entryUrl(new URL(change.url, 'https://developer.huawei.com/consumer/cn/doc/harmonyos-releases/').href); }
+  catch { return null; }
+}
+
+function documentLink(change, sourceReference, index, entry) {
+  const provided = providedRuleUrl(change);
+  if (entry) {
+    const linkedRule = entry.ruleEntryUrl && new URL(entry.ruleEntryUrl).hash.toLowerCase() === `#${String(change.id).toLowerCase()}`;
+    const expected = entryUrl(linkedRule ? entry.ruleEntryUrl : entry.officialEntryUrl);
+    if (provided && (provided === expected || !expected
+      && normalizeDocumentUrl(provided, { fragment: false }) === normalizeDocumentUrl(entry.sourceUrl, { fragment: false })
+      && new URL(provided).hash.toLowerCase() === `#${String(change.id).toLowerCase()}`))
+      return { url: provided, source: 'DEVECO_RULE' };
+    return expected ? { url: expected, source: 'OFFICIAL_OVERVIEW' }
+      : { url: '', source: null, reason: 'DOCUMENT_LINK_NOT_FOUND' };
+  }
   const file = sourceReference.replace(/:\d+$/, ''), versionRoot = file.split('/')[0];
   const page = normalizeDocumentUrl(index.documentSources.get(file), { fragment: false });
   const candidates = index.links.filter(link => link.version === versionRoot
@@ -99,8 +137,6 @@ function documentLink(change, sourceReference, index) {
   const heading = index.titlesBySourceReference.get(sourceReference);
   const matched = byId.length ? byId : candidates.filter(link => normalizeTitle(link.title) === normalizeTitle(heading ?? change.changeTitle));
   const urls = [...new Set(matched.map(link => entryUrl(link.url)).filter(Boolean))];
-  let provided = null;
-  try { provided = entryUrl(new URL(change.url, 'https://developer.huawei.com/consumer/cn/doc/harmonyos-releases/').href); } catch { /* No plugin URL. */ }
   if (provided && (urls.length === 1 && provided === urls[0] || !urls.length
     && normalizeDocumentUrl(provided, { fragment: false }) === page
     && new URL(provided).hash.toLowerCase() === `#${String(change.id).toLowerCase()}`))
@@ -109,32 +145,26 @@ function documentLink(change, sourceReference, index) {
     : { url: '', source: null, reason: urls.length ? 'AMBIGUOUS_DOCUMENT_LINK' : 'DOCUMENT_LINK_NOT_FOUND' };
 }
 
-function affectedVersionRange(change, endVersion) {
+function affectedVersionRange(change, endVersion, platformApis) {
   if (['NOT_ISOLATED', 'COULD_NOT_ISOLATED'].includes(change.apiEffectiveVersion)) return 'ALL';
   const apiText = String(change.apiVersion ?? '');
-  const apiLevel = /^\d+$/.test(apiText) ? Number(apiText) : parseVersion(apiText).apiLevel;
+  const apiLevel = /^\d+$/.test(apiText) ? Number(apiText) : parseVersion(apiText, platformApis).apiLevel;
   const platform = API_PLATFORM.get(apiLevel);
   const start = platform ? `${platform}(${apiLevel})` : apiText;
   return `${start} - ${endVersion.platformVersion}(${endVersion.apiLevel})`;
 }
 
-function ruleResourceVersion(name) {
-  return parseVersion(path.basename(name, '.json'));
+function ruleResourceVersion(name, platformApis) {
+  return parseVersion(path.basename(name, '.json'), platformApis);
 }
 
-function isRuleFromLaterPlatform(name, target) {
-  const match = name.match(/^HarmonyOS_(\d+)\.(\d+)\.(\d+)_(?:Canary\d*|Beta\d*|Release)\.json$/i);
-  if (!match) return false;
-  const platform = match.slice(1).map(Number);
-  if (platform[0] < 26 || !platform.every(Number.isSafeInteger)) return false;
-  const targetPlatform = [target.major, target.minor, target.patch];
-  const firstDifference = platform.findIndex((part, index) => part !== targetPlatform[index]);
-  return firstDifference !== -1 && platform[firstDifference] > targetPlatform[firstDifference];
+function comparePlatform(a, b) {
+  return a.major - b.major || a.minor - b.minor || a.patch - b.patch;
 }
 
-function ruleResourceKey(name) {
+function ruleResourceKey(name, platformApis) {
   try {
-    const version = ruleResourceVersion(name);
+    const version = ruleResourceVersion(name, platformApis);
     return ['version', version.platformVersion, version.apiLevel, version.channel, version.channelNumber].join(':');
   } catch {
     return `file:${path.basename(name).toLowerCase()}`;
@@ -144,35 +174,52 @@ function ruleResourceKey(name) {
 export async function loadDevEcoRules(toolchain, referenceRoot, range, mode) {
   requireScanMode(mode);
   const changelogIndex = mode === 'upgrade' ? await loadChangelogIndex(referenceRoot) : null;
-  const headingIndex = changelogIndex && await buildHeadingIndex(referenceRoot, changelogIndex);
+  const indexedEntries = changelogIndex?.schemaVersion === 2 ? changelogIndex.documents.map(document => {
+    const localReference = `${document.path}:${document.startLine}`;
+    return { ...document, legacyTitle: document.legacy?.title, changeIds: document.officialAnchors,
+      sourceReference: document.legacy?.sourceReference ?? localReference, localReference };
+  }) : null;
+  const headingIndex = changelogIndex && !indexedEntries ? await buildHeadingIndex(referenceRoot, changelogIndex) : null;
   const resourcesByVersion = new Map();
+  const directoryFiles = toolchain.apiChangeResourceRoot
+    ? await listFiles(toolchain.apiChangeResourceRoot, file => file.endsWith('.json')) : [];
+  const archiveNames = toolchain.apiChangeResourceArchive
+    ? (await listZipEntries(toolchain.apiChangeResourceArchive)).filter(name => /^apiChange\/.+\.json$/i.test(name)) : [];
+  const resourceNames = [...directoryFiles, ...archiveNames].map(file => path.basename(file, '.json'));
+  const evidence = [...publishedScanVersions, ...resourceNames];
+  if (toolchain.targetResolution) evidence.push(toolchain.targetResolution.sdkVersion);
+  const platformApis = scanPlatformApis(evidence, toolchain.sdkVersion);
   if (toolchain.apiChangeResourceRoot) {
-    const files = await listFiles(toolchain.apiChangeResourceRoot, file => file.endsWith('.json'));
-    const directoryResources = await Promise.all(files.map(async file => ({
+    const directoryResources = await Promise.all(directoryFiles.map(async file => ({
       name: path.basename(file),
       sourceReference: file,
       text: await readFile(file, 'utf8'),
     })));
-    for (const resource of directoryResources) resourcesByVersion.set(ruleResourceKey(resource.name), resource);
+    for (const resource of directoryResources) resourcesByVersion.set(ruleResourceKey(resource.name, platformApis), resource);
   }
   if (toolchain.apiChangeResourceArchive) {
     const archiveResources = (await readZipTextEntries(toolchain.apiChangeResourceArchive,
-      name => /^apiChange\/.+\.json$/i.test(name) && !resourcesByVersion.has(ruleResourceKey(name)))).map(entry => ({
+      name => /^apiChange\/.+\.json$/i.test(name) && !resourcesByVersion.has(ruleResourceKey(name, platformApis)))).map(entry => ({
       name: path.basename(entry.name),
       sourceReference: `${toolchain.apiChangeResourceArchive}!/${entry.name}`,
       text: entry.text,
     }));
-    for (const resource of archiveResources) resourcesByVersion.set(ruleResourceKey(resource.name), resource);
+    for (const resource of archiveResources) resourcesByVersion.set(ruleResourceKey(resource.name, platformApis), resource);
   }
   const resources = [...resourcesByVersion.values()];
   const rules = [];
   const excluded = [];
   const errors = [];
   const versionNames = {};
-  const inventory = [], resourceSnapshots = new Map();
+  const inventory = [], resourceSnapshots = new Map(), unresolvedEmptyStages = new Set();
+  const emptyRuleStages = [];
+  async function rememberResource(resource) {
+    const file = resource.sourceReference.includes('!/') ? toolchain.apiChangeResourceArchive : resource.sourceReference;
+    if (!resourceSnapshots.has(file)) resourceSnapshots.set(file, { file, hash: sha256(await readFile(file)) });
+  }
   const ruleSource = [toolchain.apiChangeResourceRoot, toolchain.apiChangeResourceArchive].filter(Boolean).join(' | ');
   if (!resources.some((resource) => {
-    try { return compareVersions(ruleResourceVersion(resource.name), range.end) === 0; }
+    try { return compareVersions(ruleResourceVersion(resource.name, platformApis), range.end) === 0; }
     catch { return false; }
   })) {
     errors.push({
@@ -183,25 +230,44 @@ export async function loadDevEcoRules(toolchain, referenceRoot, range, mode) {
   for (const resource of resources) {
     let version;
     try {
-      version = ruleResourceVersion(resource.name);
-      versionNames[canonicalVersion(version)] = path.basename(resource.name, '.json');
+      version = parseHarmonyVersion(path.basename(resource.name, '.json'), platformApis);
     } catch (error) {
-      if (isRuleFromLaterPlatform(resource.name, range.end)) continue;
       errors.push({ sourceReference: resource.sourceReference, message: error.message });
       continue;
     }
+    if (version.apiLevel === null) {
+      if (version.major >= 26 && (comparePlatform(version, range.end) > 0
+        || range.start.major >= 26 && comparePlatform(version, range.start) < 0)) continue;
+      const entries = JSON.parse(resource.text);
+      if (!Array.isArray(entries) || entries.length) {
+        errors.push({ sourceReference: resource.sourceReference, message: `SDK API level is required for unknown version: ${version.raw}` });
+        continue;
+      }
+      // An empty resource contributes no rules. Record that its stage could not be verified.
+      unresolvedEmptyStages.add(canonicalVersion(version));
+      await rememberResource(resource);
+      continue;
+    }
+    const stage = canonicalVersion(version);
+    versionNames[stage] = path.basename(resource.name, '.json');
     if (compareVersions(version, range.start) <= 0 || compareVersions(version, range.end) > 0) continue;
-    const resourceFile = resource.sourceReference.includes('!/') ? toolchain.apiChangeResourceArchive : resource.sourceReference;
-    if (!resourceSnapshots.has(resourceFile)) resourceSnapshots.set(resourceFile, {file:resourceFile,hash:sha256(await readFile(resourceFile))});
+    await rememberResource(resource);
     const entries = JSON.parse(resource.text);
+    if (Array.isArray(entries) && entries.length === 0 && /[\s_](?:Canary|Beta|Release)\d*$/i.test(version.raw))
+      emptyRuleStages.push(stage);
     for (const entry of entries) {
       const change = entry.interfaceChanges ?? {};
       const affectedApis = Array.isArray(entry.affectedApis) ? entry.affectedApis : [];
       const mapped = CHANGE_TYPE_MAP.get(change.changeType);
-      const initialSources = headingIndex?.byTitle.get(change.changeTitle)
+      const declaredVersion = change.sdkVersion ? parseHarmonyVersion(change.sdkVersion) : null;
+      const changedInSdk = declaredVersion?.apiLevel === null
+        ? canonicalVersion(parseVersion(change.sdkVersion, platformApis))
+        : change.sdkVersion || canonicalVersion(version);
+      const indexedSources = indexedEntries ? indexedRuleSources(change, changedInSdk, indexedEntries) : null;
+      const initialSources = indexedSources?.map(item => item.sourceReference) ?? headingIndex?.byTitle.get(change.changeTitle)
         ?? headingIndex?.byNormalizedTitle.get(normalizeTitle(change.changeTitle)) ?? [];
       const inventoryEntry = { changeId: change.id ?? null, title: change.changeTitle ?? '',
-        changedInSdk: change.sdkVersion || canonicalVersion(version), changeType: mapped?.[0] ?? change.changeType ?? '',
+        changedInSdk, changeType: mapped?.[0] ?? change.changeType ?? '',
         sourceReference: initialSources.length === 1 ? initialSources[0] : null,
         candidates: initialSources, hasAffectedApis: affectedApis.length > 0 };
       inventory.push(inventoryEntry);
@@ -214,24 +280,24 @@ export async function loadDevEcoRules(toolchain, referenceRoot, range, mode) {
         continue;
       }
       if (mapped && BEHAVIOR_CHANGE_TYPES.has(mapped[0])
-        && parseVersion(change.sdkVersion || canonicalVersion(version)).apiLevel <= BEHAVIOR_BASELINE_API_LEVEL) {
+        && parseVersion(changedInSdk).apiLevel <= BEHAVIOR_BASELINE_API_LEVEL) {
         excluded.push({ ruleId: change.id ? String(change.id) : null,
-          changedInSdk: change.sdkVersion || canonicalVersion(version), changeType: mapped[0],
+          changedInSdk, changeType: mapped[0],
           title: change.changeTitle ?? '', sourceReference: null, reason: BEHAVIOR_BASELINE_REASON });
         continue;
       }
-      let sources = headingIndex ? headingIndex.byTitle.get(change.changeTitle) ?? [] : [resource.sourceReference];
-      if (sources.length !== 1) {
+      let sources = indexedSources ? initialSources : headingIndex ? headingIndex.byTitle.get(change.changeTitle) ?? [] : [resource.sourceReference];
+      if (headingIndex && sources.length !== 1) {
         sources = headingIndex.byNormalizedTitle.get(normalizeTitle(change.changeTitle)) ?? [];
       }
-      if (sources.length !== 1 && change.id !== undefined && change.id !== null) {
+      if (headingIndex && sources.length !== 1 && change.id !== undefined && change.id !== null) {
         const idCandidates = [String(change.id).toLowerCase(), `section${String(change.id).toLowerCase()}`];
         const linkedTitles = idCandidates.flatMap((id) => headingIndex.linkedTitlesByChangeId.get(id) ?? []);
         const linkedSources = linkedTitles.flatMap((title) => headingIndex.byTitle.get(title)
           ?? headingIndex.byNormalizedTitle.get(normalizeTitle(title)) ?? []);
         if (linkedSources.length === 1) sources = linkedSources;
       }
-      if (sources.length !== 1) {
+      if (headingIndex && sources.length !== 1) {
         const overrideTitle = CHANGE_TITLE_OVERRIDES.get(String(change.id));
         if (overrideTitle) {
           sources = headingIndex.byTitle.get(overrideTitle)
@@ -259,22 +325,25 @@ export async function loadDevEcoRules(toolchain, referenceRoot, range, mode) {
         });
         continue;
       }
-      const fallbackIdentity = headingIndex ? [sources[0]] : [resource.name, JSON.stringify(affectedApis)];
+      const fallbackIdentity = headingIndex || indexedSources ? [sources[0]] : [resource.name, JSON.stringify(affectedApis)];
       const id = String(change.id || ruleId([change.sdkVersion ?? canonicalVersion(version), change.changeTitle, ...fallbackIdentity]));
       inventoryEntry.sourceReference = sources[0];
       inventoryEntry.candidates = sources;
-      const link = headingIndex ? documentLink(change, sources[0], headingIndex) : null;
+      if (indexedSources && !change.id) inventoryEntry.ruleId = id;
+      const indexedEntry = indexedSources?.[0];
+      const link = headingIndex || indexedEntry ? documentLink(change, sources[0], headingIndex, indexedEntry) : null;
       rules.push({
         provider: 'DEVECO',
         ruleId: id,
         changeOperation: mapped[1],
         changeType: mapped[0],
-        changedInSdk: change.sdkVersion || canonicalVersion(version),
-        affectedVersions: affectedVersionRange(change, range.end),
+        changedInSdk,
+        affectedVersions: affectedVersionRange(change, range.end, platformApis),
         title: change.changeTitle ?? '',
         url: link?.url ?? '',
         ...(link ? { documentLink: link } : {}),
         sourceReference: sources[0],
+        ...(indexedEntry ? { localReference: indexedEntry.localReference } : {}),
         affectedApis,
         reportDisposition: 'REQUIRES_REVIEW',
         filterReason: null,
@@ -283,7 +352,8 @@ export async function loadDevEcoRules(toolchain, referenceRoot, range, mode) {
       });
     }
   }
-  return { rules, excluded, errors, versionNames, inventory, changelogIndex, resourceSnapshots: [...resourceSnapshots.values()] };
+  return { rules, excluded, errors, versionNames, inventory, changelogIndex, emptyRuleStages,
+    unresolvedEmptyStages: [...unresolvedEmptyStages], resourceSnapshots: [...resourceSnapshots.values()] };
 }
 
 export async function compileRules({ toolchain, referenceRoot, range, strict = true, mode }) {
@@ -301,6 +371,8 @@ export async function compileRules({ toolchain, referenceRoot, range, strict = t
     behaviorBaseline: { apiLevel: BEHAVIOR_BASELINE_API_LEVEL, policy: 'ALREADY_ADAPTED', reason: BEHAVIOR_BASELINE_REASON,
       excludedRuleCount: baselineExcludedCount },
     devecoVersionNames: deveco.versionNames,
+    ...(deveco.emptyRuleStages.length ? { emptyRuleStages: deveco.emptyRuleStages } : {}),
+    ...(deveco.unresolvedEmptyStages.length ? { unresolvedEmptyStages: deveco.unresolvedEmptyStages } : {}),
     errorCount: errors.length,
     excluded: [...deveco.excluded],
     errors,

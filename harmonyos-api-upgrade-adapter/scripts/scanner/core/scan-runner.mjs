@@ -21,6 +21,7 @@ import { errorWithCode } from '../../shared/platform/errors.mjs';
 import cppCompat from '../bin/deveco-cpp-compat.cjs';
 import { listZipEntries } from '../../shared/format/zip.mjs';
 import { scanRnohImpacts, verifyRnohInputs } from '../rnoh/rnoh.mjs';
+import { scanKmp } from '../kmp/entry.mjs';
 import { detectThirdPartyLibs, verifyThirdPartyInputs } from '../third-party/libs.mjs';
 
 const TYPE_RANK = new Map([
@@ -153,7 +154,7 @@ export function interpretDevEcoOutput(processResult, { nativePass = false } = {}
     if (!line.startsWith(cppCompat.skippedPrefix)) continue;
     const files = JSON.parse(line.slice(cppCompat.skippedPrefix.length));
     if (!Array.isArray(files) || files.some(file => typeof file !== 'string' || !file.trim()))
-      throw errorWithCode('Invalid DevEco C++ skipped file evidence', 'DEVECO_SCAN_DEGRADED');
+      throw errorWithCode('Invalid DevEco C++ skipped file evidence', 'DEVECO_SCAN_EVIDENCE_INVALID');
     for (const file of files) skippedFiles.add(file);
   }
   const warnings = [];
@@ -177,16 +178,19 @@ export function interpretDevEcoOutput(processResult, { nativePass = false } = {}
   };
 }
 
-function interpretNativePass(processResult, isolateFailure, enhanced) {
+function interpretNativePass(processResult, enhanced) {
+  if (processResult.stderr.includes('changed after capability detection'))
+    throw errorWithCode('DevEco C++ scanner changed during scan', 'SOURCE_CHANGED_DURING_SCAN');
   try { return interpretDevEcoOutput(processResult, { nativePass: true }); }
   catch (error) {
     // The unadapted CLI mixes grep hits into its rows. Drop this module's C++ rows and keep every other result.
     if (!enhanced && error.code === 'DEVECO_SCAN_DEGRADED')
       return { cppStatus: 'FAILED', failureReason: 'UNVERIFIED_BUILD_FALLBACK', skippedFiles: [],
         warnings: ['DevEco 原生 C/C++ 扫描退回了文本匹配，已丢弃该模块的 C/C++ 结果并保留其他结果'], discardRows: true };
-    if (!isolateFailure || !['DEVECO_SCAN_FAILED', 'DEVECO_SCAN_DEGRADED'].includes(error.code)) throw error;
-    return { cppStatus: 'FAILED', failureReason: /Java heap space|java\.lang\.OutOfMemoryError/i.test(processResult.stderr)
-      ? 'JAR_OUT_OF_MEMORY' : 'JAR_EXECUTION_FAILED', skippedFiles: [], warnings: ['C++ IDE 引擎执行失败，已保留其他模块结果'], discardRows: true };
+    if (!['DEVECO_SCAN_FAILED', 'DEVECO_SCAN_DEGRADED'].includes(error.code)) throw error;
+    const failureReason = /Java heap space|java\.lang\.OutOfMemoryError/i.test(processResult.stderr)
+      ? 'JAR_OUT_OF_MEMORY' : enhanced ? 'JAR_EXECUTION_FAILED' : 'NATIVE_SCAN_FAILED';
+    return { cppStatus: 'FAILED', failureReason, skippedFiles: [], warnings: ['C++ 引擎执行失败，已保留其他模块结果'], discardRows: true };
   }
 }
 
@@ -259,6 +263,7 @@ function normalizeFinding(row, rule, project = null, mode) {
     'Rule ID': String(rule.ruleId),
     'Change Operation': rule.changeOperation,
     'Source Reference': rule.sourceReference,
+    ...(rule.localReference ? { localReference: rule.localReference } : {}),
     'Replacement API': rule.replacementApi ?? '',
     'Replacement Source': rule.replacementSource ?? '',
     includedInCsv: true,
@@ -320,8 +325,9 @@ export function collectCppTextCandidates(project, scanRuleMap, passes) {
     || a.ruleId.localeCompare(b.ruleId) || a.api.localeCompare(b.api));
 }
 
-async function findOfficialCsv(directory) {
+async function findOfficialCsv(directory, nativePass) {
   const files = (await readdir(directory)).filter((name) => name.endsWith('.csv')).sort();
+  if (nativePass && files.length === 0) return null;
   if (files.length !== 1) throw new Error(`Expected one DevEco CSV, found ${files.length}`);
   return path.join(directory, files[0]);
 }
@@ -405,11 +411,38 @@ export async function cleanupScanDirectory(directory, remove = rm) {
   }
 }
 
+// Count original rule identities, not deduplicated backend APIs or retry batches.
+function recordUpgradeCoverage(scope, comparison, submitted, findings, cppStatus) {
+  const rows = findings.filter(row => !row['Detection Source']);
+  const key = (id, version) => JSON.stringify([id, canonicalVersion(version)]);
+  const hits = new Set(rows.map(row => key(row['Rule ID'], row['Changed in SDK'])));
+  scope.submittedRuleCount = new Set([...submitted].map(rule => key(rule.ruleId, rule.changedInSdk))).size;
+  scope.hitRuleCount = hits.size;
+  scope.hitRowCount = rows.length;
+  const bySource = new Map();
+  for (const rule of submitted) {
+    const group = bySource.get(rule.sourceReference) ?? [];
+    group.push(rule);
+    bySource.set(rule.sourceReference, group);
+  }
+  for (const entry of comparison.entries) {
+    if (entry.status !== 'RULE_AVAILABLE' || entry.projectStatus) continue;
+    const rules = bySource.get(entry.sourceReference) ?? [];
+    if (!rules.length) entry.projectStatus = 'NOT_SUBMITTED';
+    else if (rules.some(rule => hits.has(key(rule.ruleId, rule.changedInSdk)))) entry.projectStatus = 'HIT';
+    else if (['FAILED', 'PARTIAL', 'TIMED_OUT'].includes(cppStatus)
+      && rules.some(rule => rule.affectedApis.some(api => api.implementLanguage?.toLowerCase() === 'c')))
+      entry.projectStatus = 'SCAN_INCOMPLETE';
+    else entry.projectStatus = 'SCANNED_NO_HIT';
+  }
+}
+
 export async function runDevEcoScan({ toolchain, project, range, rules, outputDirectory, batchId, outputLayout=null, deprecations = null,
   buildLogImport = null, devecoVersionNames = {}, runtime = null, mode, officialComparison = null, projectApplicability = null,
   devecoRuleScope = null,
-  collectThirdPartyLibs = true,
-  verifyInputs = async () => {}, verifyNativeInputs = async () => {}, nativeBuilds = [], cppModuleTimeoutSeconds, cppPassTimeoutMs = 240_000, removeTemporary = rm }) {
+  collectThirdPartyLibs = true, checkThirdParty = false,
+  verifyInputs = async () => {}, verifyNativeInputs = async () => {}, nativeBuilds = [], nativeBuildFailures = [],
+  cppModuleTimeoutSeconds, cppPassTimeoutMs = 240_000, removeTemporary = rm }) {
   requireScanMode(mode);
   const layout = outputLayout ?? batchArtifactPaths(outputDirectory, batchId, mode);
   await ensureBatchDirectory(layout, layout.scannerDirectory);
@@ -420,11 +453,24 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
   let result, failure;
   try {
     const selectedModules = project.selectedModules ?? project.modules;
-    const cppModules = selectedModules.filter((module) => project.sourceFiles.some((file) => {
-      if (!/\.(?:c|cc|cpp|cxx)$/i.test(file)) return false;
-      const relation = path.relative(module.root, file);
-      return relation !== '' && !relation.startsWith('..') && !path.isAbsolute(relation);
-    }));
+    const failedBuilds = new Map(nativeBuildFailures.map(failure => [failure.module, failure]));
+    const blockedPasses = [];
+    const skippedNativeFiles = new Set();
+    const cppModules = [];
+    const nativeFiles = project.sourceFiles.filter(file => /\.(c|cc|cpp|cxx|h|hpp)$/i.test(file));
+    const cppSources = nativeFiles.filter(file => /\.(c|cc|cpp|cxx)$/i.test(file));
+    for (const module of selectedModules) {
+      if (!cppSources.some(file => inside(module.root, file))) continue;
+      const failure = failedBuilds.get(module.name);
+      if (!failure) { cppModules.push(module); continue; }
+      // Never send an unverified module to the fallback CLI, or drop its ArkTS sources.
+      const skippedFiles = nativeFiles.filter(file => inside(module.root, file));
+      for (const file of skippedFiles) skippedNativeFiles.add(file);
+      if (projectRules.cppEntries.length) blockedPasses.push({
+        modules: [module.name], stage: 'NATIVE_BUILD', status: 'FAILED', scannedFileCount: 0, skippedFiles,
+        failureReason: failure.failureReason, contextReason: failure.contextReason, nativeBuild: failure.mode,
+      });
+    }
     if (toolchain.apiChangeBackend === 'index' && projectRules.cppEntries.length > 0 && cppModules.length > 0) {
       const error = new Error('The discovered DevEco index backend cannot scan C/C++ API changes');
       error.code = 'C_CPP_BACKEND_UNAVAILABLE';
@@ -440,7 +486,10 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
     const legacyBudget = hasNativePass && (!classpath || cppModules.some(module => !buildContexts.get(module.name)))
       ? await cppScanBudget(toolchain, cppModuleTimeoutSeconds, cppPassTimeoutMs, sha256File, enhancement) : null;
     const installedBuild = `当前 DevEco Studio ${toolchain.productInfo?.version ?? '未知版本'} 不在 C/C++ 增强扫描的已验证构建（${Object.keys(cppCompat.supportedBuilds).join('、')}）内，`;
-    const cppBuildNotice = [];
+    const cppBuildNotice = nativeBuildFailures.map(failure => {
+      const reasons = [failure.failureReason, failure.contextReason].filter(Boolean).join(' / ');
+      return `${failure.module} 的 Native 构建准备失败（${reasons}），已保留其他范围结果`;
+    });
     if (hasNativePass && toolchain.apiChangeBackend === 'integrated') {
       if (!classpath && !legacyBudget?.jarTimeoutSeconds)
         cppBuildNotice.push(`DevEco ${toolchain.productInfo?.version ?? '未知版本'} 的 C/C++ 增强扫描结构或依赖未通过检查，已使用原生扫描，外层预算 ${cppPassTimeoutMs / 1000} 秒`);
@@ -450,9 +499,14 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
     if (hasNativePass && enhancement.ide && nativeBuilds.length && !candidateClasspath)
       cppBuildNotice.push('DevEco IDE C/C++ 引擎的 JAR 或依赖未通过检查，改用 CLI 扫描，预算见 nativePasses');
     if (candidateClasspath && !classpath) cppBuildNotice.push('DevEco IDE C/C++ 引擎的 JBR 入口或依赖自检失败，改用 CLI 扫描，预算见 nativePasses');
+    const submitted = new Set();
     const runPassAttempt = async (name, entries, modules, files, recovery = null) => {
       if (entries.length === 0 || modules.length === 0 || files?.length === 0) {
         return { rows: [], processResult: { stdout: '', stderr: '' }, interpretation: { cppStatus: 'NOT_APPLICABLE', warnings: [] } };
+      }
+      for (const entry of entries) {
+        const record = projectRules.scanRuleMap.get(entry.interfaceChanges.id);
+        for (const rule of record.rules) submitted.add(rule);
       }
       const isCpp = name.startsWith('cpp-');
       if (isCpp) await verifyNativeInputs();
@@ -528,7 +582,6 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
         args.splice(0, 1, ...prefix);
       }
       const started = performance.now();
-      const isolateFailure = ide || Boolean(recovery);
       const processResult = await execute(process.execPath, args, {
         detached: isCpp,
         cwd: toolchain.analyzerRoot,
@@ -539,12 +592,12 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
           ...(toolchain.java ? { JAVA_HOME: path.dirname(path.dirname(toolchain.java)) } : {}),
           ...(recovery ? { JAVA_TOOL_OPTIONS: recovery.javaToolOptions } : {}),
         },
-      }, isCpp ? budget.watchdogMs : null, isolateFailure);
+      }, isCpp ? budget.watchdogMs : null, isCpp);
       const durationMs = Math.round(performance.now() - started);
       if (processResult.timedOut) {
         processResult.code = 0;
         processResult.stderr += `\nerror[20004] C++ semantic pass exceeded ${budget.watchdogMs}ms; process group terminated; completed rows only\n`;
-        const interpretation = interpretNativePass(processResult, isolateFailure, Boolean(budget.jarTimeoutSeconds));
+        const interpretation = interpretNativePass(processResult, Boolean(budget.jarTimeoutSeconds));
         const files = (await readdir(officialOutput)).filter(file => file.endsWith('.csv'));
         let csv = { rows: [], headers: [] };
         if (!interpretation.discardRows && files.length === 1) {
@@ -553,18 +606,26 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
         }
         return { rows: csv.rows, headers: csv.headers, processResult, interpretation, durationMs, budget };
       }
-      if (isolateFailure && processResult.error && processResult.code === 0) processResult.code = null;
-      const interpretation = isCpp ? interpretNativePass(processResult, isolateFailure, Boolean(budget.jarTimeoutSeconds)) : interpretDevEcoOutput(processResult);
-      if (interpretation.discardRows) return { rows: [], headers: [], processResult, durationMs, budget, interpretation };
-      const csv = parseCsv(await readFile(await findOfficialCsv(officialOutput), 'utf8'));
+      if (isCpp && processResult.error && processResult.code === 0) processResult.code = null;
+      const interpretation = isCpp ? interpretNativePass(processResult, Boolean(budget.jarTimeoutSeconds)) : interpretDevEcoOutput(processResult);
+      if (interpretation.cppStatus === 'FAILED') return { rows: [], headers: [], processResult, durationMs, budget, interpretation };
+      const csvPath = await findOfficialCsv(officialOutput, isCpp);
+      if (!csvPath) return { rows: [], headers: [], processResult, durationMs, budget, interpretation: {
+        cppStatus: 'FAILED', failureReason: 'NATIVE_SCAN_NO_OUTPUT', warnings: ['C++ 引擎未生成结果表，已保留其他模块结果'],
+      } };
+      const csv = parseCsv(await readFile(csvPath, 'utf8'));
       const textFile = path.join(passRoot, 'text-candidates.json');
       const textHits = ide && await exists(textFile) ? JSON.parse(await readFile(textFile, 'utf8')) : [];
       return { rows: csv.rows, headers: csv.headers, processResult, interpretation, durationMs, budget, textHits };
     };
     const runPass = async (name, entries, modules, files = null) => {
       const first = await runPassAttempt(name, entries, modules, files);
-      return retryCppCommitFailure(first, (budget, javaToolOptions) =>
+      const pass = await retryCppCommitFailure(first, (budget, javaToolOptions) =>
         runPassAttempt(`${name}-memory-retry`, entries, modules, files, { budget, javaToolOptions }));
+      if (pass.interpretation.cppStatus === 'FAILED') {
+        pass.interpretation.skippedFiles = files ?? nativeFiles.filter(file => inside(modules[0].root, file));
+      }
+      return pass;
     };
     const groupedPasses = async (language, entries, modules) => {
       const exclusions = project.sourceScope?.excludedDirectories ?? project.sourceScope?.excludeDirs ?? [];
@@ -594,7 +655,7 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
           const files = project.sourceFiles.filter(file => {
             const relative = path.relative(module.root, file);
             return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
-              && (language === 'arkts' ? /\.(ets|ts)$/i : /\.(c|cc|cpp|cxx|h|hpp)$/i).test(file);
+              && !skippedNativeFiles.has(file) && (language === 'arkts' ? /\.(ets|ts)$/i : /\.(c|cc|cpp|cxx|h|hpp)$/i).test(file);
           });
           let batch = [], bytes = 0, index = 0;
           const flush = async () => {
@@ -619,9 +680,16 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
     const arkTsPasses = await groupedPasses('arkts', projectRules.arkTsEntries, selectedModules);
     const cppPasses = await groupedPasses('cpp', projectRules.cppEntries, cppModules);
     const nativePasses = cppPasses.map(pass => ({ modules: pass.modules, status: pass.interpretation.cppStatus,
+      ...(pass.interpretation.cppStatus === 'FAILED' ? { exitCode: pass.processResult.code, error: pass.processResult.error } : {}),
       durationMs: pass.durationMs, ...pass.budget, timeoutSource: pass.interpretation.timeoutSource,
       scannedFileCount: pass.interpretation.scannedFileCount, failureReason: pass.interpretation.failureReason,
       skippedFiles: pass.interpretation.skippedFiles, ...(pass.memoryRetry ? { memoryRetry: pass.memoryRetry } : {}) }));
+    nativePasses.push(...blockedPasses);
+    for (const pass of cppPasses) {
+      for (const file of pass.interpretation.skippedFiles ?? []) skippedNativeFiles.add(file);
+    }
+    const scannedFiles = project.sourceFiles.filter(file => !skippedNativeFiles.has(file))
+      .map(file => portableRelative(project.root, file));
     const cppStatus = !nativePasses.length ? 'NOT_APPLICABLE' : nativePasses.some(pass => pass.status === 'TIMED_OUT') ? 'TIMED_OUT'
       : nativePasses.every(pass => pass.status === 'FAILED') ? 'FAILED'
         : nativePasses.some(pass => pass.status !== 'COMPLETE') ? 'PARTIAL' : 'COMPLETE';
@@ -649,12 +717,30 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
     const rnoh = mode === 'upgrade' && officialComparison
       ? await scanRnohImpacts({ project, officialEntries: officialComparison.entries ?? [] }) : null;
     if (rnoh) findings.push(...rnoh.findings);
-    const thirdParty = collectThirdPartyLibs ? await detectThirdPartyLibs(project, { directOnly: mode === 'upgrade' }) : null;
+    const thirdParty = mode === 'upgrade' && collectThirdPartyLibs ? await detectThirdPartyLibs(project, {
+      mode, ohpm: toolchain.ohpm, forceCheck: checkThirdParty,
+    }) : null;
     if (unresolved.length) {
       const error = new Error(`DevEco results contain ${unresolved.length} unresolved rule identifiers`);
       error.code = 'UNRESOLVED_SCAN_RESULTS';
       error.details = unresolved.slice(0, 20);
       throw error;
+    }
+    const codeSize = await verifyInputs(rnoh);
+    await verifyRnohInputs(rnoh);
+    if (thirdParty) await verifyThirdPartyInputs(thirdParty);
+    const kmp = mode === 'upgrade' ? await scanKmp(project, rules, toolchain, undefined, nativeBuilds) : null;
+    for (const entry of kmp?.matches ?? []) {
+      const finding = normalizeFinding({
+        'Api Definition': entry.api.methodDefinition, Language: 'Kotlin', 'Code Location': entry.codeLocation,
+      }, entry.rule, null, mode);
+      findings.push({
+        ...finding, 'Detection Source': entry.detectionSource,
+        kotlinBinding: { name: entry.name, header: entry.header, resolution: entry.binding, abis: entry.abis,
+          ...(entry.origin ? { sdkFamily: entry.family, origin: entry.origin } : {}),
+          ...(entry.cpfEvidence ? { sdkFamily: entry.family, origin: entry.origins, usage: entry.usage,
+            ...entry.cpfEvidence } : {}) },
+      });
     }
     const rawFindings = deduplicate(findings).sort(compareFindings);
     const classified = mode === 'upgrade'
@@ -663,6 +749,8 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
       : classifyDeprecatedFindings(rawFindings);
     const allFindings = classified.findings;
     const reportedFindings = classified.actionRows;
+    if (mode === 'upgrade' && devecoRuleScope && officialComparison)
+      recordUpgradeCoverage(devecoRuleScope, officialComparison, submitted, reportedFindings, cppStatus);
     const filteredFindings = allFindings.filter((finding) => !finding.includedInCsv);
     const filterSummary = Object.fromEntries([...filteredFindings.reduce((counts, finding) => {
       counts.set(finding.filterReason, (counts.get(finding.filterReason) ?? 0) + 1);
@@ -671,9 +759,6 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
     const outputCsv = layout.rawCsv;
     const validationCsv = mode === 'upgrade' ? null : layout.validationCsv;
     const scanJson = layout.scanJson;
-    const codeSize = await verifyInputs(rnoh);
-    await verifyRnohInputs(rnoh);
-    await verifyThirdPartyInputs(thirdParty);
     for (const item of classpath ?? []) {
       if (await sha256File(item.file) !== item.sha256)
         throw errorWithCode(`DevEco C++ engine input changed before report publication: ${item.file}`, 'SOURCE_CHANGED_DURING_SCAN');
@@ -698,9 +783,10 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
       ...(mode === 'upgrade' && projectApplicability ? {projectApplicability} : {}),
       ...(mode === 'upgrade' && devecoRuleScope ? {devecoRuleScope} : {}),
       ...(rnoh ? { rnoh: rnoh.summary } : {}),
+      ...(kmp ? { kmp: kmp.summary } : {}),
       ...(thirdParty ? { thirdPartyLibs: thirdParty.summary } : {}),
       scanCoverage,
-      scannedFiles: project.sourceFiles.map(file => path.relative(project.root, file).split(path.sep).join('/')),
+      scannedFiles,
       ...(codeSize ? { codeSize } : {}),
       buildProfileHash: project.buildProfileHash,
       findingCount: allFindings.length,
@@ -743,6 +829,7 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
       actionGroups: classified.actionGroups,
       validationGroups: classified.validationGroups,
       diagnostics: {
+        scannedFiles,
         durationMs: Date.now() - startedAt,
         totalFindingCount: allFindings.length,
         reportedFindingCount: reportedFindings.length,
@@ -752,9 +839,14 @@ export async function runDevEcoScan({ toolchain, project, range, rules, outputDi
         nativePasses,
         languages: { arkts: projectRules.hasArkTs, cpp: projectRules.hasCpp },
         warnings: [...warnings, ...(rnoh?.summary.gaps ?? []).map(gap => `RNOH：${gap}`),
-          ...(thirdParty?.summary.gaps ?? []).map(gap => `三方库：${gap}`)],
+          ...(kmp?.summary.gaps ?? []).map(gap => `KMP：${gap}`),
+          ...(thirdParty?.summary.gaps ?? []).map(gap => `三方库：${gap}`),
+          ...(!toolchain.ohpm && thirdParty?.summary.crossCheckStatus === 'UNAVAILABLE'
+            ? ['三方库：未找到 OHPM，无法交叉校验依赖清单'] : [])],
         ...(rnoh ? { rnoh: { status: rnoh.summary.status, findingCount: rnoh.findings.length } } : {}),
-        ...(thirdParty ? { thirdPartyLibs: { status: thirdParty.summary.status, libCount: thirdParty.summary.libCount } } : {}),
+        ...(kmp ? { kmp: { ...kmp.summary, findingCount: kmp.matches.length } } : {}),
+        ...(thirdParty ? { thirdPartyLibs: { status: thirdParty.summary.status, libCount: thirdParty.summary.libCount,
+          crossCheckStatus: thirdParty.summary.crossCheckStatus } } : {}),
         backend: toolchain.apiChangeBackend ?? 'integrated',
         stdout: scannerStdout.slice(-12000),
         stderr: scannerStderr.slice(-12000),

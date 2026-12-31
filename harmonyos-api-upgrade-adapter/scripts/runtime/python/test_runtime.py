@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from case_data import load_case, parse_case
-from runtime import Operations, validate_image, run_case, AmbiguousTargetError, configure_hdc
+from runtime import Operations, validate_image, run_case, AmbiguousTargetError, StartupBlockedError, configure_hdc, inspect_startup, observe_startup_layouts
 
 def chunk(kind, data): return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
 PNG = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 1, 1, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(b'\x00\x00\x00\x00\xff')) + chunk(b'IEND', b'')
@@ -21,16 +21,17 @@ PNG = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 1, 1, 8, 6, 
 class Tree:
     def dump_to_file(self, file):
         Path(file).write_text(json.dumps(self.root), encoding='utf-8')
-    root = {'attributes': {'bounds': '[0,0][100,200]'}, 'children': [
+    root = {'attributes': {'bundleName': 'pkg', 'bounds': '[0,0][100,200]'}, 'children': [
         {'attributes': {'text': '确定', 'type': 'Button', 'bounds': '[10,10][60,50]'}},
         {'attributes': {'text': '确定', 'type': 'Button', 'bounds': '[10,210][60,250]'}},
     ]}
 
 class Driver:
-    UiTree = Tree()
+    def __init__(self): self.UiTree = Tree()
     def capture_screen(self, path, in_pc=True): Path(path).write_bytes(PNG)
     def stop_app(self, package): pass
-    def start_app(self, package, ability): pass
+    def start_app(self, package, ability):
+        self.UiTree.root = {**self.UiTree.root, 'attributes': {**self.UiTree.root['attributes'], 'bundleName': package}}
     def close(self): self.closed = True
     def wake_up_display(self): pass
     def click(self, position): self.last_click = position
@@ -60,6 +61,69 @@ class RuntimeTests(unittest.TestCase):
             'scenarios': [{'op': 'check', 'args': ['A1', text]}, {'op': 'capture', 'args': ['P1']}],
         }
 
+    def test_sensitive_action_cannot_be_accepted_as_startup_popup(self):
+        for label in ('同意', '同意并继续', '授权登录', '确认支付', '允许', '清除数据'):
+            root = {'attributes': {'bounds': '[0,0][100,200]'}, 'children': [
+                {'attributes': {'text': label, 'bounds': '[2,3][30,40]'}}]}
+            with patch.object(self.ops, 'tree', return_value=root):
+                with self.assertRaises(StartupBlockedError):
+                    self.ops.click({'text': label})
+                with self.assertRaises(StartupBlockedError):
+                    self.ops.click_at({'text': label}, .5, .5)
+                self.assertFalse(hasattr(self.ops.driver, 'last_click'))
+
+    @staticmethod
+    def prompt(text, **attrs):
+        return {'attributes': {**Tree.root['attributes'], **attrs}, 'children': [
+            {'attributes': {'text': '隐私协议', 'bounds': '[1,1][80,9]'}},
+            {'attributes': {'text': text, 'bounds': '[2,10][30,40]'}}]}
+
+    @patch('runtime.time.sleep', return_value=None)
+    def test_automatic_prerequisites_and_login_reuse(self, sleep):
+        self.ops.expected_bundle = 'pkg'
+        self.case['preconditions'].update(loginRequired=True,loggedInAnchor={'text': '确定'})
+        frames = [self.prompt('同意'), self.prompt('华为账号一键登录'), self.prompt('同意并登录'),
+                  self.prompt('允许',bundleName='com.ohos.permissionmanager',requestingBundleName='pkg'),Tree.root]
+        with patch.object(self.ops, 'read_tree', side_effect=frames), patch.object(self.ops.driver, 'click') as click:
+            self.assertIs(self.ops.tree(), Tree.root)
+            self.assertEqual(click.call_count, 4)
+        root = self.prompt('登录')
+        root['children'].append(Tree.root['children'][0])
+        with patch.object(self.ops, 'read_tree', return_value=root), patch.object(self.ops.driver, 'click') as click:
+            self.assertIs(self.ops.tree(), root)
+            click.assert_not_called()
+
+    def test_auto_consent_rejects_wrong_owner_ambiguity_and_manual_steps(self):
+        self.ops.expected_bundle = 'pkg'
+        self.case['preconditions']['loginRequired'] = True
+        duplicate = self.prompt('同意')
+        duplicate['children'].append(duplicate['children'][1])
+        for frame in [duplicate, self.prompt('同意',bundleName='other'), self.prompt('允许'),
+                      self.prompt('允许',bundleName='com.ohos.permissionmanager',requestingBundleName='other'),
+                      self.prompt('请输入验证码')]:
+            with patch.object(self.ops,'read_tree',return_value=frame), self.assertRaises(RuntimeError):
+                self.ops.tree()
+        self.case['preconditions']['deniedActions']=['agreement']
+        with patch.object(self.ops,'read_tree',return_value=self.prompt('同意')), self.assertRaises(StartupBlockedError):
+            self.ops.tree()
+        self.assertFalse(hasattr(self.ops.driver,'last_click'))
+
+    def test_foreground_and_window_guard(self):
+        self.ops.expected_bundle = 'pkg'
+        for bundle in ('other', None):
+            with patch.object(self.ops, 'tree', return_value={**Tree.root, 'attributes': {
+                    'bundleName': bundle, 'bounds': '[0,0][100,200]'}}):
+                with self.assertRaises(StartupBlockedError):
+                    self.ops.click({'text': '确定'})
+                self.assertFalse(hasattr(self.ops.driver, 'last_click'))
+        dialog = {'attributes': {'bundleName': 'other', 'focused': 'false'}}
+        active = {**Tree.root, 'attributes': {'bundleName': 'pkg', 'focused': 'true'}}
+        with self.assertRaises(StartupBlockedError):
+            self.ops.check_window({**Tree.root, 'children': [active, dialog]}, dialog)
+        self.ops.check_window({**Tree.root, 'children': [active, dialog]}, active['children'][0])
+        with self.assertRaises(StartupBlockedError):
+            self.ops.check_window({'attributes': {'bundleName': 'pkg', 'focused': 'false'}})
+
     def test_unique_visible_target_and_scope(self):
         self.assertEqual(self.ops.require_visible({'text': '确定'})['attributes']['type'], 'Button')
         root = {'attributes': {'bounds': '[0,0][100,200]'}, 'children': [Tree.root['children'][0]] * 2}
@@ -70,6 +134,102 @@ class RuntimeTests(unittest.TestCase):
             with self.assertRaises(AmbiguousTargetError):
                 self.ops.wait_visible({'text': '确定'}, timeout=8)
             self.assertEqual(locate.call_count, 2)
+
+    def test_startup_waits_for_delayed_known_popups_and_clicks_only_inside_their_container(self):
+        def popup(key):
+            return {'attributes': {'type': 'Dialog', 'key': key, 'bounds': '[5,5][95,195]'}, 'children': [
+                {'attributes': {'text': '关闭', 'type': 'Button', 'bounds': '[60,140][90,180]'}}]}
+        def layout(*children):
+            return {'attributes': {'bounds': '[0,0][100,200]'}, 'children': list(children)}
+        button = {'attributes': {'text': '关闭', 'type': 'Button', 'bounds': '[5,5][20,30]'}}
+        home = {'attributes': {'key': 'home', 'bounds': '[10,10][50,50]'}}
+        popups = [{'id': key, 'container': {'key': key}, 'button': {'text': '关闭', 'type': 'Button'}}
+                  for key in ('intro', 'notice')]
+        pre = {'startAnchor': {'key': 'home'}, 'startupPopups': popups}
+        frames = [layout(button), layout(button, popup('intro')), layout(home, popup('notice')), layout(home)]
+        for phase in ('before', 'after'):
+            ops = Operations(Driver(), Path(self.temp.name) / phase, self.case, phase, 'R1', 1)
+            with patch.object(ops, 'tree', side_effect=frames), patch('runtime.time.sleep'), patch.object(ops.driver, 'click') as click:
+                ops.verify_startup(pre, float('inf'))
+                self.assertEqual([call.args[0] for call in click.call_args_list], [(0.75, 0.8)] * 2)
+            self.assertTrue(ops.startup['ready'])
+            self.assertEqual(ops.startup['phase'], phase)
+            self.assertEqual([entry['id'] for entry in ops.startup['dismissed']], ['intro', 'notice'])
+            for entry in ops.startup['dismissed']:
+                for moment in ('before', 'after'):
+                    self.assertTrue((ops.output / entry[moment]['layoutTree']).is_file())
+        with patch.object(self.ops, 'tree', return_value=layout(home)), patch.object(self.ops.driver, 'click') as click:
+            self.ops.verify_startup(pre, float('inf'))
+            click.assert_not_called()
+            self.assertTrue(self.ops.startup['ready'])
+
+    def test_startup_leaves_unknown_or_ambiguous_overlays_and_reports_unchanged_state(self):
+        def layout(key, duplicate=False):
+            dialog = {'attributes': {'type': 'Dialog', 'key': key, 'bounds': '[0,0][100,200]'}, 'children': [
+                {'attributes': {'type': 'Button', 'text': '关闭', 'bounds': '[60,140][90,180]'}}]}
+            return {'attributes': {'bounds': '[0,0][100,200]'}, 'children': [dialog] * (2 if duplicate else 1)}
+        pre = {'startAnchor': {'key': 'home'}, 'startupPopups': [
+            {'id': 'intro', 'container': {'key': 'intro'}, 'button': {'text': '关闭'}}]}
+        cases = [(layout('unknown'), 'STARTUP_UNKNOWN_OVERLAY', 0),
+                 (layout('intro', True), 'STARTUP_LOCATOR_AMBIGUOUS', 0),
+                 (layout('intro'), 'STARTUP_STATE_UNCHANGED', 1)]
+        for root, code, clicks in cases:
+            with self.subTest(code=code), patch.object(self.ops, 'tree', return_value=root), \
+                    patch('runtime.time.monotonic', side_effect=[0, 0, 0.2, 0.4, 0.6, 0.8]), \
+                    patch('runtime.time.sleep'), patch.object(self.ops.driver, 'click') as click:
+                with self.assertRaises(StartupBlockedError) as error:
+                    self.ops.verify_startup(pre, 0.7)
+                self.assertEqual(error.exception.code, code)
+                self.assertEqual(click.call_count, clicks)
+                self.assertFalse(self.ops.startup['ready'])
+                self.assertTrue((self.ops.output / self.ops.startup['lastLayout']['layoutTree']).is_file())
+
+    def test_observed_startup_distinguishes_scoped_popup_and_unconfirmed_route_anchor(self):
+        def node(key=None, kind='Column', *children):
+            return {'attributes': {'key': key, 'type': kind, 'bounds': '[0,0][100,200]'}, 'children': children}
+        case = {'id': 'C1', 'preconditions': {'startAnchor': {'key': 'start'}, 'startupPopups': [
+            {'id': 'intro', 'container': {'key': 'intro'}, 'button': {'key': 'close'}}]},
+            'phaseLocators': {'entry': {'before': {'key': 'home'}, 'after': {'key': 'redesigned'}}},
+            'branches': [{'id': 'B1', 'navigation': [{'id': 'S1', 'action': 'launch', 'phaseAnchor': 'entry'}]}]}
+        start, home, close = node('start'), node('home'), node('close', 'Button')
+        observations = [
+            ({}, 'LAYOUT_UNUSABLE'),
+            (node(None, 'Root', node('splash')), 'START_ANCHOR_UNCONFIRMED'),
+            (node(None, 'Root', start), 'LAUNCH_ANCHOR_UNCONFIRMED'),
+            (node(None, 'Root', start, home), 'READY'),
+            (node(None, 'Root', start, home, node('consent', 'Dialog', close)), 'STARTUP_UNKNOWN_OVERLAY'),
+            (node(None, 'Root', close, node('intro', 'Dialog')), 'STARTUP_BUTTON_NOT_FOUND'),
+            (node(None, 'Root', close, node('intro', 'Dialog', close)), 'STARTUP_DISMISSIBLE'),
+        ]
+        for root, code in observations:
+            with self.subTest(code=code):
+                result, = inspect_startup(root, [case])
+                self.assertEqual(result['code'], code)
+                self.assertEqual(result['status'], 'READY' if code == 'READY' else 'PENDING')
+                if code == 'STARTUP_DISMISSIBLE':
+                    self.assertEqual(result['popupId'], 'intro')
+                if code == 'LAUNCH_ANCHOR_UNCONFIRMED':
+                    self.assertEqual(result['branches'], [{'branchId': 'B1', 'stepId': 'S1'}])
+        with self.assertRaisesRegex(ValueError, 'C1/before.*实际2'):
+            inspect_startup(node(None, 'Root', start, start), [case])
+
+    def test_startup_observation_keeps_each_changed_layout_and_deduplicates_stable_frames(self):
+        def sample(text):
+            return {'attributes': {'bounds': '[0,0][100,200]', 'text': text}}
+
+        def dump(file):
+            Path(file).write_text(json.dumps(next(frames)), encoding='utf-8')
+
+        for texts, expected in [(('splash', 'privacy', 'home'), ['splash', 'privacy', 'home']),
+                                (('splash', 'home', 'home'), ['splash', 'home'])]:
+            with self.subTest(texts=texts), tempfile.TemporaryDirectory() as output:
+                frames = iter(map(sample, texts))
+                directory = Path(output)
+                with patch.object(self.ops.driver.UiTree, 'dump_to_file', side_effect=dump) as read, patch('runtime.time.sleep'):
+                    observe_startup_layouts(self.ops.driver, directory)
+                    self.assertEqual(read.call_count, 3)
+                saved = [*sorted(directory.glob('startup-*.json')), directory / 'layout.json']
+                self.assertEqual([json.loads(file.read_text(encoding='utf-8'))['attributes']['text'] for file in saved], expected)
 
     def test_assertion_failure_is_observed_not_a_pass(self):
         self.assertRaises(AssertionError, self.ops.check, 'A1', 'wrong')
@@ -216,7 +376,7 @@ def scenarios(ops):
                 file.write_text(json.dumps(cases), encoding='utf-8')
                 with patch.object(sys, 'argv', [worker, 'target-layouts', str(index), '--cases-file', str(file)]):
                     runpy.run_path(worker, run_name='__main__')
-            with self.assertRaisesRegex(ValueError, 'c/b/before.*实际2'):
+            with self.assertRaisesRegex(ValueError, r'c/b/before/trigger\[0\].*实际2'):
                 check()
             trigger['args'].append({'text': 'second'})
             check()
@@ -228,9 +388,26 @@ def scenarios(ops):
                 index.write_text(json.dumps([dict(caseId='c', branchId='b', phase='before', layout='layout.json',
                                                   routeStep=step, check=kind)]), encoding='utf-8')
                 check()
-            with self.assertRaisesRegex(ValueError, 'S1.*实际0'):
+            with self.assertRaisesRegex(ValueError, r'navigation\.S1\.anchor.*实际0'):
                 nav('S1', 'anchor')
             nav('S2', 'target')
+
+            # The start anchor is checked independently of the S1 completion anchor.
+            case = cases['cases'][0]
+            branch['navigation'][0]['expectAnchor'] = {'text': 'first'}
+            case['preconditions'] = {'startAnchor': {'text': 'item'}}
+            startup = dict(caseId='c', phase='before', check='start-anchor', layout='layout.json')
+            index.write_text(json.dumps([startup]), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, r'c/before/preconditions\.startAnchor.*实际2'):
+                check()
+            case['preconditions']['startScope'] = {'text': 'first'}
+            check()
+            case['preconditions']['startAnchor'] = {'text': 'absent'}
+            with self.assertRaisesRegex(ValueError, r'c/before/preconditions\.startAnchor.*实际0'):
+                check()
+            index.write_text(json.dumps([{**startup, 'routeStep': 'S1'}]), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, '起始锚点按用例检查'):
+                check()
 
     def test_worker_probe_uses_connector_and_validates_capture_without_app_launch(self):
         hypium = types.ModuleType('hypium'); connector = types.ModuleType('hypium.uidriver.device_connector')
@@ -312,7 +489,34 @@ def scenarios(ops):
             if change == 'reset': b['verify_preconditions'][-1]['args'][0] = {'button': '确定'}
             with self.subTest(change=change), self.assertRaises(ValueError): parse_case(json.dumps(program), case)
 
-    def test_blocked_branch_keeps_independent_sibling_and_failed_function_keeps_capture(self):
+    def test_formal_start_anchor_uses_the_same_scope_as_the_layout_check(self):
+        case, program = self.branch_fixture()
+        case['preconditions'].update(startAnchor={'text': 'Entry'}, startScope={'key': 'workspace'})
+        driver = Driver()
+        driver.UiTree = Tree()
+        entry = {'attributes': {'text': 'Entry', 'bounds': '[0,0][20,20]'}}
+        scope = {'attributes': {'key': 'workspace', 'bounds': '[0,0][30,30]'}, 'children': [entry]}
+        driver.UiTree.root = {**Tree.root, 'children': [*Tree.root['children'], entry, scope]}
+        result = run_case(parse_case(json.dumps(program), case), 'hash',
+                          Operations(driver, self.temp.name, case, 'before', 'R1', 1), {'package': 'pkg', 'ability': 'A'})
+        self.assertEqual(result['branches'][0]['status'], 'EXECUTED')
+
+    def test_navigation_failure_identifies_the_action_or_completion_anchor(self):
+        for locator, field, check in (({'text': 'unknown'}, 'locator', 'action'),
+                                      ({'text': '确定'}, 'expectAnchor', 'anchor')):
+            with self.subTest(field=field):
+                case, program = self.branch_fixture()
+                anchor = {'text': 'result page'}
+                case['branches'][0]['navigation'][0].update(action='tap', locator=locator, expectAnchor=anchor)
+                ops = Operations(Driver(), self.temp.name, case, 'before', 'R1', 1)
+                with patch.object(ops, 'wait_visible', side_effect=ops.require_visible):
+                    result = run_case(parse_case(json.dumps(program), case), 'hash', ops, {'package': 'pkg', 'ability': 'A'})
+                failure = result['branches'][0]
+                self.assertEqual(failure['failureStage'], 'navigate')
+                self.assertEqual(failure['navigationFailure'], dict(stepId='S1', action='tap', check=check, field=field,
+                                                                    locator=locator, scope=None, expectedAnchor=anchor))
+
+    def two_branches(self):
         case, program = self.branch_fixture()
         second = json.loads(json.dumps(case['branches'][0])); second['id'] = 'B2'; case['branches'].append(second)
         assertion = {**case['assertions'][0], 'id': 'A2', 'branchId': 'B2', 'beforeExpected': 'wrong'}
@@ -323,6 +527,23 @@ def scenarios(ops):
             if step['op'] == 'capture': step['args'][0] += '2'
             if step['op'] == 'check': step['args'][0] = 'A2'
         program['branches'].append(branch_program)
+        return case, program
+
+    def test_missing_shared_precondition_only_defers_identical_locator(self):
+        for same in (True, False):
+            case, program = self.two_branches()
+            for branch in program['branches'][:2 if same else 1]:
+                branch['verify_preconditions'][0]['args'][0] = {'text': '登录成功'}
+            ops = Operations(Driver(), self.temp.name, case, 'before', 'R1', 1)
+            result = run_case(parse_case(json.dumps(program), case), 'hash', ops, {'package': 'pkg', 'ability': 'A'})
+            first, second = result['branches']
+            self.assertEqual(first['failureDetail']['reasonCode'], 'LOCATOR_NOT_FOUND')
+            self.assertEqual(second['status'], 'NOT_RUN' if same else 'EXECUTED')
+            if same:
+                self.assertEqual(second['dependency'], 'B1')
+
+    def test_blocked_branch_keeps_independent_sibling_and_failed_function_keeps_capture(self):
+        case, program = self.two_branches()
         case['branches'][0]['trigger'] = [{'op': 'input', 'args': [{'text': 'missing'}, 'x']}]
         ops = Operations(Driver(), self.temp.name, case, 'before', 'R1', 1)
         with patch.object(ops, 'input', side_effect=RuntimeError('login required')):
@@ -343,6 +564,11 @@ def scenarios(ops):
         self.assertEqual(result['observations'][0]['status'], 'FAIL')
         self.assertIs(result['observations'][0]['actual'], False)
         self.assertIn('target', [c['captureId'] for c in result['captures']])
+        with self.assertRaisesRegex(ValueError, 'scope'):
+            self.ops.observe({'text': 'missing'}, False)
+        scenario[2]['args'] = [{'text': 'missing'}, False]
+        with self.assertRaisesRegex(ValueError, '第二个参数'):
+            parse_case(json.dumps(program), case)
         self.assertFalse(self.ops.observe({'text': 'missing'}, timeout=0.01, present=False)['present'])
         with patch.object(self.ops, 'tree', side_effect=RuntimeError('disconnected')):
             with self.assertRaisesRegex(RuntimeError, 'disconnected'): self.ops.observe({'text': 'missing'})

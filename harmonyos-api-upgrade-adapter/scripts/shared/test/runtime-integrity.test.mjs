@@ -53,6 +53,22 @@ test('构建中输入变化使进程成功不能登记为有效构建',async t=>
   assert.equal(receipt.status,'INPUT_CHANGED'); assert.equal(receipt.build.exitCode,0);
 });
 
+test('产物参数错误在启动依赖和 Hvigor 前拒绝，产物缺失单列回执', async t => {
+  const directory = await root(t), file = path.join(directory, '未来的产物.hap');
+  const options = { project: directory, evidenceDirectory: path.join(directory, 'evidence'), args: ['assembleApp'],
+    environment: { tools: { ohpm: { path: process.execPath }, hvigorw: { path: process.execPath } } } };
+  const calls = [];
+  const run = async (_, args) => { calls.push(args[0]); return { exitCode: 0, stdout: 'ok', stderr: '' }; };
+  const invalid = await runBuild({ ...options, artifactFiles: [{ path: file }] }, { run });
+  assert.equal(invalid.status, 'INPUT_INVALID');
+  assert.match(invalid.error, /--artifacts.*路径字符串数组/);
+  assert.deepEqual(calls, []);
+  const missing = await runBuild({ ...options, artifactFiles: [file] }, { run });
+  assert.equal(missing.status, 'ARTIFACT_UNAVAILABLE');
+  assert.equal(missing.build.exitCode, 0);
+  assert.deepEqual(calls, ['install', 'assembleApp']);
+});
+
 test('输入物理身份拒绝符号链接/junction重复，副本漂移可检测',async t=>{
   const directory=await root(t), source=path.join(directory,'src'); await mkdir(source); const file=path.join(source,'a.ets'); await writeFile(file,'one');
   const alias=path.join(directory,'alias'); await symlink(source,alias,process.platform==='win32'?'junction':'dir');

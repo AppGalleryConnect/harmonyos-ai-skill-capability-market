@@ -5,6 +5,7 @@ import { listFiles, resolveInside } from '../shared/io/fs-utils.mjs';
 import { relativePathInside, portablePath } from '../shared/platform/paths.mjs';
 import { sourceModel } from './page-source.mjs';
 import { pageIdentity } from './page-model.mjs';
+import { uiResourceContext } from './ui-resources.mjs';
 
 const skip = new Set(['node_modules', 'oh_modules', 'build', '.git', '.hvigor', '.idea', '.preview', 'dist', '.onemulti', 'out']);
 const native = portable => path.join(...portablePath(portable).split('/'));
@@ -18,7 +19,7 @@ const parentModule = file => {
   return null;
 };
 
-export async function scanPageGraph(project) {
+export async function scanPageGraph(project, { includeUiResources = false } = {}) {
   const root = await realpath(path.resolve(project));
   const files = await listFiles(root, file => /\.(?:ets|json|json5)$/i.test(file), directory => !skip.has(path.basename(directory)));
   const models = new Map(), configs = new Map(), unresolved = [], nodes = new Map(), edges = [], pages = [], registries = [];
@@ -143,5 +144,6 @@ export async function scanPageGraph(project) {
   }
   const incoming = new Set(edges.map(edge => edge.to));
   return { schemaVersion: 1, pages, nodes: [...nodes.values()], edges, unresolved,
+    ...(includeUiResources ? { uiResources: uiResourceContext(root, configs, registries) } : {}),
     orphanRoutes: [...nodes.values()].filter(node => node.kind === 'route' && !incoming.has(node.id)).map(node => node.id), routeMapFiles };
 }

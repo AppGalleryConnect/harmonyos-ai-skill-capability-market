@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { temporaryDirectory } from '../../shared/test/helpers/temp-dir.mjs';
 import path from 'node:path';
-import os from 'node:os';
-import { mkdtemp, mkdir, realpath, writeFile, symlink } from 'node:fs/promises';
+import { mkdir, realpath, writeFile, symlink } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import ts from 'typescript';
 import { createArkTsProgram } from '../deprecated/arkts-deprecations.mjs';
 
-async function fixture() {
-  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'source-inputs-')));
+async function fixture(t) {
+  const root = await realpath(await temporaryDirectory(t, 'source-inputs-'));
   const entry = path.join(root, 'application source'), file = path.join(entry, 'Main.ts');
   await mkdir(entry);
   const project = { root, sourceFiles: [file], modules: [] };
@@ -16,8 +16,8 @@ async function fixture() {
   return { root, entry, file, project, catalog };
 }
 
-test('binary file dependencies never become TS sources or binary text inputs', async () => {
-  const f = await fixture(), extensions = ['.har', '.hap', '.hsp', '.app', '.abc', '.so', '.a', '.o', '.dll', '.exe', '.bin', ''];
+test('binary file dependencies never become TS sources or binary text inputs', async t => {
+  const f = await fixture(t), extensions = ['.har', '.hap', '.hsp', '.app', '.abc', '.so', '.a', '.o', '.dll', '.exe', '.bin', ''];
   const dependencies = {}, imports = [];
   for (const [index, extension] of extensions.entries()) {
     const name = `binary${index}`, file = path.join(f.root, `artifact${extension}`);
@@ -33,8 +33,8 @@ test('binary file dependencies never become TS sources or binary text inputs', a
 
 });
 
-test('package main binaries are excluded while existing text declarations remain usable', async () => {
-  const f = await fixture();
+test('package main binaries are excluded while existing text declarations remain usable', async t => {
+  const f = await fixture(t);
   for (const [name, types] of [['opaque', false], ['typed', true]]) {
     const root = path.join(f.entry, 'oh_modules', name);
     await mkdir(root, { recursive: true });
@@ -49,8 +49,8 @@ test('package main binaries are excluded while existing text declarations remain
   assert.deepEqual(context.unresolvedImports.map(item => item.module), ['opaque']);
 });
 
-test('binary roots, overlays and directory aliases cannot bypass the source whitelist', async () => {
-  const f = await fixture(), binary = path.join(f.root, 'payload.har'), alias = path.join(f.root, 'source alias');
+test('binary roots, overlays and directory aliases cannot bypass the source whitelist', async t => {
+  const f = await fixture(t), binary = path.join(f.root, 'payload.har'), alias = path.join(f.root, 'source alias');
   await writeFile(binary, gzipSync(Buffer.from('archive')));
   await writeFile(path.join(f.entry, 'payload.har'), gzipSync(Buffer.from('archive')));
   await writeFile(f.file, 'export const value = 1;');
